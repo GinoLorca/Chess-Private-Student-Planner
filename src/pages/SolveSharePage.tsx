@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useSolve } from '../hooks/useSolve'
 import { SolveBoardView, SolveStatus } from '../components/board/SolveBoard'
-import { decodeSolve, openRoom, shareSteps, type SolveState } from '../lib/shareSolve'
+import { decodeSolve, openRoom, shareSteps, type SolveMarks, type SolveState } from '../lib/shareSolve'
+import { FullscreenButton } from '../components/ui/FullscreenButton'
 
 /**
  * The student's page: one position to solve, from a link, with no account.
@@ -37,6 +38,8 @@ function Solve({ share }: { share: NonNullable<ReturnType<typeof decodeSolve>> }
   const room = useRef<ReturnType<typeof openRoom> | null>(null)
   const latest = useRef<Omit<SolveState, 'seq'> | null>(null)
   const [live, setLive] = useState(false)
+  // The coach's arrows and highlights, live.
+  const [marks, setMarks] = useState<SolveMarks>({ arrows: [], highlights: [] })
   const state: Omit<SolveState, 'seq'> = {
     fen: solve.current.fen,
     lastMove: solve.current.from && solve.current.to ? { from: solve.current.from, to: solve.current.to } : null,
@@ -49,6 +52,7 @@ function Solve({ share }: { share: NonNullable<ReturnType<typeof decodeSolve>> }
   useEffect(() => {
     const r = openRoom(share.room, {
       hello: () => latest.current && r.send('state', { ...latest.current, seq: ++seq.current }),
+      marks: (m) => setMarks({ arrows: m.arrows ?? [], highlights: m.highlights ?? [] }),
       joined: () => {
         setLive(true)
         if (latest.current) r.send('state', { ...latest.current, seq: ++seq.current })
@@ -65,22 +69,28 @@ function Solve({ share }: { share: NonNullable<ReturnType<typeof decodeSolve>> }
   const prompt = share.prompt.trim() || `${white ? 'White' : 'Black'} to move.`
   return (
     <main className="min-h-svh bg-bg">
-      <div className="pt-safe mx-auto w-full max-w-[620px] px-4 pt-5 pb-10">
-        <div className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3 shadow-card">
-          <h1 className="min-w-0 text-[22px] leading-tight font-bold text-ink">{prompt}</h1>
-          <span className="flex shrink-0 items-center gap-1.5 text-[12.5px] font-semibold text-ink-3" title={live ? 'Your coach can see your moves' : 'Connecting…'}>
-            <span className={live ? 'h-2.5 w-2.5 rounded-full bg-[#2e9b4e]' : 'h-2.5 w-2.5 rounded-full bg-ink-3/50'} />
-            {live ? 'Live' : '…'}
-          </span>
+      {/* As big as the screen allows: on a wide screen the board takes the height and the rest goes beside it. */}
+      <div className="pt-safe mx-auto flex w-full flex-col gap-3 px-4 pt-4 pb-8 lg:flex-row lg:items-start lg:justify-center lg:gap-5">
+        <div className="mx-auto w-full max-w-[calc(100svh-210px)] min-w-[280px] lg:mx-0 lg:w-[min(calc(100svh-40px),calc(100vw-400px))] lg:max-w-none">
+          <SolveBoardView solve={solve} orientation={white ? 'white' : 'black'} arrows={marks.arrows} highlights={marks.highlights} />
         </div>
-        <SolveBoardView solve={solve} orientation={white ? 'white' : 'black'} />
-        <div className="mt-3 rounded-xl border border-line bg-surface px-4 py-2.5 shadow-card">
-          {solve.step === 0 && !solve.wrong ? (
-            <p className="min-h-9 py-1.5 text-[15px] text-ink-2">Find the best move: drag a piece, or tap it and then a square.</p>
-          ) : (
-            <SolveStatus solve={solve} label={label} />
-          )}
-          {solve.wrong && !solve.solved && <p className="pb-1 text-[14px] font-medium text-danger">Not quite. Try again.</p>}
+        <div className="mx-auto w-full max-w-[calc(100svh-210px)] min-w-[280px] order-first space-y-3 lg:order-last lg:mx-0 lg:w-[330px] lg:max-w-none lg:min-w-0">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3 shadow-card">
+            <h1 className="min-w-0 text-[22px] leading-tight font-bold text-ink">{prompt}</h1>
+            <span className="flex shrink-0 items-center gap-1.5 text-[12.5px] font-semibold text-ink-3" title={live ? 'Your coach can see your moves' : 'Connecting…'}>
+              <span className={live ? 'h-2.5 w-2.5 rounded-full bg-[#2e9b4e]' : 'h-2.5 w-2.5 rounded-full bg-ink-3/50'} />
+              {live ? 'Live' : '…'}
+            </span>
+          </div>
+          <div className="rounded-xl border border-line bg-surface px-4 py-2.5 shadow-card">
+            {solve.step === 0 && !solve.wrong ? (
+              <p className="min-h-9 py-1.5 text-[15px] text-ink-2">Find the best move: drag a piece, or tap it and then a square.</p>
+            ) : (
+              <SolveStatus solve={solve} label={label} />
+            )}
+            {solve.wrong && !solve.solved && <p className="pb-1 text-[14px] font-medium text-danger">Not quite. Try again.</p>}
+          </div>
+          <FullscreenButton />
         </div>
       </div>
     </main>

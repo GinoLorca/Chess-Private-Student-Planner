@@ -1,6 +1,6 @@
 import { Chess } from 'chess.js'
 import type { RealtimeChannel } from '@supabase/supabase-js'
-import type { Puzzle } from '../types/domain'
+import type { BoardArrow, BoardHighlight, Puzzle } from '../types/domain'
 import type { LineStep } from './solution'
 import { normalizeFen } from './fen'
 import { isDemo, supabase } from './supabase'
@@ -98,7 +98,12 @@ export function shareSteps(share: SolveShare): LineStep[] {
  * Watch view sends `hello` when it opens, and the student's page answers with
  * where it is. In demo mode (no backend) a same-browser channel stands in.
  */
-export function openRoom(room: string, on: { state?: (s: SolveState) => void; hello?: () => void; joined?: () => void }) {
+export interface SolveMarks {
+  arrows: BoardArrow[]
+  highlights: BoardHighlight[]
+}
+
+export function openRoom(room: string, on: { state?: (s: SolveState) => void; hello?: () => void; marks?: (m: SolveMarks) => void; joined?: () => void }) {
   const name = `solve-${room}`
   if (isDemo) {
     const bc = new BroadcastChannel(name)
@@ -106,10 +111,11 @@ export function openRoom(room: string, on: { state?: (s: SolveState) => void; he
     bc.onmessage = (e: MessageEvent<{ event: string; payload: unknown }>) => {
       if (e.data.event === 'state') on.state?.(e.data.payload as SolveState)
       if (e.data.event === 'hello') on.hello?.()
+      if (e.data.event === 'marks') on.marks?.(e.data.payload as SolveMarks)
     }
     window.setTimeout(() => open && on.joined?.(), 0)
     return {
-      send: (event: 'state' | 'hello', payload: unknown = {}) => open && bc.postMessage({ event, payload }),
+      send: (event: 'state' | 'hello' | 'marks', payload: unknown = {}) => open && bc.postMessage({ event, payload }),
       close: () => {
         open = false
         bc.close()
@@ -119,11 +125,12 @@ export function openRoom(room: string, on: { state?: (s: SolveState) => void; he
   const channel: RealtimeChannel = supabase.channel(name, { config: { broadcast: { self: false } } })
   channel.on('broadcast', { event: 'state' }, ({ payload }) => on.state?.(payload as SolveState))
   channel.on('broadcast', { event: 'hello' }, () => on.hello?.())
+  channel.on('broadcast', { event: 'marks' }, ({ payload }) => on.marks?.(payload as SolveMarks))
   channel.subscribe((status) => {
     if (status === 'SUBSCRIBED') on.joined?.()
   })
   return {
-    send: (event: 'state' | 'hello', payload: unknown = {}) => void channel.send({ type: 'broadcast', event, payload }),
+    send: (event: 'state' | 'hello' | 'marks', payload: unknown = {}) => void channel.send({ type: 'broadcast', event, payload }),
     close: () => void supabase.removeChannel(channel),
   }
 }

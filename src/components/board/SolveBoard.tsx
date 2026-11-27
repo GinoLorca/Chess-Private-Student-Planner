@@ -1,12 +1,26 @@
 import { useEffect, useRef } from 'react'
 import type { Orientation } from '../../lib/fen'
 import type { Solve } from '../../hooks/useSolve'
+import type { BoardArrow, BoardHighlight } from '../../types/domain'
 import { MoveBoard } from './MoveBoard'
 import { Button, IconButton } from '../ui/Button'
 import { Eye, Refresh } from '../ui/Icons'
 
 /** The live board. It owns its pointer, so page swipes don't fight piece drags. */
-export function SolveBoardView({ solve, orientation, className }: { solve: Solve; orientation: Orientation; className?: string }) {
+export function SolveBoardView({
+  solve,
+  orientation,
+  className,
+  arrows,
+  highlights,
+}: {
+  solve: Solve
+  orientation: Orientation
+  className?: string
+  /** Shown on the board (a coach's, from a student link). */
+  arrows?: BoardArrow[]
+  highlights?: BoardHighlight[]
+}) {
   const { current, wrong, misses, solved, tryMove } = solve
   const lastMove = current.from && current.to ? { from: current.from, to: current.to } : null
   const ref = useRef<HTMLDivElement>(null)
@@ -20,7 +34,7 @@ export function SolveBoardView({ solve, orientation, className }: { solve: Solve
   }, [wrong, misses])
   return (
     <div ref={ref} className={className} data-swipe-own>
-      <MoveBoard fen={current.fen} orientation={orientation} lastMove={lastMove} onMove={tryMove} disabled={solved} />
+      <MoveBoard fen={current.fen} orientation={orientation} lastMove={lastMove} onMove={tryMove} disabled={solved} arrows={arrows} highlights={highlights} />
     </div>
   )
 }

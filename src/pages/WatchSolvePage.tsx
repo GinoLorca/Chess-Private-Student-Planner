@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { BoardArrow, BoardHighlight } from '../types/domain'
+import { useRightClickDraw } from '../components/board/useRightClickDraw'
 import { useParams } from 'react-router-dom'
 import { Board } from '../components/board/Board'
 import { Page } from '../components/ui/Page'
@@ -6,6 +8,7 @@ import { Button } from '../components/ui/Button'
 import { Check, LinkIcon } from '../components/ui/Icons'
 import { copyText } from '../lib/links'
 import { decodeSolve, openRoom, solveLink, type SolveState } from '../lib/shareSolve'
+import { FullscreenButton } from '../components/ui/FullscreenButton'
 
 /**
  * The coach's side of a student link: the link to send, and the student's board
@@ -18,6 +21,13 @@ export function WatchSolvePage() {
   const [tries, setTries] = useState<string[]>([])
   const [copied, setCopied] = useState(false)
   const link = solveLink(code)
+  // What the coach draws on this board goes to the student's board too.
+  const roomRef = useRef<ReturnType<typeof openRoom> | null>(null)
+  const marks = useRef<{ arrows: BoardArrow[]; highlights: BoardHighlight[] }>({ arrows: [], highlights: [] })
+  const sendMarks = (m: { arrows: BoardArrow[]; highlights: BoardHighlight[] }) => {
+    marks.current = m
+    roomRef.current?.send('marks', m)
+  }
 
   useEffect(() => {
     if (!share) return
@@ -26,6 +36,8 @@ export function WatchSolvePage() {
     const r = openRoom(share.room, {
       state: (s) => {
         if (s.seq === lastSeq) return
+        // Her page may have just opened: it gets what's drawn.
+        if (lastSeq === -1 || s.seq < lastSeq) r.send('marks', marks.current)
         lastSeq = s.seq
         if (s.wrong && s.misses > lastMisses) setTries((t) => [...t, s.wrong as string])
         lastMisses = s.misses
@@ -34,6 +46,7 @@ export function WatchSolvePage() {
       // Ask the student's page where it is, in case it was opened before this view.
       joined: () => r.send('hello'),
     })
+    roomRef.current = r
     return () => r.close()
   }, [share])
 
@@ -56,12 +69,15 @@ export function WatchSolvePage() {
       .join(' ')
 
   return (
-    <Page back={-1} title="Student link · live" width="wide">
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:items-start">
-        <div className="mx-auto w-full max-w-[560px]">
-          <Board fen={state?.fen ?? share.fen} orientation={white ? 'white' : 'black'} lastMove={state?.lastMove ?? null} />
+    <Page back={-1} title="Student link · live" width="full">
+      {/* The board as big as the screen allows; the link, the moves and the answer beside it on a wide screen. */}
+      <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-center">
+        <div className="mx-auto w-full max-w-[calc(100svh-140px)] lg:mx-0 lg:w-[min(calc(100svh-100px),calc(100vw-470px))] lg:max-w-none">
+          <CoachBoard fen={state?.fen ?? share.fen} orientation={white ? 'white' : 'black'} lastMove={state?.lastMove ?? null} room={share.room} onMarks={sendMarks} />
+          <p className="mt-2 text-center text-[13px] text-on-bg-2">Right-drag for an arrow, right-click a square to highlight it, click to clear: the student sees them too.</p>
         </div>
-        <div className="space-y-4">
+        <div className="mx-auto w-full max-w-xl space-y-4 lg:mx-0 lg:w-[390px] lg:shrink-0">
+          <FullscreenButton />
           <section className="rounded-xl border border-line bg-surface p-4 shadow-card">
             <p className="text-[12px] font-semibold tracking-wider text-ink-3 uppercase">Student's link</p>
             <p className="mt-1 text-[14px] text-ink-2">Send it in the Zoom chat, a text or an email. No account needed; it shows only this puzzle.</p>
@@ -98,5 +114,47 @@ export function WatchSolvePage() {
         </div>
       </div>
     </Page>
+  )
+}
+
+/** The board on the Watch page: the student's position, and what the coach draws on it, sent to the student's board. */
+function CoachBoard({
+  fen,
+  orientation,
+  lastMove,
+  room,
+  onMarks,
+}: {
+  fen: string
+  orientation: 'white' | 'black'
+  lastMove: { from: string; to: string } | null
+  room: string
+  onMarks: (m: { arrows: BoardArrow[]; highlights: BoardHighlight[] }) => void
+}) {
+  const boardRef = useRef<HTMLDivElement>(null)
+  // Kept as she moves (they're for the lesson, not one position); a click clears them.
+  const draw = useRightClickDraw({ boardRef, arrows: [], highlights: [], resetKey: room, clearOnClick: 'drawn' })
+  const send = useRef(onMarks)
+  useEffect(() => {
+    send.current = onMarks
+  })
+  const key = draw.drawing ? null : JSON.stringify([draw.arrows, draw.highlights])
+  useEffect(() => {
+    if (key === null) return
+    send.current({ arrows: draw.arrows, highlights: draw.highlights })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
+  return (
+    <Board
+      ref={boardRef}
+      fen={fen}
+      orientation={orientation}
+      lastMove={lastMove}
+      arrows={draw.arrows}
+      highlights={draw.highlights}
+      selected={draw.from}
+      onPointerDown={(e) => void draw.onPointerDown(e)}
+      onContextMenu={draw.onContextMenu}
+    />
   )
 }

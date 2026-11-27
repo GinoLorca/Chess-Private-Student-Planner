@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { BoardArrow, BoardHighlight } from '../types/domain'
 import { useRightClickDraw } from '../components/board/useRightClickDraw'
+import { PickOverlay } from '../components/board/MoveBoard'
+import { Chess, type Square } from 'chess.js'
 import { useParams } from 'react-router-dom'
 import { Board } from '../components/board/Board'
 import { Page } from '../components/ui/Page'
@@ -19,6 +21,8 @@ export function WatchSolvePage() {
   const share = useMemo(() => decodeSolve(code), [code])
   const [state, setState] = useState<SolveState | null>(null)
   const [tries, setTries] = useState<string[]>([])
+  // The piece the student has picked up (tapped or dragging), for the position it was picked in.
+  const [pick, setPick] = useState<{ square: string | null; fen: string } | null>(null)
   const [copied, setCopied] = useState(false)
   const link = solveLink(code)
   // What the coach draws on this board goes to the student's board too.
@@ -44,6 +48,7 @@ export function WatchSolvePage() {
         setState(s)
       },
       // Ask the student's page where it is, in case it was opened before this view.
+      select: (p) => setPick(p),
       joined: () => r.send('hello'),
     })
     roomRef.current = r
@@ -73,7 +78,14 @@ export function WatchSolvePage() {
       {/* The board as big as the screen allows; the link, the moves and the answer beside it on a wide screen. */}
       <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-center">
         <div className="mx-auto w-full max-w-[calc(100svh-140px)] lg:mx-0 lg:w-[min(calc(100svh-100px),calc(100vw-470px))] lg:max-w-none">
-          <CoachBoard fen={state?.fen ?? share.fen} orientation={white ? 'white' : 'black'} lastMove={state?.lastMove ?? null} room={share.room} onMarks={sendMarks} />
+          <CoachBoard
+            fen={state?.fen ?? share.fen}
+            orientation={white ? 'white' : 'black'}
+            lastMove={state?.lastMove ?? null}
+            room={share.room}
+            onMarks={sendMarks}
+            picked={pick && pick.fen === (state?.fen ?? share.fen) ? pick.square : null}
+          />
           <p className="mt-2 text-center text-[13px] text-on-bg-2">Right-drag for an arrow, right-click a square to highlight it, click to clear: the student sees them too.</p>
         </div>
         <div className="mx-auto w-full max-w-xl space-y-4 lg:mx-0 lg:w-[390px] lg:shrink-0">
@@ -104,6 +116,9 @@ export function WatchSolvePage() {
             )}
             <p className="mt-2 min-h-6 font-mono text-[16px] font-semibold text-ink">{state && state.played.length ? line(state.played) : '—'}</p>
             {state?.wrong && !state.solved && <p className="mt-1 text-[15px] font-semibold text-danger">Tried {state.wrong} ✗</p>}
+            {pick?.square && pick.fen === (state?.fen ?? share.fen) && !state?.solved && (
+              <p className="mt-1 text-[15px] font-semibold text-accent-strong">Selected: {pieceName(pick.fen, pick.square)}</p>
+            )}
             {tries.length > 0 && <p className="mt-2 text-[13.5px] text-ink-3">Wrong tries so far: {tries.join(', ')}</p>}
           </section>
 
@@ -124,12 +139,15 @@ function CoachBoard({
   lastMove,
   room,
   onMarks,
+  picked,
 }: {
   fen: string
   orientation: 'white' | 'black'
   lastMove: { from: string; to: string } | null
   room: string
   onMarks: (m: { arrows: BoardArrow[]; highlights: BoardHighlight[] }) => void
+  /** The square of the piece the student has picked up. */
+  picked: string | null
 }) {
   const boardRef = useRef<HTMLDivElement>(null)
   // Kept as she moves (they're for the lesson, not one position); a click clears them.
@@ -155,6 +173,19 @@ function CoachBoard({
       selected={draw.from}
       onPointerDown={(e) => void draw.onPointerDown(e)}
       onContextMenu={draw.onContextMenu}
+      overlay={<PickOverlay fen={fen} square={picked} orientation={orientation} />}
     />
   )
+}
+
+const PIECE_NAMES: Record<string, string> = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' }
+
+/** "knight on e7": the piece on a square of a position. */
+function pieceName(fen: string, square: string): string {
+  try {
+    const p = new Chess(fen).get(square as Square)
+    return p ? `${PIECE_NAMES[p.type]} on ${square}` : square
+  } catch {
+    return square
+  }
 }

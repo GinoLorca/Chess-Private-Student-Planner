@@ -13,6 +13,7 @@ export function SolveBoardView({
   className,
   arrows,
   highlights,
+  onSelect,
 }: {
   solve: Solve
   orientation: Orientation
@@ -20,6 +21,8 @@ export function SolveBoardView({
   /** Shown on the board (a coach's, from a student link). */
   arrows?: BoardArrow[]
   highlights?: BoardHighlight[]
+  /** The piece picked up, or none (sent to the coach from a student link). */
+  onSelect?: (square: string | null) => void
 }) {
   const { current, wrong, misses, solved, tryMove } = solve
   const lastMove = current.from && current.to ? { from: current.from, to: current.to } : null
@@ -34,7 +37,7 @@ export function SolveBoardView({
   }, [wrong, misses])
   return (
     <div ref={ref} className={className} data-swipe-own>
-      <MoveBoard fen={current.fen} orientation={orientation} lastMove={lastMove} onMove={tryMove} disabled={solved} arrows={arrows} highlights={highlights} />
+      <MoveBoard fen={current.fen} orientation={orientation} lastMove={lastMove} onMove={tryMove} disabled={solved} arrows={arrows} highlights={highlights} onSelect={onSelect} />
     </div>
   )
 }

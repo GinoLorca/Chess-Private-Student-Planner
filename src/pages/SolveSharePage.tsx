@@ -72,7 +72,16 @@ function Solve({ share }: { share: NonNullable<ReturnType<typeof decodeSolve>> }
       {/* As big as the screen allows: on a wide screen the board takes the height and the rest goes beside it. */}
       <div className="pt-safe mx-auto flex w-full flex-col gap-3 px-4 pt-4 pb-8 lg:flex-row lg:items-start lg:justify-center lg:gap-5">
         <div className="mx-auto w-full max-w-[calc(100svh-210px)] min-w-[280px] lg:mx-0 lg:w-[min(calc(100svh-40px),calc(100vw-400px))] lg:max-w-none">
-          <SolveBoardView solve={solve} orientation={white ? 'white' : 'black'} arrows={marks.arrows} highlights={marks.highlights} />
+          <SolveBoardView
+            solve={solve}
+            orientation={white ? 'white' : 'black'}
+            arrows={marks.arrows}
+            highlights={marks.highlights}
+            // The piece she picks up shows on the coach's board too, with its moves.
+            onSelect={(square) => {
+              room.current?.send('select', { square, fen: solve.current.fen })
+            }}
+          />
         </div>
         <div className="mx-auto w-full max-w-[calc(100svh-210px)] min-w-[280px] order-first space-y-3 lg:order-last lg:mx-0 lg:w-[330px] lg:max-w-none lg:min-w-0">
           <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3 shadow-card">

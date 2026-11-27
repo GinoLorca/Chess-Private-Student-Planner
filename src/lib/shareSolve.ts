@@ -113,7 +113,7 @@ export interface SolveMarks {
   highlights: BoardHighlight[]
 }
 
-export function openRoom(room: string, on: { state?: (s: SolveState) => void; hello?: () => void; marks?: (m: SolveMarks) => void; joined?: () => void }) {
+export function openRoom(room: string, on: { state?: (s: SolveState) => void; hello?: () => void; marks?: (m: SolveMarks) => void; select?: (s: { square: string | null; fen: string }) => void; joined?: () => void }) {
   const name = `solve-${room}`
   if (isDemo) {
     const bc = new BroadcastChannel(name)
@@ -122,10 +122,11 @@ export function openRoom(room: string, on: { state?: (s: SolveState) => void; he
       if (e.data.event === 'state') on.state?.(e.data.payload as SolveState)
       if (e.data.event === 'hello') on.hello?.()
       if (e.data.event === 'marks') on.marks?.(e.data.payload as SolveMarks)
+      if (e.data.event === 'select') on.select?.(e.data.payload as { square: string | null; fen: string })
     }
     window.setTimeout(() => open && on.joined?.(), 0)
     return {
-      send: (event: 'state' | 'hello' | 'marks', payload: unknown = {}) => open && bc.postMessage({ event, payload }),
+      send: (event: 'state' | 'hello' | 'marks' | 'select', payload: unknown = {}) => open && bc.postMessage({ event, payload }),
       close: () => {
         open = false
         bc.close()
@@ -136,11 +137,12 @@ export function openRoom(room: string, on: { state?: (s: SolveState) => void; he
   channel.on('broadcast', { event: 'state' }, ({ payload }) => on.state?.(payload as SolveState))
   channel.on('broadcast', { event: 'hello' }, () => on.hello?.())
   channel.on('broadcast', { event: 'marks' }, ({ payload }) => on.marks?.(payload as SolveMarks))
+  channel.on('broadcast', { event: 'select' }, ({ payload }) => on.select?.(payload as { square: string | null; fen: string }))
   channel.subscribe((status) => {
     if (status === 'SUBSCRIBED') on.joined?.()
   })
   return {
-    send: (event: 'state' | 'hello' | 'marks', payload: unknown = {}) => void channel.send({ type: 'broadcast', event, payload }),
+    send: (event: 'state' | 'hello' | 'marks' | 'select', payload: unknown = {}) => void channel.send({ type: 'broadcast', event, payload }),
     close: () => void supabase.removeChannel(channel),
   }
 }

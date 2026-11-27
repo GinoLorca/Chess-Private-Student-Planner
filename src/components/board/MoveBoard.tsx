@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Chess, type Square } from 'chess.js'
 import { Board } from './Board'
 import { squareAtPoint, DRAG_THRESHOLD } from './pointer'
@@ -26,6 +26,8 @@ interface MoveBoardProps {
   glyph?: { square: string; glyph: MoveGlyph } | null
   /** What a left click or a quick tap on the board wipes (see useRightClickDraw); an editor passes 'all'. */
   clearOnClick?: 'all' | 'drawn' | false
+  /** The piece picked up (tapped, or being dragged), or none: a student link sends it to the coach. */
+  onSelect?: (square: string | null) => void
 }
 
 /**
@@ -45,6 +47,7 @@ export function MoveBoard({
   onHighlightsChange,
   glyph,
   clearOnClick,
+  onSelect,
 }: MoveBoardProps) {
   const { pieces } = usePieceSet()
   const boardRef = useRef<HTMLDivElement>(null)
@@ -186,6 +189,14 @@ export function MoveBoard({
     if (selected) markRendered('selected')
   }, [selected])
   const lifted = Boolean(drag)
+  const picked = drag?.from ?? selected
+  const reportPick = useRef(onSelect)
+  useEffect(() => {
+    reportPick.current = onSelect
+  })
+  useEffect(() => {
+    reportPick.current?.(picked)
+  }, [picked])
   useLayoutEffect(() => {
     if (lifted) markRendered('lifted')
   }, [lifted])
@@ -263,6 +274,35 @@ export function MoveBoard({
 }
 
 const NO_TARGETS: ReadonlySet<string> = new Set()
+
+/**
+ * A picked-up piece as another board shows it (the coach's Watch board): its
+ * square outlined and its legal moves dotted, as on the board it was picked on.
+ */
+export function PickOverlay({ fen, square, orientation }: { fen: string; square: string | null; orientation: Orientation }) {
+  const chess = useMemo(() => {
+    try {
+      return new Chess(normalizeFen(fen))
+    } catch {
+      return null
+    }
+  }, [fen])
+  if (!square || !chess) return null
+  const targets = new Set(chess.moves({ square: square as Square, verbose: true }).map((m) => m.to))
+  return (
+    <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 8 8" aria-hidden>
+      <SelectRing square={square} orientation={orientation} />
+      {[...targets].map((sq) => {
+        const c = squareToCell(sq, orientation)
+        return chess.get(sq as Square) ? (
+          <circle key={sq} cx={c.x + 0.5} cy={c.y + 0.5} r={0.405} fill="none" stroke="var(--board-select)" strokeWidth={0.07} />
+        ) : (
+          <circle key={sq} cx={c.x + 0.5} cy={c.y + 0.5} r={0.16} fill="var(--board-select)" />
+        )
+      })}
+    </svg>
+  )
+}
 
 /** The pressed piece's square, outlined the way a selected square always was. */
 function SelectRing({ square, orientation }: { square: string; orientation: Orientation }) {

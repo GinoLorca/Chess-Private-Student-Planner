@@ -27,6 +27,7 @@ import { isTeach } from '../lib/teach'
 import { addedSquares, hasLevels, levelPuzzle, levelRun, type LevelKey } from '../lib/levels'
 import { levelShown, useShownLevels } from '../lib/shownLevel'
 import { LevelPicker } from '../components/deconstruct/LevelPicker'
+import { StudentLinkButton } from '../components/ui/StudentLink'
 import { LevelMarks } from '../components/deconstruct/LevelMarks'
 import { ArrowProfileLabel } from '../components/board/ArrowProfileLabel'
 import { useHideToggle } from '../hooks/useHideToggle'
@@ -526,6 +527,7 @@ function PuzzleView({
               Analyze
             </Link>
           )}
+          {mode === 'coach' && !level?.fresh.length && <StudentLinkButton puzzle={puzzle} className="shrink-0 !h-auto pb-1.5 !text-on-bg-2 hover:!text-on-bg" />}
           {mode === 'coach' && teachFrom !== undefined && (
             <button onClick={() => setSendingToTeach(true)} className="shrink-0 pb-1.5 text-[13px] font-medium text-on-bg-2 hover:text-on-bg" title="Send to Teach">
               Teach

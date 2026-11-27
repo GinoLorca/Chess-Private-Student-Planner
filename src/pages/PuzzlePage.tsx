@@ -31,6 +31,7 @@ import { useEventSound, useMoveSound } from '../analysis/sound'
 import { hasLevels } from '../lib/levels'
 import { levelShown, shownPuzzle, useShownLevels } from '../lib/shownLevel'
 import { LevelPicker } from '../components/deconstruct/LevelPicker'
+import { StudentLinkButton } from '../components/ui/StudentLink'
 
 /**
  * One position. It opens with the eye closed: the answer and explanation
@@ -155,6 +156,8 @@ export function PuzzlePage() {
             {hidden ? <EyeOff /> : <Eye />}
           </IconButton>
           <CopyLinkButton puzzleId={original.id} />
+          {/* A link for a student with no account to solve it; her moves come up live on the Watch view. */}
+          <StudentLinkButton puzzle={puzzle} />
           {/* The position as the student sees it, on Repertoire Lab's analysis board, with its line to step through. */}
           <Link
             to={analysisHref({

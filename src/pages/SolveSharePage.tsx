@@ -1,0 +1,88 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useParams } from 'react-router-dom'
+import { useSolve } from '../hooks/useSolve'
+import { SolveBoardView, SolveStatus } from '../components/board/SolveBoard'
+import { decodeSolve, openRoom, shareSteps, type SolveState } from '../lib/shareSolve'
+
+/**
+ * The student's page: one position to solve, from a link, with no account.
+ * Nothing else of the coach's shows. Every move and try goes out live to the
+ * coach's Watch view.
+ */
+export function SolveSharePage() {
+  const { code = '' } = useParams()
+  const share = useMemo(() => decodeSolve(code), [code])
+  if (!share) {
+    return (
+      <main className="grid min-h-svh place-items-center bg-bg px-6 text-center">
+        <p className="text-[17px] text-on-bg-2">This puzzle link isn't complete. Ask your coach to send it again.</p>
+      </main>
+    )
+  }
+  return <Solve share={share} />
+}
+
+function Solve({ share }: { share: NonNullable<ReturnType<typeof decodeSolve>> }) {
+  const steps = useMemo(() => shareSteps(share), [share])
+  const solve = useSolve(steps, share.room)
+  const white = share.fen.split(' ')[1] !== 'b'
+  const label = (i: number) => {
+    const ply = i - 1 + (white ? 0 : 1)
+    const n = Math.floor(ply / 2) + Number(share.fen.split(' ')[5] ?? 1)
+    return ply % 2 === 0 ? `${n}.` : `${n}…`
+  }
+
+  // Live to the coach: where the board is after every move or try, and again whenever the coach's view opens.
+  const seq = useRef(0)
+  const room = useRef<ReturnType<typeof openRoom> | null>(null)
+  const latest = useRef<Omit<SolveState, 'seq'> | null>(null)
+  const [live, setLive] = useState(false)
+  const state: Omit<SolveState, 'seq'> = {
+    fen: solve.current.fen,
+    lastMove: solve.current.from && solve.current.to ? { from: solve.current.from, to: solve.current.to } : null,
+    played: solve.steps.slice(1, solve.step + 1).map((s) => s.san ?? ''),
+    wrong: solve.wrong,
+    misses: solve.misses,
+    solved: solve.solved,
+  }
+  latest.current = state
+  useEffect(() => {
+    const r = openRoom(share.room, {
+      hello: () => latest.current && r.send('state', { ...latest.current, seq: ++seq.current }),
+      joined: () => {
+        setLive(true)
+        if (latest.current) r.send('state', { ...latest.current, seq: ++seq.current })
+      },
+    })
+    room.current = r
+    return () => r.close()
+  }, [share.room])
+  useEffect(() => {
+    room.current?.send('state', { ...state, seq: ++seq.current })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.fen, state.wrong, state.misses, state.solved])
+
+  const prompt = share.prompt.trim() || `${white ? 'White' : 'Black'} to move.`
+  return (
+    <main className="min-h-svh bg-bg">
+      <div className="pt-safe mx-auto w-full max-w-[620px] px-4 pt-5 pb-10">
+        <div className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3 shadow-card">
+          <h1 className="min-w-0 text-[22px] leading-tight font-bold text-ink">{prompt}</h1>
+          <span className="flex shrink-0 items-center gap-1.5 text-[12.5px] font-semibold text-ink-3" title={live ? 'Your coach can see your moves' : 'Connecting…'}>
+            <span className={live ? 'h-2.5 w-2.5 rounded-full bg-[#2e9b4e]' : 'h-2.5 w-2.5 rounded-full bg-ink-3/50'} />
+            {live ? 'Live' : '…'}
+          </span>
+        </div>
+        <SolveBoardView solve={solve} orientation={white ? 'white' : 'black'} />
+        <div className="mt-3 rounded-xl border border-line bg-surface px-4 py-2.5 shadow-card">
+          {solve.step === 0 && !solve.wrong ? (
+            <p className="min-h-9 py-1.5 text-[15px] text-ink-2">Find the best move: drag a piece, or tap it and then a square.</p>
+          ) : (
+            <SolveStatus solve={solve} label={label} />
+          )}
+          {solve.wrong && !solve.solved && <p className="pb-1 text-[14px] font-medium text-danger">Not quite. Try again.</p>}
+        </div>
+      </div>
+    </main>
+  )
+}

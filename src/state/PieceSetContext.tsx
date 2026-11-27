@@ -129,3 +129,33 @@ export function usePieceSet() {
 }
 
 export const useVisuals = usePieceSet
+
+/**
+ * For the pages a student opens from a link, with no account: the default
+ * look (the Folder background, the default board and pieces), nothing saved.
+ */
+export function PublicVisualsProvider({ children }: { children: ReactNode }) {
+  useEffect(() => {
+    applySkin(FOLDER_SKIN)
+    applyBoardColors(resolveBoard(DEFAULT_BOARD_THEME, null))
+    setSoundSkin(FOLDER_SKIN)
+    unlockSounds()
+  }, [])
+  const value = useMemo<VisualsContextValue>(
+    () => ({
+      pieceSetId: DEFAULT_PIECE_SET,
+      pieces: PIECE_SETS[DEFAULT_PIECE_SET],
+      customSets: NO_SETS,
+      setPieceSetId: () => {},
+      boardTheme: DEFAULT_BOARD_THEME,
+      customBoard: null,
+      setBoardTheme: () => {},
+      skin: FOLDER_SKIN,
+      setSkin: () => {},
+      settings: null,
+      updateSettings: () => {},
+    }),
+    [],
+  )
+  return <VisualsContext.Provider value={value}>{children}</VisualsContext.Provider>
+}

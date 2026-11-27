@@ -2,7 +2,7 @@ import { lazy, Suspense } from 'react'
 import { HashRouter, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from './auth/AuthProvider'
 import { ProtectedRoute } from './auth/ProtectedRoute'
-import { PieceSetProvider } from './state/PieceSetContext'
+import { PieceSetProvider, PublicVisualsProvider } from './state/PieceSetContext'
 import { AppearanceProvider, QueryProvider } from './app/providers'
 import { LoadingPage } from './components/ui/Page'
 import { OfflineBar } from './components/ui/OfflineBar'
@@ -36,10 +36,28 @@ const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ de
 const TeachPage = lazy(() => import('./pages/TeachPage').then((m) => ({ default: m.TeachPage })))
 const DeconstructPage = lazy(() => import('./pages/DeconstructPage').then((m) => ({ default: m.DeconstructPage })))
 const AnalysisPage = lazy(() => import('./pages/AnalysisPage').then((m) => ({ default: m.AnalysisPage })))
+const SolveSharePage = lazy(() => import('./pages/SolveSharePage').then((m) => ({ default: m.SolveSharePage })))
+const WatchSolvePage = lazy(() => import('./pages/WatchSolvePage').then((m) => ({ default: m.WatchSolvePage })))
 
 const lesson = '/students/:studentId/lessons/:lessonPlanId'
 
 function App() {
+  // A student link (#/solve/…) opens with no account: just that puzzle, on the default look.
+  if (window.location.hash.startsWith('#/solve/')) {
+    return (
+      <AppearanceProvider>
+        <PublicVisualsProvider>
+          <HashRouter>
+            <Suspense fallback={<LoadingPage />}>
+              <Routes>
+                <Route path="/solve/:code" element={<SolveSharePage />} />
+              </Routes>
+            </Suspense>
+          </HashRouter>
+        </PublicVisualsProvider>
+      </AppearanceProvider>
+    )
+  }
   return (
     <AppearanceProvider>
       <QueryProvider>
@@ -63,6 +81,7 @@ function App() {
                     <Route path="/teach" element={<TeachPage />} />
                     <Route path="/analysis" element={<AnalysisPage />} />
                     <Route path="/p/:puzzleId" element={<PuzzleLinkPage />} />
+                    <Route path="/watch/:code" element={<WatchSolvePage />} />
                     <Route path="/students/:studentId" element={<StudentPage />} />
                     <Route path="/students/:studentId/notes/:folderKind" element={<NotesPage />} />
                     <Route path="/students/:studentId/lessons" element={<LessonPlanListPage />} />

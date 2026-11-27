@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useSolve } from '../hooks/useSolve'
 import { SolveBoardView, SolveStatus } from '../components/board/SolveBoard'
-import { decodeSolve, openRoom, shareSteps, type SolveMarks, type SolveState } from '../lib/shareSolve'
+import { decodeSolve, isRoomCode, openRoom, shareSteps, type SolveMarks, type SolveShare, type SolveState } from '../lib/shareSolve'
+import { PublicVisualsProvider } from '../state/PieceSetContext'
 import { FullscreenButton } from '../components/ui/FullscreenButton'
 
 /**
@@ -13,6 +14,8 @@ import { FullscreenButton } from '../components/ui/FullscreenButton'
 export function SolveSharePage() {
   const { code = '' } = useParams()
   const share = useMemo(() => decodeSolve(code), [code])
+  // A short link: the puzzle comes from the coach's open Watch page.
+  if (!share && isRoomCode(code)) return <FromCoach room={code} />
   if (!share) {
     return (
       <main className="grid min-h-svh place-items-center px-6 text-center">
@@ -21,6 +24,42 @@ export function SolveSharePage() {
     )
   }
   return <Solve share={share} />
+}
+
+/** A short link: ask the coach's Watch page for the puzzle (again every couple of seconds until it answers). */
+function FromCoach({ room }: { room: string }) {
+  const [share, setShare] = useState<SolveShare | null>(null)
+  useEffect(() => {
+    if (share) return
+    let asked: number | undefined
+    const r = openRoom(room, {
+      puzzle: (code) => {
+        const s = decodeSolve(code)
+        if (s && s.room === room) setShare(s)
+      },
+      joined: () => {
+        r.send('want')
+        asked = window.setInterval(() => r.send('want'), 2000)
+      },
+    })
+    return () => {
+      window.clearInterval(asked)
+      r.close()
+    }
+  }, [room, share])
+  if (!share) {
+    return (
+      <main className="grid min-h-svh place-items-center px-6 text-center">
+        <p className="text-[17px] text-on-bg-2">Getting your puzzle from your coach…</p>
+      </main>
+    )
+  }
+  // In the coach's look, as their page sent it.
+  return (
+    <PublicVisualsProvider look={share.look}>
+      <Solve share={share} />
+    </PublicVisualsProvider>
+  )
 }
 
 function Solve({ share }: { share: NonNullable<ReturnType<typeof decodeSolve>> }) {

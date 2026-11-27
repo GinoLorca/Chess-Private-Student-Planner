@@ -9,7 +9,7 @@ import { Page } from '../components/ui/Page'
 import { Button } from '../components/ui/Button'
 import { Check, LinkIcon } from '../components/ui/Icons'
 import { copyText } from '../lib/links'
-import { decodeSolve, openRoom, solveLink, type SolveState } from '../lib/shareSolve'
+import { decodeSolve, openRoom, roomLink, solveLink, type SolveState } from '../lib/shareSolve'
 import { FullscreenButton } from '../components/ui/FullscreenButton'
 
 /**
@@ -24,7 +24,8 @@ export function WatchSolvePage() {
   // The piece the student has picked up (tapped or dragging), for the position it was picked in.
   const [pick, setPick] = useState<{ square: string | null; fen: string } | null>(null)
   const [copied, setCopied] = useState(false)
-  const link = solveLink(code)
+  // The short link (Messages and chats cut a long one in two); her page gets the puzzle from this page.
+  const link = share ? roomLink(share.room) : solveLink(code)
   // What the coach draws on this board goes to the student's board too.
   const roomRef = useRef<ReturnType<typeof openRoom> | null>(null)
   const marks = useRef<{ arrows: BoardArrow[]; highlights: BoardHighlight[] }>({ arrows: [], highlights: [] })
@@ -49,11 +50,12 @@ export function WatchSolvePage() {
       },
       // Ask the student's page where it is, in case it was opened before this view.
       select: (p) => setPick(p),
+      want: () => r.send('puzzle', { code }),
       joined: () => r.send('hello'),
     })
     roomRef.current = r
     return () => r.close()
-  }, [share])
+  }, [share, code])
 
   useEffect(() => {
     if (!copied) return
@@ -92,7 +94,7 @@ export function WatchSolvePage() {
           <FullscreenButton />
           <section className="rounded-xl border border-line bg-surface p-4 shadow-card">
             <p className="text-[12px] font-semibold tracking-wider text-ink-3 uppercase">Student's link</p>
-            <p className="mt-1 text-[14px] text-ink-2">Send it in the Zoom chat, a text or an email. No account needed; it shows only this puzzle.</p>
+            <p className="mt-1 text-[14px] text-ink-2">Send it in the Zoom chat, a text or an email. No account needed; it shows only this puzzle. Keep this page open: the student's page gets the puzzle from it.</p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <Button variant="primary" icon={copied ? <Check size={17} /> : <LinkIcon size={17} />} onClick={async () => setCopied(await copyText(link))}>
                 {copied ? 'Copied' : "Copy student's link"}

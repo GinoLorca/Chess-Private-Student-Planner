@@ -82,11 +82,24 @@ export function shareOf(p: Puzzle, look?: SolveLook): SolveShare {
   return { fen: normalizeFen(p.starting_fen, p.side_to_move), line: p.solution.map((m) => m.san), prompt: p.quiz_prompt, room, look }
 }
 
-/** The student's link. */
+/** The student's link: the whole puzzle in it (long). */
 export function solveLink(code: string): string {
   const { origin, pathname } = window.location
   return `${origin}${pathname}#/solve/${code}`
 }
+
+/**
+ * The short student link: just the room. Messages and chat apps cut a long
+ * link in two; this one stays whole. The student's page gets the puzzle (and
+ * the coach's look) from the coach's Watch page, so that page must be open.
+ */
+export function roomLink(room: string): string {
+  const { origin, pathname } = window.location
+  return `${origin}${pathname}#/solve/${room}`
+}
+
+/** A short link's code: a room id, not a whole puzzle. */
+export const isRoomCode = (code: string) => /^[a-z0-9]{6,32}$/i.test(code)
 
 /** The line as steps for the solve board. */
 export function shareSteps(share: SolveShare): LineStep[] {
@@ -113,7 +126,22 @@ export interface SolveMarks {
   highlights: BoardHighlight[]
 }
 
-export function openRoom(room: string, on: { state?: (s: SolveState) => void; hello?: () => void; marks?: (m: SolveMarks) => void; select?: (s: { square: string | null; fen: string }) => void; joined?: () => void }) {
+type RoomEvent = 'state' | 'hello' | 'marks' | 'select' | 'want' | 'puzzle'
+
+export function openRoom(
+  room: string,
+  on: {
+    state?: (s: SolveState) => void
+    hello?: () => void
+    marks?: (m: SolveMarks) => void
+    select?: (s: { square: string | null; fen: string }) => void
+    /** The student's page asks for the puzzle (a short link carries only the room). */
+    want?: () => void
+    /** The coach's Watch page answers with it. */
+    puzzle?: (code: string) => void
+    joined?: () => void
+  },
+) {
   const name = `solve-${room}`
   if (isDemo) {
     const bc = new BroadcastChannel(name)
@@ -123,10 +151,12 @@ export function openRoom(room: string, on: { state?: (s: SolveState) => void; he
       if (e.data.event === 'hello') on.hello?.()
       if (e.data.event === 'marks') on.marks?.(e.data.payload as SolveMarks)
       if (e.data.event === 'select') on.select?.(e.data.payload as { square: string | null; fen: string })
+      if (e.data.event === 'want') on.want?.()
+      if (e.data.event === 'puzzle') on.puzzle?.((e.data.payload as { code: string }).code)
     }
     window.setTimeout(() => open && on.joined?.(), 0)
     return {
-      send: (event: 'state' | 'hello' | 'marks' | 'select', payload: unknown = {}) => open && bc.postMessage({ event, payload }),
+      send: (event: RoomEvent, payload: unknown = {}) => open && bc.postMessage({ event, payload }),
       close: () => {
         open = false
         bc.close()
@@ -138,11 +168,13 @@ export function openRoom(room: string, on: { state?: (s: SolveState) => void; he
   channel.on('broadcast', { event: 'hello' }, () => on.hello?.())
   channel.on('broadcast', { event: 'marks' }, ({ payload }) => on.marks?.(payload as SolveMarks))
   channel.on('broadcast', { event: 'select' }, ({ payload }) => on.select?.(payload as { square: string | null; fen: string }))
+  channel.on('broadcast', { event: 'want' }, () => on.want?.())
+  channel.on('broadcast', { event: 'puzzle' }, ({ payload }) => on.puzzle?.((payload as { code: string }).code))
   channel.subscribe((status) => {
     if (status === 'SUBSCRIBED') on.joined?.()
   })
   return {
-    send: (event: 'state' | 'hello' | 'marks' | 'select', payload: unknown = {}) => void channel.send({ type: 'broadcast', event, payload }),
+    send: (event: RoomEvent, payload: unknown = {}) => void channel.send({ type: 'broadcast', event, payload }),
     close: () => void supabase.removeChannel(channel),
   }
 }

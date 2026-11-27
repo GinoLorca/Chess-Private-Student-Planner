@@ -98,8 +98,22 @@ export function roomLink(room: string): string {
   return `${origin}${pathname}#/solve/${room}`
 }
 
-/** A short link's code: a room id, not a whole puzzle. */
-export const isRoomCode = (code: string) => /^[a-z0-9]{6,32}$/i.test(code)
+/** A short link's room, from its code (anything a chat app stuck on the end, like a full stop, left off); none if it isn't one. */
+export function roomFromCode(code: string): string | null {
+  const m = /^([a-z0-9]{6,32})(?![a-z0-9])/i.exec(decodeURIComponent(code).trim())
+  return m ? m[1] : null
+}
+
+/**
+ * A page that doesn't know its link may be an older copy of the app kept on
+ * the device: look for the new one now (the app reloads itself onto it).
+ */
+export function checkForUpdate() {
+  navigator.serviceWorker
+    ?.getRegistration()
+    .then((r) => r?.update())
+    .catch(() => undefined)
+}
 
 /** The line as steps for the solve board. */
 export function shareSteps(share: SolveShare): LineStep[] {

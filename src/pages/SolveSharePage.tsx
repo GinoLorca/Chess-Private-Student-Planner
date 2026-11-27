@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useSolve } from '../hooks/useSolve'
 import { SolveBoardView, SolveStatus } from '../components/board/SolveBoard'
-import { decodeSolve, isRoomCode, openRoom, shareSteps, type SolveMarks, type SolveShare, type SolveState } from '../lib/shareSolve'
+import { checkForUpdate, decodeSolve, openRoom, roomFromCode, shareSteps, type SolveMarks, type SolveShare, type SolveState } from '../lib/shareSolve'
 import { PublicVisualsProvider } from '../state/PieceSetContext'
 import { FullscreenButton } from '../components/ui/FullscreenButton'
 
@@ -14,12 +14,22 @@ import { FullscreenButton } from '../components/ui/FullscreenButton'
 export function SolveSharePage() {
   const { code = '' } = useParams()
   const share = useMemo(() => decodeSolve(code), [code])
+  const room = share ? null : roomFromCode(code)
+  // Not a link this copy knows: it may be an old copy kept on the device; look for the new one.
+  useEffect(() => {
+    if (!share && !room) checkForUpdate()
+  }, [share, room])
   // A short link: the puzzle comes from the coach's open Watch page.
-  if (!share && isRoomCode(code)) return <FromCoach room={code} />
+  if (room) return <FromCoach room={room} />
   if (!share) {
     return (
       <main className="grid min-h-svh place-items-center px-6 text-center">
-        <p className="text-[17px] text-on-bg-2">This puzzle link isn't complete. Ask your coach to send it again.</p>
+        <div>
+          <p className="text-[17px] text-on-bg-2">This puzzle link isn't complete. Ask your coach to send it again.</p>
+          <button type="button" onClick={() => window.location.reload()} className="mt-4 rounded-xl border border-line bg-surface px-4 py-2 text-[15px] font-semibold text-ink">
+            Try again
+          </button>
+        </div>
       </main>
     )
   }

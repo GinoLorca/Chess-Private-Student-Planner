@@ -131,31 +131,38 @@ export function usePieceSet() {
 export const useVisuals = usePieceSet
 
 /**
- * For the pages a student opens from a link, with no account: the default
- * look (the Folder background, the default board and pieces), nothing saved.
+ * For the pages a student opens from a link, with no account: the coach's look
+ * as the link carries it (skin, board colours, a built-in piece set), else the
+ * default (the Folder background, the default board and pieces). Nothing saved.
  */
-export function PublicVisualsProvider({ children }: { children: ReactNode }) {
+export function PublicVisualsProvider({ look, children }: { look?: { skin?: string; board?: string; custom?: CustomBoard | null; pieces?: string }; children: ReactNode }) {
+  const skin = look?.skin && isSkinId(look.skin) ? look.skin : FOLDER_SKIN
+  const boardTheme = look?.board ?? DEFAULT_BOARD_THEME
+  const customBoard = look?.custom ?? null
+  const wanted = normalizePieceSetId(look?.pieces ?? DEFAULT_PIECE_SET)
+  const pieceSetId = isPieceSetId(wanted) ? wanted : DEFAULT_PIECE_SET
   useEffect(() => {
-    applySkin(FOLDER_SKIN)
-    applyBoardColors(resolveBoard(DEFAULT_BOARD_THEME, null))
-    setSoundSkin(FOLDER_SKIN)
+    if (skin === FOLDER_SKIN) applyBoardColors(resolveBoard(boardTheme, customBoard))
+    else clearBoardColors()
+    applySkin(skin)
+    setSoundSkin(skin)
     unlockSounds()
-  }, [])
+  }, [skin, boardTheme, customBoard])
   const value = useMemo<VisualsContextValue>(
     () => ({
-      pieceSetId: DEFAULT_PIECE_SET,
-      pieces: PIECE_SETS[DEFAULT_PIECE_SET],
+      pieceSetId,
+      pieces: PIECE_SETS[pieceSetId],
       customSets: NO_SETS,
       setPieceSetId: () => {},
-      boardTheme: DEFAULT_BOARD_THEME,
-      customBoard: null,
+      boardTheme,
+      customBoard,
       setBoardTheme: () => {},
-      skin: FOLDER_SKIN,
+      skin,
       setSkin: () => {},
       settings: null,
       updateSettings: () => {},
     }),
-    [],
+    [pieceSetId, boardTheme, customBoard, skin],
   )
   return <VisualsContext.Provider value={value}>{children}</VisualsContext.Provider>
 }

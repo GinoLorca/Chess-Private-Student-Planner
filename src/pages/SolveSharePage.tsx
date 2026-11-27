@@ -15,7 +15,7 @@ export function SolveSharePage() {
   const share = useMemo(() => decodeSolve(code), [code])
   if (!share) {
     return (
-      <main className="grid min-h-svh place-items-center bg-bg px-6 text-center">
+      <main className="grid min-h-svh place-items-center px-6 text-center">
         <p className="text-[17px] text-on-bg-2">This puzzle link isn't complete. Ask your coach to send it again.</p>
       </main>
     )
@@ -68,7 +68,7 @@ function Solve({ share }: { share: NonNullable<ReturnType<typeof decodeSolve>> }
 
   const prompt = share.prompt.trim() || `${white ? 'White' : 'Black'} to move.`
   return (
-    <main className="min-h-svh bg-bg">
+    <main className="min-h-svh">
       {/* As big as the screen allows: on a wide screen the board takes the height and the rest goes beside it. */}
       <div className="pt-safe mx-auto flex w-full flex-col gap-3 px-4 pt-4 pb-8 lg:flex-row lg:items-start lg:justify-center lg:gap-5">
         <div className="mx-auto w-full max-w-[calc(100svh-210px)] min-w-[280px] lg:mx-0 lg:w-[min(calc(100svh-40px),calc(100vw-400px))] lg:max-w-none">

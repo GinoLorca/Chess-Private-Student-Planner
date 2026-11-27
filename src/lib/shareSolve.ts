@@ -1,6 +1,6 @@
 import { Chess } from 'chess.js'
 import type { RealtimeChannel } from '@supabase/supabase-js'
-import type { BoardArrow, BoardHighlight, Puzzle } from '../types/domain'
+import type { BoardArrow, BoardHighlight, CustomBoard, Puzzle } from '../types/domain'
 import type { LineStep } from './solution'
 import { normalizeFen } from './fen'
 import { isDemo, supabase } from './supabase'
@@ -24,6 +24,15 @@ export interface SolveShare {
   prompt: string
   /** The room the moves are relayed on. */
   room: string
+  /** The coach's look (skin, board colours, built-in piece set), so the student's board looks the same. */
+  look?: SolveLook
+}
+
+export interface SolveLook {
+  skin?: string
+  board?: string
+  custom?: CustomBoard | null
+  pieces?: string
 }
 
 /** What the student's page sends after every move or try. */
@@ -53,23 +62,24 @@ function fromBase64Url(code: string): string {
 
 export function encodeSolve(share: SolveShare): string {
   // Reversed before encoding: the answer doesn't sit readable in a decoded link.
-  return toBase64Url(JSON.stringify({ f: share.fen, l: share.line, q: share.prompt, r: share.room }).split('').reverse().join(''))
+  return toBase64Url(JSON.stringify({ f: share.fen, l: share.line, q: share.prompt, r: share.room, v: share.look }).split('').reverse().join(''))
 }
 
 export function decodeSolve(code: string): SolveShare | null {
   try {
-    const o = JSON.parse(fromBase64Url(code).split('').reverse().join('')) as { f?: unknown; l?: unknown; q?: unknown; r?: unknown }
+    const o = JSON.parse(fromBase64Url(code).split('').reverse().join('')) as { f?: unknown; l?: unknown; q?: unknown; r?: unknown; v?: unknown }
     if (typeof o.f !== 'string' || !Array.isArray(o.l) || typeof o.r !== 'string') return null
-    return { fen: o.f, line: o.l.filter((m): m is string => typeof m === 'string'), prompt: typeof o.q === 'string' ? o.q : '', room: o.r }
+    const v = o.v && typeof o.v === 'object' ? (o.v as SolveLook) : undefined
+    return { fen: o.f, line: o.l.filter((m): m is string => typeof m === 'string'), prompt: typeof o.q === 'string' ? o.q : '', room: o.r, look: v }
   } catch {
     return null
   }
 }
 
-/** A new share of a position, with a fresh room. */
-export function shareOf(p: Puzzle): SolveShare {
+/** A new share of a position, with a fresh room, in the coach's look. */
+export function shareOf(p: Puzzle, look?: SolveLook): SolveShare {
   const room = (crypto.randomUUID?.() ?? `${Date.now()}${Math.random()}`).replace(/[^a-z0-9]/gi, '').slice(0, 16)
-  return { fen: normalizeFen(p.starting_fen, p.side_to_move), line: p.solution.map((m) => m.san), prompt: p.quiz_prompt, room }
+  return { fen: normalizeFen(p.starting_fen, p.side_to_move), line: p.solution.map((m) => m.san), prompt: p.quiz_prompt, room, look }
 }
 
 /** The student's link. */

@@ -5,6 +5,7 @@ import { ProtectedRoute } from './auth/ProtectedRoute'
 import { PieceSetProvider, PublicVisualsProvider } from './state/PieceSetContext'
 import { AppearanceProvider, QueryProvider } from './app/providers'
 import { LoadingPage } from './components/ui/Page'
+import { decodeSolve } from './lib/shareSolve'
 import { OfflineBar } from './components/ui/OfflineBar'
 import { Prefetcher } from './app/Prefetcher'
 import { ResumeTracker } from './app/ResumeTracker'
@@ -44,9 +45,11 @@ const lesson = '/students/:studentId/lessons/:lessonPlanId'
 function App() {
   // A student link (#/solve/…) opens with no account: just that puzzle, on the default look.
   if (window.location.hash.startsWith('#/solve/')) {
+    // In the coach's look, as the link carries it.
+    const look = decodeSolve(window.location.hash.slice('#/solve/'.length).split(/[?#/]/)[0])?.look
     return (
       <AppearanceProvider>
-        <PublicVisualsProvider>
+        <PublicVisualsProvider look={look}>
           <HashRouter>
             <Suspense fallback={<LoadingPage />}>
               <Routes>

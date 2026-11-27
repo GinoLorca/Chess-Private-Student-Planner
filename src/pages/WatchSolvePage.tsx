@@ -23,6 +23,8 @@ export function WatchSolvePage() {
   const [tries, setTries] = useState<string[]>([])
   // The piece the student has picked up (tapped or dragging), for the position it was picked in.
   const [pick, setPick] = useState<{ square: string | null; fen: string } | null>(null)
+  // Something that went wrong on the student's page, as it reported it.
+  const [problem, setProblem] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   // The short link (Messages and chats cut a long one in two); her page gets the puzzle from this page.
   const link = share ? roomLink(share.room) : solveLink(code)
@@ -50,6 +52,7 @@ export function WatchSolvePage() {
       },
       // Ask the student's page where it is, in case it was opened before this view.
       select: (p) => setPick(p),
+      oops: (message) => setProblem(message || 'unknown error'),
       want: () => r.send('puzzle', { code }),
       joined: () => r.send('hello'),
     })
@@ -122,6 +125,11 @@ export function WatchSolvePage() {
               <p className="mt-1 text-[15px] font-semibold text-accent-strong">Selected: {pieceName(pick.fen, pick.square)}</p>
             )}
             {tries.length > 0 && <p className="mt-2 text-[13.5px] text-ink-3">Wrong tries so far: {tries.join(', ')}</p>}
+            {problem && (
+              <p className="mt-2 rounded-lg bg-warn-soft px-2.5 py-1.5 text-[13px] text-warn">
+                The student's page reported a problem: {problem}
+              </p>
+            )}
           </section>
 
           <section className="rounded-xl border border-line bg-surface p-4 shadow-card">

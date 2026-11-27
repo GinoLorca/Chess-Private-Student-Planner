@@ -130,65 +130,132 @@ export function shareSteps(share: SolveShare): LineStep[] {
   return steps
 }
 
-/**
- * The live room for a share. The student's page sends `state`; the coach's
- * Watch view sends `hello` when it opens, and the student's page answers with
- * where it is. In demo mode (no backend) a same-browser channel stands in.
- */
 export interface SolveMarks {
   arrows: BoardArrow[]
   highlights: BoardHighlight[]
 }
 
-type RoomEvent = 'state' | 'hello' | 'marks' | 'select' | 'want' | 'puzzle'
+type RoomEvent = 'state' | 'hello' | 'marks' | 'select' | 'want' | 'puzzle' | 'oops'
+const EVENTS: RoomEvent[] = ['state', 'hello', 'marks', 'select', 'want', 'puzzle', 'oops']
 
-export function openRoom(
-  room: string,
-  on: {
-    state?: (s: SolveState) => void
-    hello?: () => void
-    marks?: (m: SolveMarks) => void
-    select?: (s: { square: string | null; fen: string }) => void
-    /** The student's page asks for the puzzle (a short link carries only the room). */
-    want?: () => void
-    /** The coach's Watch page answers with it. */
-    puzzle?: (code: string) => void
-    joined?: () => void
-  },
-) {
-  const name = `solve-${room}`
+export interface RoomHandlers {
+  state?: (s: SolveState) => void
+  hello?: () => void
+  marks?: (m: SolveMarks) => void
+  select?: (s: { square: string | null; fen: string }) => void
+  /** The student's page asks for the puzzle (a short link carries only the room). */
+  want?: () => void
+  /** The coach's Watch page answers with it. */
+  puzzle?: (code: string) => void
+  /** Something went wrong on the student's page: what, for the coach to see. */
+  oops?: (message: string) => void
+  /** Connected (again). */
+  joined?: () => void
+  /** The connection dropped. */
+  left?: () => void
+}
+
+function handle(h: RoomHandlers, event: string, payload: unknown) {
+  if (event === 'state') h.state?.(payload as SolveState)
+  else if (event === 'hello') h.hello?.()
+  else if (event === 'marks') h.marks?.(payload as SolveMarks)
+  else if (event === 'select') h.select?.(payload as { square: string | null; fen: string })
+  else if (event === 'want') h.want?.()
+  else if (event === 'puzzle') h.puzzle?.((payload as { code: string }).code)
+  else if (event === 'oops') h.oops?.(String((payload as { message?: unknown })?.message ?? ''))
+}
+
+interface Shared {
+  subs: Set<RoomHandlers>
+  joined: boolean
+  send: (event: RoomEvent, payload: unknown) => void
+  close: () => void
+  drop?: number
+}
+
+// One connection per room on a page, shared by everything on it that listens,
+// and kept a few seconds after the last one lets go. (Supabase hands back the
+// same channel for the same room while an old one is still closing; closing
+// and reopening it, as a short link's page did going from "getting the
+// puzzle" to the puzzle, left the page listening on a channel that then shut.)
+const rooms = new Map<string, Shared>()
+
+function connect(name: string): Shared {
+  const shared: Shared = { subs: new Set(), joined: false, send: () => {}, close: () => {} }
+  const deliver = (event: string, payload: unknown) =>
+    shared.subs.forEach((h) => {
+      try {
+        handle(h, event, payload)
+      } catch {
+        // one listener's trouble isn't the others'
+      }
+    })
+  const joinedNow = () => {
+    shared.joined = true
+    shared.subs.forEach((h) => h.joined?.())
+  }
   if (isDemo) {
+    // No backend: a same-browser channel stands in.
     const bc = new BroadcastChannel(name)
-    let open = true
-    bc.onmessage = (e: MessageEvent<{ event: string; payload: unknown }>) => {
-      if (e.data.event === 'state') on.state?.(e.data.payload as SolveState)
-      if (e.data.event === 'hello') on.hello?.()
-      if (e.data.event === 'marks') on.marks?.(e.data.payload as SolveMarks)
-      if (e.data.event === 'select') on.select?.(e.data.payload as { square: string | null; fen: string })
-      if (e.data.event === 'want') on.want?.()
-      if (e.data.event === 'puzzle') on.puzzle?.((e.data.payload as { code: string }).code)
+    bc.onmessage = (e: MessageEvent<{ event: string; payload: unknown }>) => deliver(e.data.event, e.data.payload)
+    shared.send = (event, payload) => {
+      try {
+        bc.postMessage({ event, payload })
+      } catch {
+        // closed
+      }
     }
-    window.setTimeout(() => open && on.joined?.(), 0)
-    return {
-      send: (event: RoomEvent, payload: unknown = {}) => open && bc.postMessage({ event, payload }),
-      close: () => {
-        open = false
-        bc.close()
-      },
-    }
+    shared.close = () => bc.close()
+    window.setTimeout(joinedNow, 0)
+    return shared
   }
   const channel: RealtimeChannel = supabase.channel(name, { config: { broadcast: { self: false } } })
-  channel.on('broadcast', { event: 'state' }, ({ payload }) => on.state?.(payload as SolveState))
-  channel.on('broadcast', { event: 'hello' }, () => on.hello?.())
-  channel.on('broadcast', { event: 'marks' }, ({ payload }) => on.marks?.(payload as SolveMarks))
-  channel.on('broadcast', { event: 'select' }, ({ payload }) => on.select?.(payload as { square: string | null; fen: string }))
-  channel.on('broadcast', { event: 'want' }, () => on.want?.())
-  channel.on('broadcast', { event: 'puzzle' }, ({ payload }) => on.puzzle?.((payload as { code: string }).code))
+  for (const event of EVENTS) channel.on('broadcast', { event }, ({ payload }) => deliver(event, payload))
   channel.subscribe((status) => {
-    if (status === 'SUBSCRIBED') on.joined?.()
+    if (status === 'SUBSCRIBED') joinedNow()
+    else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+      shared.joined = false
+      shared.subs.forEach((h) => h.left?.())
+    }
   })
+  shared.send = (event, payload) => {
+    void channel.send({ type: 'broadcast', event, payload }).catch(() => undefined)
+  }
+  shared.close = () => void supabase.removeChannel(channel)
+  return shared
+}
+
+/**
+ * The live room for a share. The student's page sends `state`; the coach's
+ * Watch view sends `hello` when it opens, and the student's page answers with
+ * where it is.
+ */
+export function openRoom(room: string, on: RoomHandlers) {
+  const name = `solve-${room}`
+  let found = rooms.get(name)
+  if (found) window.clearTimeout(found.drop)
+  else {
+    found = connect(name)
+    rooms.set(name, found)
+  }
+  const shared = found
+  shared.subs.add(on)
+  if (shared.joined) window.setTimeout(() => shared.subs.has(on) && on.joined?.(), 0)
+  let open = true
   return {
-    send: (event: RoomEvent, payload: unknown = {}) => void channel.send({ type: 'broadcast', event, payload }),
-    close: () => void supabase.removeChannel(channel),
+    send: (event: RoomEvent, payload: unknown = {}) => {
+      if (open) shared.send(event, payload)
+    },
+    close: () => {
+      if (!open) return
+      open = false
+      shared.subs.delete(on)
+      if (shared.subs.size > 0) return
+      shared.drop = window.setTimeout(() => {
+        if (shared.subs.size > 0) return
+        rooms.delete(name)
+        shared.close()
+      }, 5000)
+    },
   }
 }

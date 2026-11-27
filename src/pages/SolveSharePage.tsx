@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useParams } from 'react-router-dom'
 import { useSolve } from '../hooks/useSolve'
 import { SolveBoardView, SolveStatus } from '../components/board/SolveBoard'
@@ -33,7 +33,7 @@ export function SolveSharePage() {
       </main>
     )
   }
-  return <Solve share={share} />
+  return <Guarded share={share} />
 }
 
 /** A short link: ask the coach's Watch page for the puzzle (again every couple of seconds until it answers). */
@@ -67,9 +67,59 @@ function FromCoach({ room }: { room: string }) {
   // In the coach's look, as their page sent it.
   return (
     <PublicVisualsProvider look={share.look}>
-      <Solve share={share} />
+      <Guarded share={share} />
     </PublicVisualsProvider>
   )
+}
+
+/**
+ * The puzzle, with anything that goes wrong on the student's page told to the
+ * coach's Watch page (it shows there), and a Try again in place of a blank page.
+ */
+function Guarded({ share }: { share: SolveShare }) {
+  useEffect(() => {
+    const r = openRoom(share.room, {})
+    const tell = (message: string) => r.send('oops', { message: `${message} (${navigator.userAgent.replace(/^Mozilla\/5\.0 /, '').slice(0, 120)})` })
+    const onError = (e: ErrorEvent) => tell(e.message || 'error')
+    const onRejection = (e: PromiseRejectionEvent) => tell(String((e.reason as Error)?.message ?? e.reason ?? 'error'))
+    window.addEventListener('error', onError)
+    window.addEventListener('unhandledrejection', onRejection)
+    return () => {
+      window.removeEventListener('error', onError)
+      window.removeEventListener('unhandledrejection', onRejection)
+      r.close()
+    }
+  }, [share.room])
+  return (
+    <SolveBoundary room={share.room}>
+      <Solve share={share} />
+    </SolveBoundary>
+  )
+}
+
+class SolveBoundary extends Component<{ room: string; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  componentDidCatch(error: unknown) {
+    const r = openRoom(this.props.room, {})
+    r.send('oops', { message: error instanceof Error ? error.message : String(error) })
+    window.setTimeout(() => r.close(), 1000)
+  }
+  render() {
+    if (!this.state.failed) return this.props.children
+    return (
+      <main className="grid min-h-svh place-items-center px-6 text-center">
+        <div>
+          <p className="text-[17px] text-on-bg-2">Something went wrong with this puzzle.</p>
+          <button type="button" onClick={() => window.location.reload()} className="mt-4 rounded-xl border border-line bg-surface px-4 py-2 text-[15px] font-semibold text-ink">
+            Try again
+          </button>
+        </div>
+      </main>
+    )
+  }
 }
 
 function Solve({ share }: { share: NonNullable<ReturnType<typeof decodeSolve>> }) {
@@ -106,6 +156,7 @@ function Solve({ share }: { share: NonNullable<ReturnType<typeof decodeSolve>> }
         setLive(true)
         if (latest.current) r.send('state', { ...latest.current, seq: ++seq.current })
       },
+      left: () => setLive(false),
     })
     room.current = r
     return () => r.close()

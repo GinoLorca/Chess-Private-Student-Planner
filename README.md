@@ -145,6 +145,27 @@ and highlights, a quiz prompt, the answer line and the coach's explanation.
   level shown. The menu also has *Run all three* (Beginner → Advanced, then back to where you
   were) and *Edit levels…* (the De-Construct page). Drawing on a level is a sketch, as in a
   run; switching levels never changes the position.
+- **Capture Calculator** — Repertoire Lab's calculator (the same rules and words; Chess Arcade
+  has it too), on the position page, in Coach view and in Present: the button under the board
+  (Coach view and Present: in the row above it), or **V**. It starts from whatever the board
+  shows (the puzzle's start, any move of the answer, a side line) and takes the board over:
+  play moves for both sides, and its card keeps a running material count: each move with what
+  it took ("takes a rook +5"), the balance ("White +2") on a two-sided bar, who took what, and
+  whether the trades are finished ("Not finished: Black can take back on e5." / "Trades
+  finished. White comes out ahead by 2."). Stockfish's view sits beside the count, and where
+  the two part ways the card says so ("White is up 2 in material, but Black has the better
+  position."), which is the lesson when a capture doesn't work. *Hide the count* (remembered
+  on the device) hides the numbers and the engine so the student works it out first. The
+  arrow keys and the clicker step through its moves; *Done* or Esc puts the puzzle back as it
+  was. Nothing is saved, and what's drawn while it's on is a sketch. Not in Learn.
+- **Student link** — on the position page and in Coach view: a short link for a student with
+  no account to solve that one puzzle (at the level shown) on their own device, in your look
+  (skin, board colours, a built-in piece set). Your Watch page shows their board live: each
+  move, each wrong try, the piece they pick up with its moves dotted, and *Solved*; what you
+  draw there (right-drag, right-click, click to clear) shows on theirs. Keep the Watch page
+  open: their page gets the puzzle from it. Anything that goes wrong on their page is reported
+  on yours. Nothing is stored (Supabase Realtime broadcast). *Full screen* on the position
+  page, the student's page and the Watch page.
 - **Arrow colors** — Settings → Arrow colors picks how the arrows and highlights you draw are
   coloured, per device, the same three profiles as Chess Arcade. **Default** is the pen as
   always: green, or the one whose key you hold (Z, R, F, C). **Sequential** gives each arrow on a

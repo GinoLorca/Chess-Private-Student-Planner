@@ -28,6 +28,8 @@ import { addedSquares, hasLevels, levelPuzzle, levelRun, type LevelKey } from '.
 import { levelShown, useShownLevels } from '../lib/shownLevel'
 import { LevelPicker } from '../components/deconstruct/LevelPicker'
 import { StudentLinkButton } from '../components/ui/StudentLink'
+import { CaptureCalcCard } from '../components/lesson/CaptureCalcCard'
+import { useCaptureCalc } from '../hooks/useCaptureCalc'
 import { LevelMarks } from '../components/deconstruct/LevelMarks'
 import { ArrowProfileLabel } from '../components/board/ArrowProfileLabel'
 import { useHideToggle } from '../hooks/useHideToggle'
@@ -479,7 +481,24 @@ function PuzzleView({
     if (step > 0) prev()
     else onSwipe(-1)
   }, [demoUp, demoBack, step, prev, onSwipe])
-  useClicker({ next: forward, prev: backward, exit: onExit, hold: onToggleNotes })
+  // The Capture Calculator (V), Coach view and Present: turned on at whatever the board shows, it takes
+  // the board over (both sides' moves, nothing saved), and the clicker and arrow keys step its moves.
+  const cc = useCaptureCalc(() => {
+    if (mode === 'learn') return { fen: steps[0].fen, label: null }
+    if (liveHidden) {
+      const at = solve.step
+      return { fen: solve.current?.fen ?? steps[0].fen, label: at > 0 ? `${stepLabel(puzzle, at)} ${solve.current?.san ?? ''}` : null }
+    }
+    if (showing) return { fen: showing.fen, label: null }
+    if (notesHidden || solving) return { fen: steps[0].fen, label: null }
+    return { fen: current.fen, label: step > 0 ? `${stepLabel(puzzle, step)} ${current.san ?? ''}` : null }
+  }, mode !== 'learn')
+  useClicker({
+    next: cc.on ? cc.forward : forward,
+    prev: cc.on ? cc.back : backward,
+    exit: cc.on ? undefined : onExit,
+    hold: cc.on ? undefined : onToggleNotes,
+  })
 
   // Square brackets jump a whole position either way, whatever the step.
   useEffect(() => {
@@ -558,6 +577,16 @@ function PuzzleView({
           )}
           {/* What the drawn colours mean, while a profile is on; under the board on a phone. */}
           <ArrowProfileLabel className="hidden shrink-0 pb-1.5 sm:block" />
+          {mode !== 'learn' && (
+            <button
+              onClick={cc.toggle}
+              aria-pressed={cc.on}
+              title="Play out a capture sequence and keep a running material count (V)"
+              className={clsx('shrink-0 pb-1.5 text-[13px] font-medium hover:text-on-bg', cc.on ? 'font-semibold text-accent-on-bg' : 'text-on-bg-2')}
+            >
+              Capture Calculator
+            </button>
+          )}
           <button onClick={flip} className="shrink-0 pb-1.5 text-[13px] font-medium text-on-bg-2 hover:text-on-bg">
             Flip board
           </button>
@@ -565,7 +594,12 @@ function PuzzleView({
         </div>
         <LevelMarks fresh={level?.fresh}>
         <div ref={boardRef}>
-        {solving ? (
+        {cc.on && cc.fen ? (
+          // The Capture Calculator's board: moves for both sides, a sketch of its own.
+          <div data-swipe-own className="shadow-float">
+            <MoveBoard fen={cc.fen} orientation={orientation} lastMove={cc.lastMove} onMove={(san) => cc.play(san)} />
+          </div>
+        ) : solving ? (
           // A live board: a swipe container would fight piece drags, so the
           // board owns its pointer and the page turns from anywhere else.
           <motion.div
@@ -617,6 +651,20 @@ function PuzzleView({
       </div>
 
       <div className="space-y-3">
+        {cc.on && (
+          <CaptureCalcCard
+            line={cc.line}
+            count={cc.count}
+            start={cc.startLine}
+            hidden={cc.hidden}
+            onHide={cc.setHidden}
+            onGo={cc.go}
+            onDone={cc.stop}
+            engine={cc.engine}
+            flipped={orientation === 'black'}
+            className="mt-5 lg:mt-6"
+          />
+        )}
         {mode === 'coach' && (
           <StickyNote className="mt-5 lg:mt-6">
             <p className="mb-1 text-[12px] font-bold tracking-[0.12em] uppercase opacity-70">Set up the board</p>

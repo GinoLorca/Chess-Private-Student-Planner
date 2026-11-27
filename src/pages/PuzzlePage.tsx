@@ -32,6 +32,10 @@ import { hasLevels } from '../lib/levels'
 import { levelShown, shownPuzzle, useShownLevels } from '../lib/shownLevel'
 import { LevelPicker } from '../components/deconstruct/LevelPicker'
 import { StudentLinkButton } from '../components/ui/StudentLink'
+import { MoveBoard } from '../components/board/MoveBoard'
+import { FullscreenButton } from '../components/ui/FullscreenButton'
+import { CaptureCalcCard } from '../components/lesson/CaptureCalcCard'
+import { useCaptureCalc } from '../hooks/useCaptureCalc'
 
 /**
  * One position. It opens with the eye closed: the answer and explanation
@@ -93,16 +97,31 @@ export function PuzzlePage() {
     boardRef,
     reset: `${puzzle?.id ?? puzzleId}:${hidden}`,
   })
+  // The Capture Calculator (V): turned on at whatever the board shows, it takes the board over
+  // (both sides' moves, nothing saved) and the clicker and arrow keys step through its moves.
+  const cc = useCaptureCalc(() => {
+    const start = puzzle ? normalizeFen(puzzle.starting_fen, puzzle.side_to_move) : ''
+    if (hidden) {
+      const at = solve.step
+      return { fen: solve.current?.fen ?? start, label: puzzle && at > 0 ? `${stepLabel(puzzle, at)} ${solve.current?.san ?? ''}` : null }
+    }
+    if (demo.view) return { fen: demo.view.fen, label: null }
+    const at = Math.min(step, Math.max(0, steps.length - 1))
+    return { fen: steps[at]?.fen ?? start, label: puzzle && at > 0 ? `${stepLabel(puzzle, at)} ${steps[at]?.san ?? ''}` : null }
+  })
   // While a side line from the text is up, the clicker and arrow keys walk it.
   const { forward: demoForward, back: demoBack } = demo
   const stepForward = useCallback(() => demoForward() || next(), [demoForward, next])
   const stepBack = useCallback(() => demoBack() || prev(), [demoBack, prev])
-  useClicker({ next: stepForward, prev: stepBack, hold: toggleHidden })
+  useClicker({ next: cc.on ? cc.forward : stepForward, prev: cc.on ? cc.back : stepBack, hold: cc.on ? undefined : toggleHidden })
   // A move shown makes its sound: stepping the answer, a side line, a move
   // played with the eye closed. Keyed by the position, so opening or closing
   // the eye on the same position is quiet. Solving it plays the win.
   const d = demo.demo
-  const shown = hidden
+  const calcMove = cc.calc && cc.line && cc.calc.at > 0 ? cc.line.moves[cc.calc.at - 1] : null
+  const shown = cc.on
+    ? { fen: cc.fen ?? undefined, san: calcMove?.san }
+    : hidden
     ? { fen: solve.current?.fen, san: solve.current?.san }
     : demo.view
       ? { fen: demo.view.fen, san: d?.kind === 'line' && d.ply >= 0 ? d.line.plies[d.ply].san : undefined }
@@ -224,7 +243,10 @@ export function PuzzlePage() {
           {/* The starting position carries the saved annotations; each answer
               move shows its own arrow. Drawings are saved only on the start. */}
           <div ref={boardRef}>
-          {hidden ? (
+          {cc.on && cc.fen ? (
+            // The Capture Calculator's board: moves for both sides, a sketch of its own.
+            <MoveBoard fen={cc.fen} orientation={orientation} lastMove={cc.lastMove} onMove={(san) => cc.play(san)} />
+          ) : hidden ? (
             // The answer hidden, the board is live: play the line out.
             <SolveBoardView solve={solve} orientation={orientation} />
           ) : (
@@ -249,7 +271,18 @@ export function PuzzlePage() {
           )}
           </div>
           <ArrowProfileLabel className="mt-1.5 block px-1" />
-          {showing ? (
+          {cc.on ? (
+            <div className="mt-3 flex items-center gap-2">
+              <Button variant="secondary" size="md" icon={<ChevronLeft size={18} />} onClick={cc.back} disabled={!cc.calc?.at}>
+                Back
+              </Button>
+              <p className="min-w-0 flex-1 truncate text-center text-[14px] font-semibold text-on-bg-2">Capture Calculator</p>
+              <Button variant="secondary" size="md" onClick={cc.forward} disabled={(cc.calc?.at ?? 0) >= (cc.calc?.sans.length ?? 0)}>
+                Forward
+                <ChevronRight size={18} />
+              </Button>
+            </div>
+          ) : showing ? (
             <LineBar demo={demo} puzzle={puzzle} className="mt-3" />
           ) : last > 0 && !hidden && (
             <div className="mt-3 flex items-center gap-2">
@@ -268,9 +301,35 @@ export function PuzzlePage() {
               </Button>
             </div>
           )}
+          {/* The Capture Calculator (V) and full screen, under the board. */}
+          <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+            <FullscreenButton />
+            <Button
+              variant={cc.on ? 'soft' : 'secondary'}
+              size="sm"
+              onClick={cc.toggle}
+              title="Play out a capture sequence and keep a running material count (V)"
+              aria-pressed={cc.on}
+            >
+              Capture Calculator
+            </Button>
+          </div>
         </div>
 
         <div className="space-y-4">
+          {cc.on && (
+            <CaptureCalcCard
+              line={cc.line}
+              count={cc.count}
+              start={cc.startLine}
+              hidden={cc.hidden}
+              onHide={cc.setHidden}
+              onGo={cc.go}
+              onDone={cc.stop}
+              engine={cc.engine}
+              flipped={orientation === 'black'}
+            />
+          )}
           <Card className="p-4">
             <SectionLabel>Quiz prompt</SectionLabel>
             <p className="text-[17px] leading-snug font-medium text-ink">{effectiveQuizPrompt(puzzle, section?.title)}</p>

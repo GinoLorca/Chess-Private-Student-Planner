@@ -8,8 +8,8 @@ import { copyText } from '../lib/links'
 import { decodeSolve, openRoom, solveLink, type SolveState } from '../lib/shareSolve'
 
 /**
- * The coach's side of a student link: the link to send, and her board live,
- * every move and every wrong try as she plays it.
+ * The coach's side of a student link: the link to send, and the student's board
+ * live, every move and every wrong try as it's played.
  */
 export function WatchSolvePage() {
   const { code = '' } = useParams()
@@ -31,7 +31,7 @@ export function WatchSolvePage() {
         lastMisses = s.misses
         setState(s)
       },
-      // Ask her page where it is, in case she opened it before this view.
+      // Ask the student's page where it is, in case it was opened before this view.
       joined: () => r.send('hello'),
     })
     return () => r.close()
@@ -63,22 +63,22 @@ export function WatchSolvePage() {
         </div>
         <div className="space-y-4">
           <section className="rounded-xl border border-line bg-surface p-4 shadow-card">
-            <p className="text-[12px] font-semibold tracking-wider text-ink-3 uppercase">Her link</p>
+            <p className="text-[12px] font-semibold tracking-wider text-ink-3 uppercase">Student's link</p>
             <p className="mt-1 text-[14px] text-ink-2">Send it in the Zoom chat, a text or an email. No account needed; it shows only this puzzle.</p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <Button variant="primary" icon={copied ? <Check size={17} /> : <LinkIcon size={17} />} onClick={async () => setCopied(await copyText(link))}>
-                {copied ? 'Copied' : 'Copy her link'}
+                {copied ? 'Copied' : "Copy student's link"}
               </Button>
             </div>
-            <input readOnly value={link} onFocus={(e) => e.currentTarget.select()} className="mt-3 h-10 w-full rounded-lg border border-line bg-surface-2 px-2 font-mono text-[12px] text-ink-2" aria-label="Her link" />
+            <input readOnly value={link} onFocus={(e) => e.currentTarget.select()} className="mt-3 h-10 w-full rounded-lg border border-line bg-surface-2 px-2 font-mono text-[12px] text-ink-2" aria-label="Student's link" />
           </section>
 
           <section className="rounded-xl border border-line bg-surface p-4 shadow-card" aria-live="polite">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-[12px] font-semibold tracking-wider text-ink-3 uppercase">Her moves</p>
+              <p className="text-[12px] font-semibold tracking-wider text-ink-3 uppercase">Student's moves</p>
               <span className="flex items-center gap-1.5 text-[13px] font-semibold text-ink-2">
                 <span className={state ? 'h-2.5 w-2.5 rounded-full bg-[#2e9b4e]' : 'h-2.5 w-2.5 animate-pulse rounded-full bg-ink-3/50'} />
-                {state ? 'She has it open' : 'Waiting for her to open it…'}
+                {state ? 'Student has it open' : 'Waiting for the student to open it…'}
               </span>
             </div>
             {state?.solved && (

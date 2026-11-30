@@ -571,8 +571,11 @@ export async function createPuzzle(sectionId: string, initial: PuzzlePatch = {})
 }
 
 export async function updatePuzzle(id: string, patch: PuzzlePatch) {
-  const { error } = await supabase.from('puzzles').update(patch).eq('id', id)
+  // Read back which row changed: with a lapsed sign-in the server changes nothing and still says "ok",
+  // and a dot that looked saved would quietly be red on the next device.
+  const { data, error } = await supabase.from('puzzles').update(patch).eq('id', id).select('id')
   if (error) throw error
+  if (!data || data.length === 0) throw new Error('The server didn’t take the change: sign out and back in, then try again.')
 }
 
 export async function deletePuzzle(id: string) {

@@ -345,6 +345,10 @@ export function useLessonContentMutations(planId: string) {
   })
   /** A position's red / yellow / green dot; the card changes at once. */
   const setPuzzleStatus = useMutation({
+    // In the offline queue: a dot changed with no connection is kept on the device and sent later, even
+    // if the app is closed in between (registerOfflineMutations), in the order the dots were changed.
+    mutationKey: PUZZLE_STATUS_KEY,
+    scope: { id: 'puzzle-status' },
     mutationFn: ({ puzzle, status }: { puzzle: Puzzle; status: LessonStatus }) => api.updatePuzzle(puzzle.id, { status }),
     onMutate: async ({ puzzle, status }) => {
       const key = keys.lesson(planId)
@@ -619,12 +623,27 @@ function mutationFns(qc: QueryClient) {
   }
 }
 
+/** A position's dot (red, yellow, green): its key in the offline queue. */
+export const PUZZLE_STATUS_KEY = ['puzzle-status'] as const
+
 /** Called once on the client: lets changes saved on the device send themselves later. */
 export function registerOfflineMutations(qc: QueryClient) {
   const fns = mutationFns(qc)
   for (const name of Object.keys(MUTATION_KEYS) as (keyof typeof MUTATION_KEYS)[]) {
     qc.setMutationDefaults([...MUTATION_KEYS[name]], { mutationFn: fns[name] as (v: unknown) => Promise<unknown>, scope: { id: 'schedule' } })
   }
+  // A position's dot, and its saves (arrows, notes, edits, levels): the position's id is the dot's own
+  // or, for a save, the second part of its key (['puzzle', id]), so one restored from the device knows
+  // where it goes.
+  qc.setMutationDefaults([...PUZZLE_STATUS_KEY], {
+    mutationFn: (v: unknown) => {
+      const { puzzle, status } = v as { puzzle: Puzzle; status: LessonStatus }
+      return api.updatePuzzle(puzzle.id, { status })
+    },
+  })
+  qc.setMutationDefaults(['puzzle'], {
+    mutationFn: (patch: unknown, context) => api.updatePuzzle(String(context.mutationKey?.[1] ?? ''), patch as api.PuzzlePatch),
+  })
 }
 
 /** Schedule changes are sent one at a time, in the order they were made (an undo after its change). */

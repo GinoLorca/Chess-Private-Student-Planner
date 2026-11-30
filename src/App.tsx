@@ -7,6 +7,7 @@ import { AppearanceProvider, QueryProvider } from './app/providers'
 import { LoadingPage } from './components/ui/Page'
 import { decodeSolve } from './lib/shareSolve'
 import { OfflineBar } from './components/ui/OfflineBar'
+import { SaveErrorBar } from './components/ui/SaveErrorBar'
 import { Prefetcher } from './app/Prefetcher'
 import { ResumeTracker } from './app/ResumeTracker'
 import { PrivateFolderGate } from './app/PrivateFolderGate'
@@ -69,6 +70,7 @@ function App() {
             <PieceSetProvider>
               <HashRouter>
                 <OfflineBar />
+                <SaveErrorBar />
                 <ResumeTracker />
                 <PrivateFolderGate />
                 <Prefetcher />

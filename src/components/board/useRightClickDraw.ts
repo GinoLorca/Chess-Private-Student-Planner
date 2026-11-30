@@ -11,6 +11,9 @@ import { DEFAULT_PEN, HIGHLIGHT_ALPHA, PENS, currentPen, heldPen } from '../../l
 import { nextSeq, recolor, useArrowProfile } from '../../lib/arrowProfiles'
 import { DRAG_THRESHOLD, isSecondaryButton, squareAtPoint } from './pointer'
 
+const NONE_ARROWS: BoardArrow[] = []
+const NONE_HIGHLIGHTS: BoardHighlight[] = []
+
 /** How long a finger rests on a square before the press turns into drawing. */
 const HOLD_MS = 350
 
@@ -57,6 +60,14 @@ interface Options {
    * sketch is 'drawn' unless told otherwise; saved marks, false.
    */
   clearOnClick?: 'all' | 'drawn' | false
+  /**
+   * Shown under the marks being drawn, never changed or wiped by them: a
+   * puzzle's prepared arrows, a move's arrow, a level's own. With these apart,
+   * a teaching board's own drawing is just `arrows` / `highlights`, and
+   * 'all' wipes the whole of it every time, whatever happened in between.
+   */
+  fixedArrows?: BoardArrow[]
+  fixedHighlights?: BoardHighlight[]
   enabled?: boolean
   /** The position the marks are on, for the Strategic arrow colours; the resetKey (every board's FEN) when not given. */
   fen?: string
@@ -90,6 +101,8 @@ export function useRightClickDraw({
   resetKey = '',
   onHold,
   clearOnClick,
+  fixedArrows = NONE_ARROWS,
+  fixedHighlights = NONE_HIGHLIGHTS,
   enabled = true,
   fen,
 }: Options): RightClickDraw {
@@ -381,8 +394,8 @@ export function useRightClickDraw({
     return true
   }
 
-  const shownArrows = local ? [...arrows, ...own.arrows] : arrows
-  const shownHighlights = local ? [...highlights, ...own.highlights] : highlights
+  const shownArrows = [...fixedArrows, ...(local ? [...arrows, ...own.arrows] : arrows)]
+  const shownHighlights = [...fixedHighlights, ...(local ? [...highlights, ...own.highlights] : highlights)]
   return {
     onPointerDown,
     onContextMenu: (e) => e.preventDefault(),

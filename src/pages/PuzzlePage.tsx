@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import clsx from 'clsx'
 import type { BoardArrow, BoardHighlight } from '../types/domain'
-import { useLesson, usePuzzle, usePuzzleMutations, useStudent } from '../lib/queries'
+import { useLesson, usePuzzle, useStudent } from '../lib/queries'
 import { normalizeFen } from '../lib/fen'
 import { lineSteps, stepLabel } from '../lib/solution'
 import { sanWithGlyph } from '../lib/glyphs'
@@ -49,7 +49,6 @@ export function PuzzlePage() {
   const { data: student } = useStudent(studentId)
   const { data: lesson } = useLesson(lessonPlanId)
   const { data: original, isLoading } = usePuzzle(puzzleId)
-  const { update } = usePuzzleMutations(puzzleId, lessonPlanId)
   // A broken-down position shows at the level picked for it (Beginner, Intermediate or Advanced, the
   // position itself), from the Level dropdown; everything below follows. Only the position itself is saved to.
   const shownLevels = useShownLevels()
@@ -149,8 +148,10 @@ export function PuzzlePage() {
   const lastMove = !atStart && current?.from && current?.to ? { from: current.from, to: current.to } : null
   // A side line or threat from the text, up in place of the answer.
   const showing = hidden ? null : demo.view
-  // Drawings on the starting position are saved with it; anything else is a sketch.
-  const editable = atStart && !showing && !atLevel
+  // What's drawn here is a sketch for the move it's on, never saved into the puzzle: a click or a tap
+  // always wipes all of it. Arrows to keep with the puzzle are drawn in the editor (or Annotate); they
+  // show underneath, untouched.
+  const prepared = atStart && !showing
   const sketchAt = `${puzzle.id}:${showing ? showing.key : shownStep}`
   const here = sketch.at === sketchAt ? sketch : { at: sketchAt, arrows: [], highlights: [] }
   // The move just played, as an arrow, on a move the coach hasn't marked; a
@@ -252,20 +253,16 @@ export function PuzzlePage() {
           ) : (
             <DrawableBoard
               fen={showing ? showing.fen : atStart || !current ? fen : current.fen}
-              arrows={editable ? puzzle.arrows : [...shownArrows, ...here.arrows]}
-              highlights={[...(editable ? puzzle.highlights : [...moveMarks.highlights, ...here.highlights]), ...(mark ? [mark] : [])]}
+              fixedArrows={prepared ? puzzle.arrows : shownArrows}
+              fixedHighlights={[...(prepared ? puzzle.highlights : moveMarks.highlights), ...(mark ? [mark] : [])]}
+              arrows={here.arrows}
+              highlights={here.highlights}
+              clearOnClick="all"
               lastMove={showing ? showing.lastMove : lastMove}
               glyph={glyph}
               orientation={orientation}
-              onArrowsChange={(arrows) =>
-                // The move's own arrow is shown, not drawn: it stays out of the sketch.
-                editable ? update.mutate({ arrows }) : setSketch((s) => ({ ...(s.at === sketchAt ? s : here), arrows: arrows.filter((a) => !shownArrows.includes(a)) }))
-              }
-              onHighlightsChange={(highlights) =>
-                editable
-                  ? update.mutate({ highlights: unmarked(highlights) })
-                  : setSketch((s) => ({ ...(s.at === sketchAt ? s : here), highlights: unmarked(highlights).filter((h) => !moveMarks.highlights.includes(h)) }))
-              }
+              onArrowsChange={(arrows) => setSketch((s) => ({ ...(s.at === sketchAt ? s : here), arrows }))}
+              onHighlightsChange={(highlights) => setSketch((s) => ({ ...(s.at === sketchAt ? s : here), highlights: unmarked(highlights) }))}
               onClick={showing ? stepForward : last > 0 ? next : undefined}
             />
           )}

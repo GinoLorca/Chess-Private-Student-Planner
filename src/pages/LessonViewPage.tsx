@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import clsx from 'clsx'
-import type { BoardArrow, BoardHighlight, Puzzle } from '../types/domain'
-import { useCodesMissing, useLesson, useLessonContentMutations, usePuzzleMutations, useStudent } from '../lib/queries'
+import type { BoardArrow, BoardHighlight, LessonStatus, Puzzle } from '../types/domain'
+import { useCodesMissing, useLesson, useLessonContentMutations, useStudent } from '../lib/queries'
 import { StatusDot } from '../components/lesson/StatusDot'
 import { nextStatus } from '../lib/lessonStatus'
 import { canSolveLine, lineSteps, sameMove, stepLabel } from '../lib/solution'
@@ -97,7 +97,10 @@ function LessonView({ mode }: { mode: Mode }) {
 
   const [index, setIndex] = useState(() => Math.max(0, items.findIndex((i) => i.puzzle.id === startId)))
   const [direction, setDirection] = useState(1)
-  const { set: reviewed, toggle: toggleReviewed } = useSessionSet(`reviewed-${lessonPlanId}`)
+  // "Mark taught" (Coach view) is the position's own dot, turned green: saved and synced like a tap
+  // on the dot. Taken back this visit, it goes back to the colour it had.
+  const { setPuzzleStatus } = useLessonContentMutations(lessonPlanId)
+  const dotBefore = useRef(new Map<string, LessonStatus>())
   // Learn view keeps a tally for the session: solved on the board, or shown.
   const solved = useSessionSet(`learn-solved-${lessonPlanId}`)
   const shown = useSessionSet(`learn-shown-${lessonPlanId}`)
@@ -203,7 +206,7 @@ function LessonView({ mode }: { mode: Mode }) {
                 'h-1.5 flex-1 rounded-full transition',
                 i === index
                   ? 'bg-accent'
-                  : (mode === 'learn' ? solved.set.has(it.puzzle.id) : reviewed.has(it.puzzle.id))
+                  : (mode === 'learn' ? solved.set.has(it.puzzle.id) : it.puzzle.status === 'taught')
                     ? 'bg-accent/40'
                     : mode === 'learn' && shown.set.has(it.puzzle.id)
                       ? 'bg-ink-3/50'
@@ -251,13 +254,22 @@ function LessonView({ mode }: { mode: Mode }) {
             Previous
           </Button>
           <div className="flex-1" />
-          {mode === 'coach' && (
+          {mode === 'coach' && !levelsOf && (
             <Button
-              variant={reviewed.has(current.puzzle.id) ? 'soft' : 'ghost'}
+              variant={current.puzzle.status === 'taught' ? 'soft' : 'ghost'}
               icon={<Check size={18} />}
-              onClick={() => toggleReviewed(current.puzzle.id)}
+              title="This position's dot: green (taught), saved on every device"
+              onClick={() => {
+                const p = current.puzzle
+                if (p.status === 'taught') {
+                  setPuzzleStatus.mutate({ puzzle: p, status: dotBefore.current.get(p.id) ?? 'in_progress' })
+                } else {
+                  dotBefore.current.set(p.id, p.status ?? 'planned')
+                  setPuzzleStatus.mutate({ puzzle: p, status: 'taught' })
+                }
+              }}
             >
-              {reviewed.has(current.puzzle.id) ? 'Reviewed' : 'Mark reviewed'}
+              {current.puzzle.status === 'taught' ? 'Taught' : 'Mark taught'}
             </Button>
           )}
           <div className="flex-1" />
@@ -310,7 +322,6 @@ function PuzzleView({
 }) {
   const { lessonPlanId = '', studentId = '' } = useParams()
   const location = useLocation()
-  const { update } = usePuzzleMutations(puzzle.id, lessonPlanId)
   const [sendingToTeach, setSendingToTeach] = useState(false)
   // Coach and Present carry the position's red / yellow / green dot, to mark it as it's gone over.
   const { setPuzzleStatus } = useLessonContentMutations(lessonPlanId)
@@ -394,9 +405,9 @@ function PuzzleView({
   useMoveSound(shownFen, shownSan)
   useEventSound(outcome === 'solved' || solve.solved, 'solved')
   useEventSound(outcome === 'shown', 'lose')
-  // Drawing on the saved annotations (the start, shown) changes them; any
-  // other drawing is a sketch for this position only: mid-line, a side line,
-  // or before the answer is revealed, so a student's board never gives the answer away.
+  // What's drawn while teaching is a sketch for where the board is (a move, a side line, the start),
+  // never saved into the puzzle: a click or a tap always wipes all of it. The puzzle's prepared marks
+  // (the editor's, Annotate's) show underneath, untouched.
   const sketchAt = showing ? showing.key : `step:${step}`
   const sketchHere = sketch && sketch.at === sketchAt ? sketch : null
   // The move just played, as an arrow, on a move the coach hasn't marked; a
@@ -412,16 +423,13 @@ function PuzzleView({
   // A square tapped in the text, while the text is up.
   const mark = revealed && !notesHidden ? demo.mark : null
   const unmarked = (list: BoardHighlight[]) => list.filter((h) => !(mark && h.square === mark.square && h.color === mark.color))
-  const boardArrows = showAnnotations ? puzzle.arrows : [...shownArrows, ...(sketchHere?.arrows ?? [])]
-  const boardHighlights = [...(showAnnotations ? puzzle.highlights : [...fixedHighlights, ...(sketchHere?.highlights ?? [])]), ...(mark ? [mark] : [])]
-  const setArrows = (arrows: BoardArrow[]) =>
-    showAnnotations
-      ? update.mutate({ arrows })
-      : setSketch((s) => ({ at: sketchAt, arrows: arrows.filter((a) => !shownArrows.includes(a)), highlights: s && s.at === sketchAt ? s.highlights : [] }))
+  const fixedArrows = showAnnotations ? puzzle.arrows : shownArrows
+  const fixedMarks = [...(showAnnotations ? puzzle.highlights : fixedHighlights), ...(mark ? [mark] : [])]
+  const sketchArrows = sketchHere?.arrows ?? []
+  const sketchHighlights = sketchHere?.highlights ?? []
+  const setArrows = (arrows: BoardArrow[]) => setSketch((s) => ({ at: sketchAt, arrows, highlights: s && s.at === sketchAt ? s.highlights : [] }))
   const setHighlights = (highlights: BoardHighlight[]) =>
-    showAnnotations
-      ? update.mutate({ highlights: unmarked(highlights) })
-      : setSketch((s) => ({ at: sketchAt, highlights: unmarked(highlights).filter((h) => !fixedHighlights.includes(h)), arrows: s && s.at === sketchAt ? s.arrows : [] }))
+    setSketch((s) => ({ at: sketchAt, highlights: unmarked(highlights), arrows: s && s.at === sketchAt ? s.arrows : [] }))
   const lastMove = showing
     ? showing.lastMove
     : !atStart && !notesHidden && current.from && current.to
@@ -631,8 +639,11 @@ function PuzzleView({
           <DrawableBoard
             fen={showing ? showing.fen : notesHidden ? steps[0].fen : current.fen}
             orientation={orientation}
-            arrows={boardArrows}
-            highlights={boardHighlights}
+            fixedArrows={fixedArrows}
+            fixedHighlights={fixedMarks}
+            arrows={sketchArrows}
+            highlights={sketchHighlights}
+            clearOnClick="all"
             lastMove={lastMove}
             glyph={glyph}
             onArrowsChange={setArrows}

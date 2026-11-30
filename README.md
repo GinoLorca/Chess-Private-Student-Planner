@@ -19,11 +19,13 @@ and highlights, a quiz prompt, the answer line and the coach's explanation.
   the board: `!!` `!` `!?` `?!` `?` `??`. They show as the answer is stepped there in Coach view,
   Present and the position page, and in Learn once it's solved or shown (never while the student
   is solving): the move's arrow, the coach's marks, and the symbol as a badge on the move's
-  square, the way Lichess Study shows it. Drawing mid-line in Coach view stays a sketch.
-  A left click (or a tap) on the board clears the marks: in the editor and the workbench every
-  mark on the position shown, as on the Arrows tab; in Coach view, Present and on the position
-  page only what was drawn there that visit, so the marks prepared in the editor never go with a
-  click meant to step on. The clearing click does only that; the next one is the board's. The
+  square, the way Lichess Study shows it. Whatever's drawn while teaching (Coach view, Present,
+  the position page, at the start or mid-line) is a sketch, never saved into the puzzle: arrows
+  to keep are drawn in the editor or Annotate. A left click (or a tap) on the board clears the
+  marks: in the editor and the workbench every mark on the position shown, as on the Arrows tab;
+  in Coach view, Present and on the position page the whole sketch, every time (after hiding and
+  showing the answer, stepping away and back, anything), while the marks prepared in the editor
+  stay. The clearing click does only that; the next one is the board's. The
   symbols are on the sheet too; Send to Teach, De-Construct and *Start the puzzle here* keep a
   move's marks, a Lichess study's PGN brings its arrows, squares and `!`/`$1` symbols per move,
   and a typed line takes them as well (`f5!! Qxf5 d6!`). A typed line that starts with the move
@@ -202,9 +204,11 @@ and highlights, a quiz prompt, the answer line and the coach's explanation.
   rates and payments, USCF ratings and the player tracker, and the library. It's kept in the
   device's IndexedDB storage, so the app opens with no signal at all (on a plane, underground,
   in a dead Wi-Fi room). Anything changed offline (a cancel or a move, a paid tick, a code, a
-  stamp, a note) shows at once and waits in a queue, shown in a bar at the top; the schedule's
-  changes are saved on the device too, so they still send if the app was closed in between. A
-  save that can't reach the server stays queued rather than being lost. Maps and directions
+  stamp, a note, a position's red / yellow / green dot, an edit to a position) shows at once and
+  waits in a queue, shown in a bar at the top; the schedule's changes, the dots and the edits are
+  saved on the device too, so they still send if the app was closed in between. A save that
+  can't reach the server stays queued rather than being lost, and one the server refuses (a
+  lapsed sign-in, say) says so in a strip at the top instead of looking saved. Maps and directions
   need a connection; copying an address doesn't. Sign-in survives offline, the display fonts are
   cached, and a new version of the app installs itself on the next launch.
 - Installable PWA, light and dark.
@@ -365,4 +369,6 @@ Imported sets are stored with your account and sync across devices.
 - Data model and RLS policies: `supabase/migrations/`.
 - Lesson rows flag an answer that doesn't replay from its position (e.g. an imported castling move
   on a position saved without castling rights) so it can be re-recorded before the lesson.
-- Reviewed marks and agenda ticks are per device per session; a new lesson day starts clean.
+- Coach view's *Mark taught* is the position's own dot, turned green and synced like a tap on the
+  dot (tapped again, it goes back to the colour it had); the progress bar along the top follows
+  the dots. Agenda ticks are per device per session; a new lesson day starts clean.

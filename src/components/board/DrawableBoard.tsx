@@ -10,14 +10,30 @@ interface DrawableBoardProps extends Omit<BoardProps, 'ref' | 'arrows' | 'highli
   onHighlightsChange: (highlights: BoardHighlight[]) => void
   /** A finger is drawing: a swipe around the board should hold off. */
   onDrawingChange?: (drawing: boolean) => void
+  /** Shown under the drawing, never changed or wiped by it (a puzzle's prepared arrows, a move's own). */
+  fixedArrows?: BoardArrow[]
+  fixedHighlights?: BoardHighlight[]
+  /** What a click or tap wipes; 'drawn' unless told otherwise (see useRightClickDraw). */
+  clearOnClick?: 'all' | 'drawn' | false
 }
 
 /** A read-only board that still takes arrows and highlights: right-drag on a mouse, rest-and-drag on touch. */
-export function DrawableBoard({ arrows, highlights, onArrowsChange, onHighlightsChange, onDrawingChange, onPointerDown, ...rest }: DrawableBoardProps) {
+export function DrawableBoard({
+  arrows,
+  highlights,
+  onArrowsChange,
+  onHighlightsChange,
+  onDrawingChange,
+  onPointerDown,
+  fixedArrows,
+  fixedHighlights,
+  clearOnClick = 'drawn',
+  ...rest
+}: DrawableBoardProps) {
   const boardRef = useRef<HTMLDivElement>(null)
   // A lesson is taught from these boards: a click or a tap takes off what was
-  // drawn here this visit, never the marks prepared in the editor.
-  const draw = useRightClickDraw({ boardRef, arrows, highlights, onArrowsChange, onHighlightsChange, resetKey: rest.fen, clearOnClick: 'drawn' })
+  // drawn here, never the marks prepared in the editor.
+  const draw = useRightClickDraw({ boardRef, arrows, highlights, onArrowsChange, onHighlightsChange, resetKey: rest.fen, clearOnClick, fixedArrows, fixedHighlights })
   const drawing = draw.drawing
   const report = useRef(onDrawingChange)
   useEffect(() => {

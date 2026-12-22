@@ -3,35 +3,62 @@ import { useQueryClient } from '@tanstack/react-query'
 
 /** The changes this bar speaks for: a position's dot, and its saves (arrows, notes, edits). */
 const WATCHED = new Set(['puzzle', 'puzzle-status'])
+/** And a place of its own: these sit among the schedule's changes, so only these of them. */
+const PLACE_CHANGES = new Set(['saveVenue', 'updateVenue', 'removeVenue'])
+
+/** Which change a message is about, so the same change going through later clears it. */
+interface Shown {
+  key: string
+  kind: string
+  text: string
+}
 
 /**
  * A strip under the status bar when a change the server refused didn't save
  * (not one waiting for a connection: those wait in the queue and the offline
  * strip counts them). Without it a dot would just go back to its old colour,
- * or look saved here and be red on the next device.
+ * or look saved here and be red on the next device. Gone by itself once the
+ * same kind of change goes through.
  */
 export function SaveErrorBar() {
   const qc = useQueryClient()
-  const [message, setMessage] = useState<string | null>(null)
+  const [shown, setShown] = useState<Shown | null>(null)
 
   useEffect(
     () =>
       qc.getMutationCache().subscribe((event) => {
-        if (event.type !== 'updated' || event.action.type !== 'error') return
+        if (event.type !== 'updated') return
         const key = event.mutation.options.mutationKey?.[0]
-        if (typeof key !== 'string' || !WATCHED.has(key)) return
+        const kind = event.mutation.options.mutationKey?.[1]
+        const place = key === 'schedule' && typeof kind === 'string' && PLACE_CHANGES.has(kind)
+        if (!place && (typeof key !== 'string' || !WATCHED.has(key))) return
+        const k = String(key)
+        const sub = place ? String(kind) : ''
+        if (event.action.type === 'success') {
+          setShown((s) => (s && s.key === k && s.kind === sub ? null : s))
+          return
+        }
+        if (event.action.type !== 'error') return
         const error = event.action.error
         const why = error instanceof Error ? error.message : typeof error === 'object' && error && 'message' in error ? String((error as { message: unknown }).message) : String(error)
-        setMessage(`${key === 'puzzle-status' ? 'A dot change' : 'A change to a position'} didn’t save. ${why}`)
+        const what =
+          sub === 'removeVenue'
+            ? 'Deleting a place didn’t go through.'
+            : place
+              ? 'A place’s address and codes didn’t save.'
+              : key === 'puzzle-status'
+                ? 'A dot change didn’t save.'
+                : 'A change to a position didn’t save.'
+        setShown({ key: k, kind: sub, text: `${what} ${why}` })
       }),
     [qc],
   )
 
-  if (!message) return null
+  if (!shown) return null
   return (
     <div role="alert" className="pt-safe sticky top-0 z-40 flex items-start justify-center gap-3 bg-warn-soft px-4 py-1.5 text-[13px] font-semibold text-warn">
-      <p className="min-w-0">{message}</p>
-      <button type="button" onClick={() => setMessage(null)} className="shrink-0 underline underline-offset-2">
+      <p className="min-w-0">{shown.text}</p>
+      <button type="button" onClick={() => setShown(null)} className="shrink-0 underline underline-offset-2">
         Dismiss
       </button>
     </div>

@@ -73,6 +73,13 @@ export { CODES_MIGRATION } from './api'
 export const notesMigrationMissing = impl.notesMigrationMissing
 export { NOTES_MIGRATION } from './api'
 export { RATE_MIGRATION } from './api'
+export const venuesTableMissing = impl.venuesTableMissing
+export const listVenues = impl.listVenues
+export const saveVenue = impl.saveVenue
+export const updateVenue = impl.updateVenue
+export const deleteVenue = impl.deleteVenue
+export { VENUES_MIGRATION } from './api'
+export type { VenueInput, VenuePatch } from './api'
 export const paymentsTableMissing = impl.paymentsTableMissing
 export const listPayments = impl.listPayments
 export const markPaid = impl.markPaid

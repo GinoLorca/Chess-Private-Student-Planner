@@ -102,8 +102,11 @@ Vercel redeploys on every push, so the app itself updates by itself. To see whic
 running, open **Settings → About**: it shows the commit, with **Check for updates** and **Reload**
 buttons for a copy that seems behind. When an update adds a
 database change there is a new file in `supabase/migrations/`, numbered after the ones you've
-run. Paste it into **SQL Editor → New query** and **Run**, once. Every migration is safe to
-re-run, so if you're not sure which you've done, run `supabase/setup_all.sql` again instead.
+run. Paste it into **SQL Editor → New query** and **Run**, once. Every migration file is safe to
+re-run, so if you're not sure which you've done, run each new file on its own again (the app's
+notice for a missing update has a **Copy the SQL** button). Don't re-run `supabase/setup_all.sql` on
+a database that's already set up: it's for a brand-new one, and its first part stops on the
+policies that already exist.
 
 | Migration | Adds |
 |---|---|
@@ -118,6 +121,7 @@ re-run, so if you're not sure which you've done, run `supabase/setup_all.sql` ag
 | `0012_codes_and_coverage.sql` | further door and bathroom codes, and the red / yellow / green dot on positions and lessons |
 | `0013_coach_notes.sql` | your own notes on each position (My notes) |
 | `0014_teach_and_levels.sql` | the Teach folders, and the Beginner / Intermediate levels De-Construct makes |
+| `0015_venues.sql` | places and codes that belong to no student (a café bathroom, a school office): the Schedule's *Other places* |
 
 After `0014`, redeploy the AI helper once (`supabase functions deploy chess-ai`, as in the AI
 section above) so *Send to Teach* can rewrite a position's wording; until then the rewrite is

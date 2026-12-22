@@ -296,6 +296,32 @@ export interface StudentPlace {
   updated_at: string
 }
 
+/** The address and codes of a place, as a student's place and a place of its own share them. */
+export type PlaceInfo = Pick<StudentPlace, 'address' | 'door_code' | 'bathroom_code' | 'bathroom_note' | 'notes' | 'extra_codes'>
+
+/**
+ * A place with codes that isn't a student's: a café or store bathroom, a
+ * library, a school office (migration 0015). Never among the students, on a
+ * lesson or in invoices. Its id is made on the device, so one added offline
+ * can be changed or deleted before it syncs.
+ */
+export interface Venue {
+  id: string
+  user_id: string
+  /** What it is, e.g. "Chick-fil-A, 8th Ave". */
+  name: string
+  address: string
+  door_code: string
+  bathroom_code: string
+  /** Where that bathroom is, e.g. "at the back, past the counter". */
+  bathroom_note: string
+  /** Codes beyond the door and the bathroom. */
+  extra_codes: PlaceCode[]
+  notes: string
+  created_at: string
+  updated_at: string
+}
+
 /** A lesson marked paid; see 0011_lesson_payments.sql for how lessons are keyed. */
 export interface LessonPayment {
   id: string

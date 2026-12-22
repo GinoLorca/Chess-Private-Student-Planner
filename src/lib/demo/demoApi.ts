@@ -1,5 +1,5 @@
 import fixtures from './fixtures.json'
-import { sortLibrary, TEACH_COLOR, TEACH_NAME, type PaymentInput, type ChangeInput, type PlacePatch, type ReminderInput, type ReminderPatch, type SlotInput, type LessonBundle, type LessonPlanPatch, type LibraryEntry, type PuzzleLocation, type PuzzlePatch, type SettingsPatch, type UscfEvent, type UscfHistory, type UscfRating } from '../api'
+import { sortLibrary, TEACH_COLOR, TEACH_NAME, type PaymentInput, type ChangeInput, type PlacePatch, type ReminderInput, type ReminderPatch, type SlotInput, type VenueInput, type VenuePatch, type LessonBundle, type LessonPlanPatch, type LibraryEntry, type PuzzleLocation, type PuzzlePatch, type SettingsPatch, type UscfEvent, type UscfHistory, type UscfRating } from '../api'
 import { rankByUse } from '../rank'
 import type {
   CustomPieceSet,
@@ -19,6 +19,7 @@ import type {
   StudentPlace,
   LessonPayment,
   UserSettings,
+  Venue,
 } from '../../types/domain'
 import { addDays, reminderFor, todayIso, weekStart } from '../schedule'
 
@@ -42,6 +43,8 @@ interface Store {
   reminders?: Reminder[]
   places?: StudentPlace[]
   payments?: LessonPayment[]
+  /** Places with codes that aren't a student's (0015); a demo saved before them has none. */
+  venues?: Venue[]
 }
 
 const KEY = 'lesson-planner-demo-store-v1'
@@ -721,6 +724,56 @@ export async function saveStudentPlace(studentId: string, patch: PlacePatch) {
   const prev = store.places.find((p) => p.student_id === studentId)
   const next: StudentPlace = { ...blank, ...prev, ...patch, student_id: studentId, user_id: 'demo', updated_at: now() }
   store.places = [...store.places.filter((p) => p.student_id !== studentId), next]
+  save()
+}
+
+// places of their own (0015) ---------------------------------------------------
+
+export { VENUES_MIGRATION } from '../api'
+
+/** Two places to start from, added once (a demo saved before places existed gets them too). */
+function venuesStore(): Venue[] {
+  const store = db()
+  if (!store.venues) {
+    const at = now()
+    const blank = { user_id: 'demo', address: '', door_code: '', bathroom_code: '', bathroom_note: '', extra_codes: [], notes: '', created_at: at, updated_at: at }
+    store.venues = [
+      { ...blank, id: 'venue_chickfila', name: 'Chick-fil-A, 8th Ave', address: '855 8th Ave, New York, NY', bathroom_code: '19-18-07', bathroom_note: 'At the back, past the counter' },
+      { ...blank, id: 'venue_ps11', name: 'PS 11 front office', door_code: '1942#', extra_codes: [{ label: 'Staff bathroom', code: '0807' }], notes: 'Sign in at the desk first.' },
+    ]
+    save()
+  }
+  return store.venues
+}
+
+export async function venuesTableMissing(): Promise<boolean> {
+  return false
+}
+
+export async function listVenues(): Promise<Venue[]> {
+  await delay()
+  return [...venuesStore()].sort((a, b) => a.name.localeCompare(b.name))
+}
+
+export async function saveVenue(input: VenueInput) {
+  const list = venuesStore()
+  const prev = list.find((v) => v.id === input.id)
+  const at = now()
+  const next: Venue = { user_id: 'demo', created_at: at, ...prev, ...input, updated_at: at }
+  db().venues = [...list.filter((v) => v.id !== input.id), next]
+  save()
+}
+
+export async function updateVenue(id: string, patch: VenuePatch) {
+  const list = venuesStore()
+  const prev = list.find((v) => v.id === id)
+  if (!prev) throw new Error('This place was deleted on another device, so the change wasn’t kept.')
+  db().venues = list.map((v) => (v.id === id ? { ...v, ...patch, updated_at: now() } : v))
+  save()
+}
+
+export async function deleteVenue(id: string) {
+  db().venues = venuesStore().filter((v) => v.id !== id)
   save()
 }
 

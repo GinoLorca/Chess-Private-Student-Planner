@@ -97,11 +97,12 @@ export function SectionLabel({ children, className, tone = 'card' }: { children:
   )
 }
 
-export function EmptyState({ title, body, action }: { title: string; body?: string; action?: ReactNode }) {
+export function EmptyState({ title, body, action, tone = 'card' }: { title: string; body?: string; action?: ReactNode; tone?: 'card' | 'page' }) {
+  // On the page's own background (a skin's table), the page's ink; on a card, the card's.
   return (
     <div className="rounded-2xl border border-dashed border-line-strong px-6 py-12 text-center">
-      <p className="text-[15px] font-semibold text-ink">{title}</p>
-      {body && <p className="mt-1 text-[14px] text-ink-3">{body}</p>}
+      <p className={clsx('text-[15px] font-semibold', tone === 'page' ? 'text-on-bg' : 'text-ink')}>{title}</p>
+      {body && <p className={clsx('mt-1 text-[14px]', tone === 'page' ? 'text-on-bg-2' : 'text-ink-3')}>{body}</p>}
       {action && <div className="mt-4 flex justify-center">{action}</div>}
     </div>
   )

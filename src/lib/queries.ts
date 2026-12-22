@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import * as api from './data'
-import type { LessonPayment, FolderKind, LessonPlan, LessonSection, LessonStatus, LessonTemplate, NewLessonInit, Note, Puzzle, Reminder, ScheduleChange, ScheduleSlot, Student, StudentPlace } from '../types/domain'
+import type { LessonPayment, FolderKind, LessonPlan, LessonSection, LessonStatus, LessonTemplate, NewLessonInit, Note, Puzzle, Reminder, ScheduleChange, ScheduleSlot, Student, StudentPlace, Venue } from '../types/domain'
 import { reminderFor, todayIso } from './schedule'
 import { schedulePaidExport } from './paidExport'
 import { usePrivateFolders } from './privateFolders'
@@ -33,6 +33,8 @@ export const keys = {
   teachMissing: ['teachMissing'] as const,
   paymentsMissing: ['paymentsMissing'] as const,
   payments: ['payments'] as const,
+  venues: ['venues'] as const,
+  venuesMissing: ['venuesMissing'] as const,
 }
 
 /** A student's live USCF rating, kept for six hours (and offline, from the persisted cache). */
@@ -544,6 +546,16 @@ export function useStudentPlaces(enabled = true) {
   return useQuery({ queryKey: keys.places, queryFn: api.listStudentPlaces, enabled, retry: 1 })
 }
 
+/** Whether the table for places of their own is still to be added (migration 0015). */
+export function useVenuesMissing(enabled = true) {
+  return useQuery({ queryKey: keys.venuesMissing, queryFn: api.venuesTableMissing, enabled, staleTime: 60 * 60_000 })
+}
+
+/** Places with codes that aren't a student's (a café bathroom, a school office), by name. */
+export function useVenues(enabled = true) {
+  return useQuery({ queryKey: keys.venues, queryFn: api.listVenues, enabled, retry: 1 })
+}
+
 // ---------------------------------------------------------------------------
 // Schedule changes, made to work with no connection. Each kind has a key and
 // its function registered on the client (registerOfflineMutations), so a
@@ -563,6 +575,21 @@ export type UndoVars = { id: string; slot_id: string | null; original_date: stri
 export const isPending = (id: string) => id.startsWith('pending-')
 const pendingId = () => `pending-${Math.random().toString(36).slice(2, 10)}`
 
+/**
+ * A real id made on the device (a v4 uuid), for a row the server takes as it
+ * is: one added offline can then be changed or deleted before it syncs, every
+ * step landing on the same row. Older Safari and plain http lack randomUUID.
+ */
+export function newId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+  const b = new Uint8Array(16)
+  crypto.getRandomValues(b)
+  b[6] = (b[6] & 0x0f) | 0x40
+  b[8] = (b[8] & 0x3f) | 0x80
+  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('')
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`
+}
+
 export const MUTATION_KEYS = {
   addSlot: ['schedule', 'addSlot'],
   updateSlot: ['schedule', 'updateSlot'],
@@ -572,6 +599,9 @@ export const MUTATION_KEYS = {
   updateReminder: ['schedule', 'updateReminder'],
   removeReminder: ['schedule', 'removeReminder'],
   savePlace: ['schedule', 'savePlace'],
+  saveVenue: ['schedule', 'saveVenue'],
+  updateVenue: ['schedule', 'updateVenue'],
+  removeVenue: ['schedule', 'removeVenue'],
   paid: ['payments', 'paid'],
   unpaid: ['payments', 'unpaid'],
 } as const
@@ -612,6 +642,9 @@ function mutationFns(qc: QueryClient) {
     updateReminder: async ({ id, patch }: ReminderVars) => (isPending(id) ? undefined : api.updateReminder(id, patch)),
     removeReminder: async (id: string) => (isPending(id) ? undefined : api.deleteReminder(id)),
     savePlace: ({ studentId, patch }: PlaceVars) => api.saveStudentPlace(studentId, patch),
+    saveVenue: (input: api.VenueInput) => api.saveVenue(input),
+    updateVenue: ({ id, patch }: { id: string; patch: api.VenuePatch }) => api.updateVenue(id, patch),
+    removeVenue: (id: string) => api.deleteVenue(id),
     paid: async (input: api.PaymentInput) => {
       await api.markPaid(input)
       schedulePaidExport()
@@ -767,6 +800,52 @@ export function useScheduleMutations() {
   })
 
   return { addSlot, updateSlot, removeSlot, change, undo, updateReminder, removeReminder, savePlace }
+}
+
+/**
+ * A place of its own added (save), changed (update) or deleted: shown at once, kept on the
+ * device with no connection (sent even if the app closes in between), in
+ * order with the rest of the schedule's changes.
+ */
+export function useVenueMutations() {
+  const qc = useQueryClient()
+  const fns = mutationFns(qc)
+  const refresh = () => qc.invalidateQueries({ queryKey: keys.venues })
+  const save = useMutation({
+    mutationKey: MUTATION_KEYS.saveVenue,
+    scope: IN_ORDER,
+    mutationFn: fns.saveVenue,
+    onMutate: (input) =>
+      patchList<Venue>(qc, keys.venues, (l) => {
+        const at = new Date().toISOString()
+        const prev = l.find((v) => v.id === input.id)
+        const next: Venue = { user_id: '', created_at: at, ...prev, ...input, updated_at: at }
+        return [...l.filter((v) => v.id !== input.id), next].sort((a, b) => a.name.localeCompare(b.name))
+      }),
+    onError: restore(qc),
+    onSettled: refresh,
+  })
+  // A saved place changed: only what changed goes (see api.updateVenue).
+  const update = useMutation({
+    mutationKey: MUTATION_KEYS.updateVenue,
+    scope: IN_ORDER,
+    mutationFn: fns.updateVenue,
+    onMutate: ({ id, patch }) =>
+      patchList<Venue>(qc, keys.venues, (l) =>
+        l.map((v) => (v.id === id ? { ...v, ...patch, updated_at: new Date().toISOString() } : v)).sort((a, b) => a.name.localeCompare(b.name)),
+      ),
+    onError: restore(qc),
+    onSettled: refresh,
+  })
+  const remove = useMutation({
+    mutationKey: MUTATION_KEYS.removeVenue,
+    scope: IN_ORDER,
+    mutationFn: fns.removeVenue,
+    onMutate: (id) => patchList<Venue>(qc, keys.venues, (l) => l.filter((v) => v.id !== id)),
+    onError: restore(qc),
+    onSettled: refresh,
+  })
+  return { save, update, remove }
 }
 
 /** Open reminders, for the badge on the Schedule button. 0 before the schedule migration has run. */

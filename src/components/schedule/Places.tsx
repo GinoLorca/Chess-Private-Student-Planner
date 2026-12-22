@@ -1,17 +1,17 @@
 import { useState, type ReactNode } from 'react'
 import clsx from 'clsx'
-import type { PlaceCode, Student, StudentPlace } from '../../types/domain'
+import type { PlaceCode, PlaceInfo, Student, StudentPlace, Venue } from '../../types/domain'
 import type { PlacePatch } from '../../lib/data'
 import { directionsUrl, type TravelMode } from '../../lib/schedule'
 import { onColor } from '../../lib/colors'
 import { copyText } from '../../lib/links'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
-import { Car, Check, Close, Copy, Key, MapPin, Pencil, Plus, Train, Walk } from '../ui/Icons'
+import { Car, Check, Close, Copy, Key, MapPin, Pencil, Plus, Train, Trash, Walk } from '../ui/Icons'
 import { Field, inputClass } from './Fields'
 import { fmtRate } from '../../lib/earnings'
 
-const hasAny = (p?: StudentPlace | null) =>
+const hasAny = (p?: PlaceInfo | null) =>
   Boolean(p && (p.address || p.door_code || p.bathroom_code || p.bathroom_note || p.notes || p.extra_codes?.length))
 
 /**
@@ -19,7 +19,7 @@ const hasAny = (p?: StudentPlace | null) =>
  * read on the doorstep: the address (tap to copy, or open the route and its
  * ETA), each code large enough to key in at a glance (tap one to copy it).
  */
-export function PlaceDetails({ place, onEdit, compact }: { place?: StudentPlace | null; onEdit?: () => void; compact?: boolean }) {
+export function PlaceDetails({ place, onEdit, compact }: { place?: PlaceInfo | null; onEdit?: () => void; compact?: boolean }) {
   if (!hasAny(place)) {
     return (
       <div className="flex items-center justify-between gap-3 rounded-xl border border-dashed border-line-strong px-3.5 py-3 text-[14px] text-ink-3">
@@ -181,6 +181,101 @@ export function PlacesSection({
   )
 }
 
+/**
+ * Places with codes that aren't a student's (a café bathroom, a school
+ * office): first in the codes section, on neutral cards, A to Z.
+ */
+export function OtherPlacesSection({
+  venues,
+  loading,
+  error,
+  onRetry,
+  onAdd,
+  onEdit,
+}: {
+  venues: Venue[]
+  /** Still on its way the first time (nothing on the device yet): no "none yet" hint meanwhile. */
+  loading?: boolean
+  /** They couldn't be read (and none are on the device). */
+  error?: boolean
+  onRetry?: () => void
+  onAdd: () => void
+  onEdit: (v: Venue) => void
+}) {
+  const sorted = [...venues].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+  return (
+    <section aria-label="Other places" className="space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="text-[15px] font-bold text-on-bg">Other places</h3>
+        <Button size="sm" variant="soft" icon={<Plus size={15} />} onClick={onAdd}>
+          Add a place
+        </Button>
+      </div>
+      {sorted.length === 0 && error ? (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-warn/40 bg-warn-soft px-3.5 py-3 text-[14px] text-warn">
+          <span>Your places couldn't be loaded.</span>
+          {onRetry && (
+            <Button size="sm" variant="secondary" onClick={onRetry}>
+              Try again
+            </Button>
+          )}
+        </div>
+      ) : sorted.length === 0 && loading ? null : sorted.length === 0 ? (
+        <p className="rounded-xl border border-dashed border-line-strong px-3.5 py-3 text-[14px] text-on-bg-2">
+          Codes that aren't a student's, like a café bathroom or a school office.
+        </p>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {sorted.map((v) => (
+            <div key={v.id} className="min-w-0">
+              <div className="ml-3 flex h-7 w-fit max-w-[80%] min-w-0 items-center gap-1.5 rounded-t-xl border-2 border-b-0 border-line-strong bg-surface-2 px-3">
+                <MapPin size={13} className="shrink-0 text-ink-3" />
+                <span className="truncate text-[12px] font-bold tracking-[0.08em] text-ink-2 uppercase">{v.name || 'Unnamed place'}</span>
+              </div>
+              <div className="rounded-2xl rounded-tl-md border-2 border-line-strong bg-surface p-3.5 shadow-card">
+                <PlaceDetails place={v} onEdit={() => onEdit(v)} />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}
+
+/** Adding or changing a place of its own: its name, then the same fields as a student's place. */
+export function VenueModal({
+  open,
+  venue,
+  onClose,
+  onSave,
+  onDelete,
+}: {
+  open: boolean
+  /** The place being changed; none for a new one. */
+  venue: Venue | null
+  onClose: () => void
+  onSave: (name: string, patch: PlacePatch) => Promise<void>
+  onDelete?: () => void
+}) {
+  return (
+    <Modal open={open} onClose={onClose} title={venue ? `${venue.name || 'This place'}: details` : 'A new place'}>
+      {open && (
+        <PlaceForm
+          key={venue?.id ?? 'new'}
+          place={venue}
+          name={venue?.name ?? ''}
+          rate="off"
+          codes
+          onClose={onClose}
+          onSave={(patch, name) => onSave(name ?? '', patch)}
+          onDelete={venue ? onDelete : undefined}
+        />
+      )}
+    </Modal>
+  )
+}
+
 export function PlaceModal({
   student,
   place,
@@ -208,18 +303,31 @@ type TextFields = Required<Omit<PlacePatch, 'hourly_rate' | 'extra_codes'>>
 
 function PlaceForm({
   place,
+  name: initialName,
   rate,
   codes,
   onClose,
   onSave,
+  onDelete,
 }: {
-  place?: StudentPlace | null
+  place?: (PlaceInfo & { hourly_rate?: number | null }) | null
+  /**
+   * A place of its own: the form starts with its name, which must be filled
+   * in, and hands it to onSave beside the patch. Left out for a student's
+   * place, whose saves never carry a name.
+   */
+  name?: string
   /** Show the hourly rate field; 'pending' when its database column is still to be added. */
   rate: 'on' | 'off' | 'pending'
   codes: boolean
   onClose: () => void
-  onSave: (patch: PlacePatch) => Promise<void>
+  onSave: (patch: PlacePatch, name?: string) => Promise<void>
+  /** Shown as Delete on the left (the page asks to confirm). */
+  onDelete?: () => void
 }) {
+  const named = initialName !== undefined
+  const [name, setName] = useState(initialName ?? '')
+  const [error, setError] = useState<string | null>(null)
   const [extra, setExtra] = useState<PlaceCode[]>(place?.extra_codes ?? [])
   const [v, setV] = useState<TextFields>({
     address: place?.address ?? '',
@@ -238,19 +346,37 @@ function PlaceForm({
       className="space-y-3.5"
       onSubmit={async (e) => {
         e.preventDefault()
-        if (rateBad) return
+        if (rateBad || (named && !name.trim())) return
         setBusy(true)
+        setError(null)
         try {
           const patch: PlacePatch = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x.trim()]))
           if (rate === 'on') patch.hourly_rate = rateValue === null ? null : Math.round(rateValue * 100) / 100
           if (codes) patch.extra_codes = extra.map((c) => ({ label: c.label.trim(), code: c.code.trim() })).filter((c) => c.code || c.label)
-          await onSave(patch)
+          if (named) await onSave(patch, name.trim())
+          else await onSave(patch)
           onClose()
+        } catch (err) {
+          // Refused (not just offline: that's queued and closes): say so and keep what was typed.
+          setError(err instanceof Error ? err.message : typeof err === 'object' && err && 'message' in err ? String((err as { message: unknown }).message) : String(err))
         } finally {
           setBusy(false)
         }
       }}
     >
+      {named && (
+        <Field label="Name of the place">
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Chick-fil-A, 8th Ave"
+            autoCapitalize="words"
+            autoFocus={!initialName}
+            required
+            className={inputClass}
+          />
+        </Field>
+      )}
       {rate !== 'off' && (
         <div className="rounded-2xl border border-line bg-surface-2 p-3">
           <span className="mb-1.5 block text-[13px] font-medium text-ink-2">Hourly rate</span>
@@ -291,11 +417,30 @@ function PlaceForm({
       <Field label="Notes">
         <textarea value={v.notes} onChange={set('notes')} rows={2} placeholder="Parking, buzzer, who to ask for…" className={clsx(inputClass, 'h-auto py-2.5')} />
       </Field>
-      <div className="flex justify-end gap-2 pt-1">
+      {error && (
+        <p role="alert" className="rounded-xl bg-warn-soft px-3 py-2 text-[14px] text-warn">
+          That couldn't be saved: {error}
+        </p>
+      )}
+      <div className="flex items-center justify-end gap-2 pt-1">
+        {onDelete && (
+          <Button
+            type="button"
+            variant="ghost"
+            icon={<Trash size={17} />}
+            className="mr-auto text-danger! hover:text-danger!"
+            onClick={() => {
+              onClose()
+              onDelete()
+            }}
+          >
+            Delete
+          </Button>
+        )}
         <Button type="button" variant="ghost" onClick={onClose}>
           Cancel
         </Button>
-        <Button type="submit" variant="primary" disabled={busy || rateBad}>
+        <Button type="submit" variant="primary" disabled={busy || rateBad || (named && !name.trim())}>
           {busy ? 'Saving…' : 'Save'}
         </Button>
       </div>

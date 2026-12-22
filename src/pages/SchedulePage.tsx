@@ -5,7 +5,8 @@ import scheduleSql from '../../supabase/migrations/0009_schedule.sql?raw'
 import rateSql from '../../supabase/migrations/0010_student_rate.sql?raw'
 import paymentsSql from '../../supabase/migrations/0011_lesson_payments.sql?raw'
 import codesSql from '../../supabase/migrations/0012_codes_and_coverage.sql?raw'
-import type { Reminder, ScheduleSlot, Student } from '../types/domain'
+import venuesSql from '../../supabase/migrations/0015_venues.sql?raw'
+import type { Reminder, ScheduleSlot, Student, Venue } from '../types/domain'
 import {
   useReminders,
   useScheduleChanges,
@@ -19,8 +20,12 @@ import {
   useRateMissing,
   useStudentPlaces,
   useStudents,
+  useVenueMutations,
+  useVenues,
+  useVenuesMissing,
+  newId,
 } from '../lib/queries'
-import { CODES_MIGRATION, PAYMENTS_MIGRATION, RATE_MIGRATION, SCHEDULE_MIGRATION } from '../lib/data'
+import { CODES_MIGRATION, PAYMENTS_MIGRATION, RATE_MIGRATION, SCHEDULE_MIGRATION, VENUES_MIGRATION } from '../lib/data'
 import { MigrationNotice } from '../components/ui/MigrationNotice'
 import {
   WEEKDAYS,
@@ -49,13 +54,13 @@ import { Page, Card, SectionLabel, EmptyState, LoadingPage } from '../components
 import { Button, IconButton } from '../components/ui/Button'
 import { ActionSheet } from '../components/ui/ActionSheet'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
-import { Bell, Calendar, Check, ChevronLeft, ChevronRight, Close, Copy, MapPin, Plus, Refresh, Train, Trash } from '../components/ui/Icons'
+import { Bell, Calendar, Check, ChevronLeft, ChevronRight, Close, Copy, Key, MapPin, Plus, Refresh, Train, Trash } from '../components/ui/Icons'
 import type { ActionItem } from '../components/ui/ActionSheet'
 import { WeekView } from '../components/schedule/Week'
 import { CancelModal, DuplicateModal, LessonSheet, LessonTimeModal, SlotModal, type DuplicateValues, type LessonTimeValues, type SlotValues } from '../components/schedule/Sheets'
 import { RemindersCard, ReminderToast } from '../components/schedule/Reminders'
 import { sendToReminders } from '../lib/sendReminder'
-import { PlaceModal, PlacesSection } from '../components/schedule/Places'
+import { OtherPlacesSection, PlaceModal, PlacesSection, VenueModal } from '../components/schedule/Places'
 
 /**
  * The coach's week: who they see, on what day, at what time. The regular
@@ -84,6 +89,10 @@ export function SchedulePage() {
   const paymentsMissing = usePaymentsMissing(ready && showEarnings)
   const paymentsQ = usePayments(ready && showEarnings && paymentsMissing.data === false)
   const pay = usePaymentMutations()
+  // Places with codes that aren't a student's (0015): a café bathroom, a school office.
+  const venuesMissing = useVenuesMissing(ready)
+  const venuesQ = useVenues(ready && venuesMissing.data === false)
+  const vm = useVenueMutations()
   // Read again whenever a lesson is opened, so what's past (earned, remindable) is current.
   const [now, setNow] = useState(() => new Date())
   const [rateCopied, setRateCopied] = useState(false)
@@ -106,6 +115,9 @@ export function SchedulePage() {
   const [slotEdit, setSlotEdit] = useState<{ slot: ScheduleSlot | null; initial: SlotValues } | null>(null)
   const [deletingSlot, setDeletingSlot] = useState<ScheduleSlot | null>(null)
   const [placeFor, setPlaceFor] = useState<Student | null>(null)
+  /** A place of its own being added (venue null, with the id it will have) or changed. */
+  const [venueEdit, setVenueEdit] = useState<{ id: string; venue: Venue | null } | null>(null)
+  const [deletingVenue, setDeletingVenue] = useState<Venue | null>(null)
   const [toast, setToast] = useState<Reminder | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   /**
@@ -387,9 +399,23 @@ export function SchedulePage() {
       title="Schedule"
       width="wide"
       actions={
-        <IconButton label="Add a lesson" onClick={() => setAdding(true)}>
-          <Plus />
-        </IconButton>
+        <>
+          {/* Straight to the addresses and door codes, at the bottom of a long page on a phone. */}
+          <IconButton
+            label="Addresses and codes"
+            onClick={() => {
+              const codes = document.getElementById('codes')
+              codes?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+              // Focus goes there too, for VoiceOver and the keyboard.
+              codes?.focus({ preventScroll: true })
+            }}
+          >
+            <Key />
+          </IconButton>
+          <IconButton label="Add a lesson or place" onClick={() => setAdding(true)}>
+            <Plus />
+          </IconButton>
+        </>
       }
     >
       {notice && (
@@ -565,27 +591,44 @@ export function SchedulePage() {
         )}
       </Card>
 
-      {/* Where, and the codes to get in */}
-      <SectionLabel tone="page" className="mt-10">
-        Addresses and door codes
-      </SectionLabel>
-      {roster.length === 0 ? (
-        <EmptyState title="No students yet" body="Add a student on the Students page first." />
-      ) : (
-        <>
-          {codesMissing.data && (
-            <div className="mb-4">
-              <MigrationNotice
-                file={CODES_MIGRATION}
-                sql={codesSql}
-                adds="more venue and bathroom codes, and the covered dots on positions"
-                onCheck={() => void codesMissing.refetch()}
-              />
-            </div>
-          )}
+      {/* Where, and the codes to get in: places of their own first (a venue's code has no other way in), then each student's. */}
+      <section id="codes" tabIndex={-1} aria-label="Addresses and door codes" className="mt-10 scroll-mt-28 outline-none">
+        <SectionLabel tone="page">Addresses and door codes</SectionLabel>
+        <div className="mb-6">
+          {venuesMissing.data ? (
+            <MigrationNotice
+              file={VENUES_MIGRATION}
+              sql={venuesSql}
+              adds="codes that aren't a student's (a café bathroom, a school office)"
+              onCheck={() => void venuesMissing.refetch()}
+            />
+          ) : venuesMissing.data === false ? (
+            <OtherPlacesSection
+              venues={venuesQ.data ?? []}
+              loading={venuesQ.isPending}
+              error={Boolean(venuesQ.error) && !venuesQ.data}
+              onRetry={() => void venuesQ.refetch()}
+              onAdd={() => setVenueEdit({ id: newId(), venue: null })}
+              onEdit={(v) => setVenueEdit({ id: v.id, venue: v })}
+            />
+          ) : null}
+        </div>
+        {codesMissing.data && (
+          <div className="mb-4">
+            <MigrationNotice
+              file={CODES_MIGRATION}
+              sql={codesSql}
+              adds="more venue and bathroom codes, and the covered dots on positions"
+              onCheck={() => void codesMissing.refetch()}
+            />
+          </div>
+        )}
+        {roster.length === 0 ? (
+          <EmptyState tone="page" title="No students yet" body="Each student's address and codes show here once you add them on the Students page." />
+        ) : (
           <PlacesSection students={roster} places={places} showRates={showEarnings && rateMissing.data === false} onEdit={setPlaceFor} />
-        </>
-      )}
+        )}
+      </section>
 
       {/* Sheets and dialogs */}
       <LessonSheet
@@ -715,6 +758,9 @@ export function SchedulePage() {
         items={[
           { label: 'One-off lesson (a make-up, an extra)', icon: <Calendar />, onSelect: () => setAddingExtra(start <= today && today <= addDays(start, 6) ? today : start) },
           { label: 'Regular weekly lesson', icon: <Plus />, onSelect: () => openSlot(null) },
+          ...(venuesMissing.data === false
+            ? [{ label: 'A place and its codes (not a student)', icon: <Key />, onSelect: () => setVenueEdit({ id: newId(), venue: null }) }]
+            : []),
         ]}
       />
 
@@ -725,6 +771,43 @@ export function SchedulePage() {
         codes={codesMissing.data === false}
         onClose={() => setPlaceFor(null)}
         onSave={(patch) => commit(m.savePlace, { studentId: placeFor!.id, patch }).then(() => undefined)}
+      />
+
+      <VenueModal
+        open={Boolean(venueEdit)}
+        venue={venueEdit?.venue ?? null}
+        onClose={() => setVenueEdit(null)}
+        onSave={async (name, patch) => {
+          const fields = {
+            name,
+            address: patch.address ?? '',
+            door_code: patch.door_code ?? '',
+            bathroom_code: patch.bathroom_code ?? '',
+            bathroom_note: patch.bathroom_note ?? '',
+            extra_codes: patch.extra_codes ?? [],
+            notes: patch.notes ?? '',
+          }
+          const was = venueEdit!.venue
+          if (!was) {
+            await commit(vm.save, { id: venueEdit!.id, ...fields })
+            return
+          }
+          // Only what changed, so an older copy on another device can't put back what was changed there.
+          const changed = Object.fromEntries(
+            Object.entries(fields).filter(([k, x]) => JSON.stringify(x) !== JSON.stringify(was[k as keyof typeof fields])),
+          ) as Partial<typeof fields>
+          if (Object.keys(changed).length > 0) await commit(vm.update, { id: was.id, patch: changed })
+        }}
+        onDelete={() => venueEdit?.venue && setDeletingVenue(venueEdit.venue)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deletingVenue)}
+        title={`Delete ${deletingVenue?.name || 'this place'}?`}
+        body="Its address and codes are removed on every device. No student is affected."
+        confirmLabel="Delete"
+        onConfirm={() => commit(vm.remove, deletingVenue!.id).then(() => undefined)}
+        onClose={() => setDeletingVenue(null)}
       />
 
       <ReminderToast reminder={toast} onSend={send} onClose={() => setToast(null)} />

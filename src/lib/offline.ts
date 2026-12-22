@@ -8,8 +8,9 @@ import { FOLDER_KINDS, type Note } from '../types/domain'
 /**
  * Offline support, in three parts:
  *  - reads: everything is fetched ahead of time while online (the schedule,
- *    addresses and codes, reminders, rates and payments, USCF ratings, every
- *    lesson and folder), so it's on the device before the signal drops; the
+ *    addresses and codes, places of their own and theirs, reminders, rates and
+ *    payments, USCF ratings, every lesson and folder), so it's on the device
+ *    before the signal drops (a code at a basement door, say); the
  *    query cache is saved in IndexedDB by the provider;
  *  - writes: TanStack pauses mutations while offline and resumes them when the
  *    connection returns; the schedule's are saved on the device too, so they
@@ -88,6 +89,9 @@ async function prefetchSchedule(qc: QueryClient) {
   ])
   const paymentsMissing = await qc.fetchQuery({ queryKey: keys.paymentsMissing, queryFn: api.paymentsTableMissing, ...hour }).catch(() => true)
   if (!paymentsMissing) await qc.prefetchQuery({ queryKey: keys.payments, queryFn: api.listPayments, ...fresh })
+  // Places with codes that aren't a student's (0015), once their table is there.
+  const venuesMissing = await qc.fetchQuery({ queryKey: keys.venuesMissing, queryFn: api.venuesTableMissing, ...hour }).catch(() => true)
+  if (!venuesMissing) await qc.prefetchQuery({ queryKey: keys.venues, queryFn: api.listVenues, ...fresh })
 }
 
 /** Runs the prefetch once after sign-in, and again each time the connection comes back. */

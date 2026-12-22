@@ -82,6 +82,12 @@ and highlights, a quiz prompt, the answer line and the coach's explanation.
   One-off lessons (make-ups) too. Each student's lesson address, front door code and bathroom
   code (and which bathroom) sit on the lesson and below the week. Tap an address to copy it
   for a transit app, or Transit, Walk or Drive for the route and ETA in Apple Maps (or Google Maps).
+  Codes that aren't a student's (a café bathroom, a library, a school office) go under **Other
+  places**, first among the addresses and door codes: the key button at the top of the Schedule
+  goes straight there, and **Add a place** (or **+ → A place and its codes**) takes a name and the
+  same address and codes as a student's. They never show among the students, on lessons or in
+  invoices, and like the rest they're on the device for a basement with no signal (added,
+  changed or deleted offline, they sync later). Needs `0015_venues.sql`.
 - **Earnings** — each student's hourly rate (the rate tag on their card on the Schedule) puts
   a fee on every lesson, and a ledger under the week totals the week and the month: lessons and
   hours, a bar split by student, what's already earned and what's to come, and what
@@ -259,6 +265,10 @@ browser's localStorage). The AI helpers return sample responses in demo mode.
    | `supabase/migrations/0009_schedule.sql` | the weekly schedule, its reminders, and each student's address and door codes |
    | `supabase/migrations/0010_student_rate.sql` | each student's hourly rate, for lesson fees and the week and month totals |
    | `supabase/migrations/0011_lesson_payments.sql` | which lessons were paid, for the paid markers and paid / owed |
+   | `supabase/migrations/0012_codes_and_coverage.sql` | further door and bathroom codes, and the red / yellow / green dot on positions |
+   | `supabase/migrations/0013_coach_notes.sql` | your own notes on each position (My notes) |
+   | `supabase/migrations/0014_teach_and_levels.sql` | the Teach folders, and De-Construct's Beginner / Intermediate levels |
+   | `supabase/migrations/0015_venues.sql` | places and codes that belong to no student: the Schedule's *Other places* |
 
 3. In **Project Settings → API**, copy the **Project URL** and **anon public key** into
    `.env.local`:

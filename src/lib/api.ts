@@ -23,6 +23,7 @@ import type {
   ScheduleSlot,
   StudentPlace,
   LessonPayment,
+  Venue,
 } from '../types/domain'
 import { rankByUse } from './rank'
 
@@ -809,6 +810,60 @@ export async function saveStudentPlace(studentId: string, patch: PlacePatch) {
   const { error } = await supabase
     .from('student_places')
     .upsert({ student_id: studentId, ...patch, updated_at: new Date().toISOString() }, { onConflict: 'student_id' })
+  if (error) throw error
+}
+
+// ---------------------------------------------------------------------------
+// places of their own: codes that aren't a student's (0015)
+// ---------------------------------------------------------------------------
+
+export const VENUES_MIGRATION = '0015_venues.sql'
+
+/** What's saved for a place: the whole row but who owns it and when it was made (the database fills those). */
+export type VenueInput = Pick<Venue, 'id' | 'name' | 'address' | 'door_code' | 'bathroom_code' | 'bathroom_note' | 'extra_codes' | 'notes'>
+
+/** True when the database lacks venues (0015 not run yet). */
+export async function venuesTableMissing(): Promise<boolean> {
+  const { error } = await supabase.from('venues').select('id').limit(1)
+  return Boolean(error && (error.code === 'PGRST205' || error.code === '42P01' || /does not exist|schema cache|could not find the table/i.test(error.message)))
+}
+
+export async function listVenues(): Promise<Venue[]> {
+  const { data, error } = await supabase.from('venues').select('*').order('name')
+  if (error) throw error
+  return (data as Venue[]).map((v) => ({ ...v, extra_codes: Array.isArray(v.extra_codes) ? v.extra_codes : [] }))
+}
+
+/** A change to a place that's already saved: only the fields that changed. */
+export type VenuePatch = Partial<Omit<VenueInput, 'id'>>
+
+/** Adds a new place, by the id made on the device (so changes queued offline after it land on the same row). */
+export async function saveVenue(input: VenueInput) {
+  const { data, error } = await supabase
+    .from('venues')
+    .upsert({ ...input, updated_at: new Date().toISOString() }, { onConflict: 'id' })
+    .select('id')
+  if (error) throw error
+  if (!data || data.length === 0) throw new Error('The server didn’t take the change: sign out and back in, then try again.')
+}
+
+/**
+ * Changes a saved place, sending only what was changed: a device that was
+ * offline with an older copy can't put back a code changed elsewhere, and a
+ * place deleted on another device isn't brought back.
+ */
+export async function updateVenue(id: string, patch: VenuePatch) {
+  const { data, error } = await supabase
+    .from('venues')
+    .update({ ...patch, updated_at: new Date().toISOString() })
+    .eq('id', id)
+    .select('id')
+  if (error) throw error
+  if (!data || data.length === 0) throw new Error('This place was deleted on another device, so the change wasn’t kept.')
+}
+
+export async function deleteVenue(id: string) {
+  const { error } = await supabase.from('venues').delete().eq('id', id)
   if (error) throw error
 }
 

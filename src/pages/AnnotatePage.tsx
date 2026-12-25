@@ -267,7 +267,7 @@ function Bench({
             defaultValue={puzzle.label}
             onBlur={(e) => e.target.value !== puzzle.label && apply({ label: e.target.value })}
             placeholder={puzzle.solution[0]?.san || 'e.g. Rf8'}
-            className={`${field} h-11 font-display text-[20px] font-semibold`}
+            className={`${field} move-name h-11 font-display text-[20px] font-semibold`}
           />
         </div>
         <div>
@@ -403,7 +403,7 @@ function QueueCard({ item, first, done, onClick }: { item: QueueItem; first?: bo
         />
       </div>
       <div className="min-w-0 flex-1">
-        <p className="truncate font-display text-[16px] leading-tight font-semibold text-ink">{puzzle.label || 'Untitled'}</p>
+        <p className="move-name truncate font-display text-[16px] leading-tight font-semibold text-ink">{puzzle.label || 'Untitled'}</p>
         <p className="mt-0.5 text-[12px] text-ink-3">
           {done ? (
             <span className="inline-flex items-center gap-1 text-accent-strong">

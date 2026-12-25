@@ -76,7 +76,7 @@ function Row({ puzzle, index, last, onUp, onDown }: { puzzle: Puzzle; index: num
           className="rounded-[2px] shadow-none"
         />
       </div>
-      <span className="min-w-0 flex-1 truncate font-display text-[17px] font-semibold text-ink">{name}</span>
+      <span className="move-name min-w-0 flex-1 truncate font-display text-[17px] font-semibold text-ink">{name}</span>
       <IconButton label={`Move ${name} up`} className="h-10 w-10 shrink-0 text-ink-2" onClick={onUp} disabled={index === 0}>
         <ChevronUp size={18} />
       </IconButton>

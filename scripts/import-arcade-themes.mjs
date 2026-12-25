@@ -239,6 +239,9 @@ for (const [, id, key, fromId, fromKey] of html.matchAll(/SKIN_SOUND_DEFAULTS\.(
   else (SKIN_SOUNDS[id] ??= {})[key] = SKIN_SOUNDS[fromId][fromKey]
 }
 
+// Themes whose check is a full recording: a checking move plays it alone, as in Arcade (it was lost under the move's own).
+const CHECK_ALONE = Object.keys(readMap(html, at('const CHECK_ALONE_SKINS =')))
+
 // Artwork: Bauhaus and Game Boy's pictures, and any theme in THEME_ART_SVG.
 const ART = {}
 {
@@ -452,7 +455,7 @@ const BRIDGE = {
 // ---------------------------------------------------------------------------
 function themeRules(id) {
   const base = scope(id)
-  const found = { pattern: [], body: [], title: null, squares: [], last: [], lastDark: [], pieces: [], frame: [], frameGlow: [], board: [], skipped: 0 }
+  const found = { pattern: [], body: [], title: null, squares: [], last: [], lastDark: [], lastFrom: [], lastFromDark: [], markDark: [], pieces: [], frame: [], frameGlow: [], board: [], skipped: 0 }
   for (const r of rules) {
     for (const sel of r.selectors) {
       if (!sel.startsWith(base)) continue
@@ -471,6 +474,9 @@ function themeRules(id) {
       else if (rest === ' .sq.light' || rest === ' .sq.dark') found.squares.push({ which: rest.slice(5), decls })
       else if (rest === ' .sq.last-move') found.last.push(...decls)
       else if (rest === ' .sq.dark.last-move' || rest === ' .sq:where(.dark).last-move') found.lastDark.push(...decls)
+      else if (rest === ' .sq.last-move:not(.lm-to)') found.lastFrom.push(...decls)
+      else if (rest === ' .sq.dark.last-move:not(.lm-to)') found.lastFromDark.push(...decls)
+      else if (rest === ' .sq.dark.anno-hl') found.markDark.push(...decls)
       else if (rest === ' .board-frame') found.frame.push(...decls)
       else if (rest === ' .board-frame::after') found.frameGlow.push(...decls)
       // The full boards' own picture (not the arena's, a tiny board's or the header's).
@@ -619,7 +625,7 @@ for (const id of THEME_IDS) {
   const bordered = found.frame.some(([k]) => k === 'border-image')
 
   // Only the variables something reads, and what those are made of; the big pictures as files.
-  const spoken = [found.pattern, found.body, found.title ?? [], found.last, found.lastDark, found.board, bordered ? found.frame : [], ...found.squares.map((x) => x.decls), ...found.pieces.map((x) => x.decls)]
+  const spoken = [found.pattern, found.body, found.title ?? [], found.last, found.lastDark, found.lastFrom, found.lastFromDark, found.markDark, found.board, bordered ? found.frame : [], ...found.squares.map((x) => x.decls), ...found.pieces.map((x) => x.decls)]
   const seeds = [...APP_NAMES, ...namesIn(JSON.stringify([BRIDGE, cfg])), '--bg-scrim', ...namesIn(JSON.stringify(spoken)), ...namesIn(JSON.stringify(frame))]
   const keep = reachable(seeds, light0, dark0)
   const board = found.board.length ? boardGround(id, lastOf(found.board, 'background'), light0, dark0) : null
@@ -690,6 +696,9 @@ ${tokenBlock(dark, cfg.darkTokens ?? {})}
   }
   if (found.last.length) css_.push(`[data-skin="${id}"] .board-last {\n  background: transparent;\n${declBlock(found.last)}\n}`)
   if (found.lastDark.length) css_.push(`[data-skin="${id}"] .board-sq.dark .board-last {\n${declBlock(found.lastDark)}\n}`)
+  if (found.lastFrom.length) css_.push(`[data-skin="${id}"] .board-last.from {\n${declBlock(found.lastFrom)}\n}`)
+  if (found.lastFromDark.length) css_.push(`[data-skin="${id}"] .board-sq.dark .board-last.from {\n${declBlock(found.lastFromDark)}\n}`)
+  if (found.markDark.length) css_.push(`[data-skin="${id}"] .board-frame:not([data-bare]) .board-sq.dark .board-hl {\n  background: none !important;\n${declBlock(found.markDark)}\n}`)
   // A board drawn as one picture: the squares are clear over it. Full-size boards only, as in
   // Arcade; thumbnails keep the plain colours, which read better small.
   if (board) {
@@ -697,23 +706,29 @@ ${tokenBlock(dark, cfg.darkTokens ?? {})}
     // Plain squares at the very bottom (the top-left one is light from either
     // side): the board to read while the picture loads, or with no connection.
     const squares = 'repeating-conic-gradient(var(--board-dark) 0 25%, var(--board-light) 0 50%) 0 0 / 25% 25%'
-    const layers = [board.picture, cfg.boardBacking, squares].filter(Boolean).join(', ')
+    const frost = cfg.boardBacking && lastOf(found.frame, 'backdrop-filter')
+    const layers = [!frost && board.picture, cfg.boardBacking, squares].filter(Boolean).join(', ')
     css_.push(`[data-skin="${id}"] .board-frame:not([data-bare]), .rl-analysis[data-rl-skin='${id}'] .board-frame {
   background: ${layers}; background-origin: padding-box; background-clip: padding-box;
 }
 [data-skin="${id}"] .board-frame:not([data-bare]) .board-sq { background-color: transparent; box-shadow: none !important; }
 .rl-analysis[data-rl-skin='${id}'] [data-square-color] { background-color: transparent !important; }`)
+    if (frost) css_.push(`[data-skin="${id}"] .board-frame:not([data-bare])::before, .rl-analysis[data-rl-skin='${id}'] .board-frame::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: ${board.picture};
+  -webkit-backdrop-filter: ${frost}; backdrop-filter: ${frost};
+}`)
   }
   if (bordered) {
     // The board sets its border inline as a shorthand, which resets border-image: hence !important.
     css_.push(`[data-skin="${id}"] ${FRAMED} {
   border-style: solid !important;
   border-color: transparent !important;
-  border-width: max(6px, 1.9cqw) !important;
+  border-width: clamp(6px, 1.9cqw, 24px) !important;
 ${declBlock(pick(found.frame, ['border-image', 'border-image-source', 'border-image-slice', 'border-image-repeat']).map(([k, v]) => [k, `${v} !important`]))}
 }`)
   } else if (frame) {
-    const wide = 'max(7px, 1.1cqw)'
+    const wide = 'clamp(7px, 1.1cqw, 14px)'
     css_.push(`[data-skin="${id}"] ${FRAMED} {
   border-style: solid !important;
   border-color: transparent !important;
@@ -755,6 +770,7 @@ ${declBlock(pick(found.frame, ['border-image', 'border-image-source', 'border-im
     art: Boolean(art),
     sounds,
     ...(soundAliases ? { soundAliases } : {}),
+    ...(CHECK_ALONE.includes(id) ? { checkAlone: true } : {}),
     ...(analysis ? { palette: { light: pal(light0), dark: pal(dark0) } } : {}),
   })
   report.push(`${id.padEnd(11)} ${label.padEnd(16)} pattern:${found.pattern.length ? 'y' : '-'} art:${art ? 'y' : '-'} squares:${found.squares.length} pieces:${found.pieces.length} frame:${bordered ? 'picture' : frame ? 'drawn' : '-'} board:${found.board.length ? 'picture' : 'squares'} set:${themes.at(-1).suggestedPieceSet} sounds:${sounds.length}${soundAliases ? `+${Object.keys(soundAliases).length} shared` : ''} (Arcade-only rules skipped: ${found.skipped})`)
@@ -782,6 +798,8 @@ export interface ArcadeTheme {
   sounds: string[]
   /** Events that play another of its sounds, as Arcade shares them (event -> the sound it plays). */
   soundAliases?: Record<string, string>
+  /** Its check is a full recording, so a checking move plays that and nothing else. */
+  checkAlone?: boolean
   /** The analysis board's colours, for themes Repertoire Lab has no palette for. */
   palette?: { light: Record<string, string>; dark: Record<string, string> }
 }

@@ -6,7 +6,7 @@ import type { PieceRenderObject } from './types'
 // components instead of <use href="#id">).
 
 const WHITE = { fill: '#f7f4e8', stroke: '#111516', detail: '#111516' }
-const BLACK = { fill: '#111416', stroke: '#020304', detail: '#8e9b9d' }
+const BLACK = { fill: '#111416', stroke: 'rgba(247,244,232,.6)', detail: '#8e9b9d' }
 
 function Svg({ children }: { children: ReactNode }) {
   return (

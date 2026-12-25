@@ -16,6 +16,8 @@ export interface ArcadeTheme {
   sounds: string[]
   /** Events that play another of its sounds, as Arcade shares them (event -> the sound it plays). */
   soundAliases?: Record<string, string>
+  /** Its check is a full recording, so a checking move plays that and nothing else. */
+  checkAlone?: boolean
   /** The analysis board's colours, for themes Repertoire Lab has no palette for. */
   palette?: { light: Record<string, string>; dark: Record<string, string> }
 }
@@ -341,6 +343,7 @@ export const ARCADE_THEMES: ArcadeTheme[] = [
       "matchStart",
       "puzzleStart"
     ],
+    "checkAlone": true,
     "palette": {
       "light": {
         "--bg": "#ece5d6",
@@ -402,6 +405,7 @@ export const ARCADE_THEMES: ArcadeTheme[] = [
       "matchStart",
       "puzzleStart"
     ],
+    "checkAlone": true,
     "palette": {
       "light": {
         "--bg": "#d6cfc2",
@@ -464,6 +468,7 @@ export const ARCADE_THEMES: ArcadeTheme[] = [
       "puzzleStart": "matchStart",
       "solved": "checkmate"
     },
+    "checkAlone": true,
     "palette": {
       "light": {
         "--bg": "#e9b3ad",
@@ -525,6 +530,7 @@ export const ARCADE_THEMES: ArcadeTheme[] = [
       "matchStart",
       "puzzleStart"
     ],
+    "checkAlone": true,
     "palette": {
       "light": {
         "--bg": "#f5eedb",

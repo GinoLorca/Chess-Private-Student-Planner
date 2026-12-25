@@ -472,7 +472,7 @@ function Editor({
             onChange={(e) => setPuzzle({ ...puzzle, label: e.target.value })}
             onBlur={(e) => e.target.value !== initial.label && apply({ label: e.target.value })}
             placeholder="Label, e.g. Kg7"
-            className="min-w-0 flex-1 bg-transparent font-display text-[34px] leading-none font-bold tracking-tight text-[#1a1a19] outline-none placeholder:text-black/35"
+            className="move-name min-w-0 flex-1 bg-transparent font-display text-[34px] leading-none font-bold tracking-tight text-[#1a1a19] outline-none placeholder:text-black/35"
           />
           <Button variant="soft" onClick={() => setImporting(true)}>
             Import…

@@ -69,7 +69,7 @@ export const Board = memo(function Board({
           Piece={code && !hidden.has(square) ? pieces[code] : null}
           highlight={highlightBySquare.get(square)}
           profiled={profiled}
-          last={Boolean(lastMove && (lastMove.from === square || lastMove.to === square))}
+          last={lastMove?.to === square ? 'to' : lastMove?.from === square ? 'from' : undefined}
           selected={selected === square}
           file={coordinates && y === 7}
           rank={coordinates && x === 0}
@@ -149,7 +149,7 @@ const Square = memo(function Square({
   highlight?: string
   /** An arrow colour profile is on: highlights stronger, with a ring and a halo (Chess Arcade's annoSquareShadow). */
   profiled?: boolean
-  last: boolean
+  last?: 'from' | 'to'
   selected: boolean
   /** Show the file letter / rank number in this square's corner. */
   file: boolean
@@ -164,8 +164,8 @@ const Square = memo(function Square({
       // Each square draws half the line; neighbours meet to make one stroke.
       style={SQUARE_LINE}
     >
-      {last && <div className="board-last absolute inset-0" />}
-      {highlight && <div className="absolute inset-0" style={profiled ? profiledHighlight(highlight) : { background: highlight }} />}
+      {last && <div className={clsx('board-last absolute inset-0', last)} />}
+      {highlight && <div className="board-hl absolute inset-0" style={{ ...(profiled ? profiledHighlight(highlight) : { background: highlight }), '--hl': solid(highlight) } as CSSProperties} />}
       {selected && <div className="absolute inset-0" style={SELECTED} />}
       {Piece && (
         <div className="board-piece absolute inset-[6%]">

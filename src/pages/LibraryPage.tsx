@@ -109,7 +109,7 @@ function PositionRow({ entry, inTeach }: { entry: LibraryEntry; inTeach: boolean
       </Link>
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
-          <Link to={present} className="truncate font-display text-[18px] leading-tight font-semibold text-ink">
+          <Link to={present} className="move-name truncate font-display text-[18px] leading-tight font-semibold text-ink">
             {puzzle.label || 'Untitled'}
           </Link>
           <span className="shrink-0 text-[11px] font-semibold tracking-[0.08em] text-ink-3 uppercase">{entry.sectionTitle}</span>

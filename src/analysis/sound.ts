@@ -194,6 +194,9 @@ export function useSoundsOn(): boolean {
   )
 }
 
+// Themes whose check is a full recording play it alone (Chess Arcade does: under the move's own sound it was lost).
+const CHECK_ALONE = new Set(ARCADE_THEMES.filter((t) => t.checkAlone).map((t) => t.id))
+
 let soundSkin: string | null = null
 export function setSoundSkin(skin: string) {
   soundSkin = SKIN_SOUNDS[skin] ? skin : null
@@ -256,14 +259,23 @@ function withAudio(fn: (c: Ctx) => void) {
 /** A solved position, a given-up one, or a lesson starting, in the skin's voice. */
 export function playEventSound(key: EventSound) {
   if (!soundsOn()) return
+  // Solved by mate where solved plays the mate's own recording (Grand Theft): it is already playing.
+  if (sourceFor(key) === sourceFor('checkmate') && performance.now() - mateAt < 2500) return
   void playRecorded(key)
 }
+
+let mateAt = -Infinity
 
 /** The sound for one move, by its SAN. */
 export function playMoveSound(san: string) {
   if (!san || !soundsOn()) return
   if (san.endsWith('#')) {
+    mateAt = performance.now()
     void playRecorded('checkmate').then((done) => done || withAudio((c) => scheduleFor(c, san)))
+    return
+  }
+  if (san.endsWith('+') && soundSkin && CHECK_ALONE.has(soundSkin)) {
+    void playRecorded('check').then((done) => done || withAudio((c) => scheduleFor(c, san)))
     return
   }
   if (san.startsWith('O-O')) {

@@ -135,3 +135,10 @@
 /* Drive-Thru's accent is a mustard fill; as text it's the ketchup red (or the
    menu-board yellow after dark), as in Chess Arcade. */
 :is(:root[data-skin="drivethru"] :not(.skin-surface *), .skin-surface[data-skin="drivethru"] *).text-accent { color: var(--accent-strong); }
+
+/* ---- Position names. ---- */
+/* Cinzel (Stained Glass) and Bebas Neue (Outer Space) have no small letters: bxc4 read as Bxc4. Names set in a face that has them. */
+:root[data-skin="glass"] .move-name { --font-display: "EB Garamond", Georgia, serif; }
+:root[data-skin="outerspace"] .move-name { --font-display: var(--font-sans); }
+/* Grand Theft's titles are pink neon by day too. */
+:is(:root[data-skin="neon"] :not(.skin-surface *), .skin-surface[data-skin="neon"] *):is(.index-card .font-display.text-ink) { color: var(--nn-title); }

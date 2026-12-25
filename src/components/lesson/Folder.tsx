@@ -275,7 +275,7 @@ export function IndexCard({
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
               <span className="text-[13px] font-bold text-ink-3 tabular-nums">#{index + 1}</span>
-              <span className="font-display text-[22px] leading-none font-semibold text-ink sm:text-[24px]">{puzzle.label || 'Untitled'}</span>
+              <span className="move-name font-display text-[22px] leading-none font-semibold text-ink sm:text-[24px]">{puzzle.label || 'Untitled'}</span>
               {puzzle.solution.length > 0 && (
                 <span className="rounded-md bg-surface-2 px-1.5 py-0.5 font-mono text-[12px] font-semibold text-ink-2">
                   {puzzle.solution.length} move{puzzle.solution.length === 1 ? '' : 's'}

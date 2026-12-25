@@ -124,6 +124,11 @@ policies that already exist.
 | `0015_venues.sql` | places and codes that belong to no student (a café bathroom, a school office): the Schedule's *Other places* |
 | `0016_slot_dates.sql` | a first and last week for each regular lesson, so changing or removing one that has run keeps its past weeks (and what's owed for them) as they were |
 
+Before `0016`, open the app once on every device (iPhone, iPad, Mac) after the new version is
+deployed: each reloads itself onto it. Until `0016` runs, the new version doesn't change or remove
+a regular lesson that has run (the Schedule says so); an older copy still open somewhere would not
+know a lesson can end.
+
 After `0014`, redeploy the AI helper once (`supabase functions deploy chess-ai`, as in the AI
 section above) so *Send to Teach* can rewrite a position's wording; until then the rewrite is
 worked out on the device and the sheet says so.

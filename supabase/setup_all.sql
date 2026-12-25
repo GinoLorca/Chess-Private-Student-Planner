@@ -629,34 +629,6 @@ drop trigger if exists schedule_slots_keep_ended on public.schedule_slots;
 create trigger schedule_slots_keep_ended before update or delete on public.schedule_slots
   for each row execute function public.schedule_slots_keep_ended();
 
--- A regular lesson added with no first week (an older copy of the app, which doesn't know them) on
--- the day and time of one that has ended but still has a lesson ahead starts the week it ends, so
--- that week doesn't get two lessons at once (an older app handing the lesson to someone else).
-create or replace function public.schedule_slots_start_after_ended()
-returns trigger
-language plpgsql
-security invoker
-set search_path = ''
-as $$
-declare
-  v_end date;
-begin
-  if new.starts_on is null then
-    select max(e.ends_on) into v_end from public.schedule_slots e
-    where e.user_id = new.user_id and e.weekday = new.weekday and e.start_time = new.start_time
-      and e.ends_on is not null and e.ends_on > coalesce(new.created_at, now())::date;
-    if v_end is not null then
-      new.starts_on := v_end;
-    end if;
-  end if;
-  return new;
-end;
-$$;
-
-drop trigger if exists schedule_slots_start_after_ended on public.schedule_slots;
-create trigger schedule_slots_start_after_ended before insert on public.schedule_slots
-  for each row execute function public.schedule_slots_start_after_ended();
-
 -- Change or end a regular lesson from the week starting p_cut, all at once (or not at all). A
 -- change made offline can be sent again safely: running it twice does nothing more.
 --   p_now: the coach's local date and time when they made the change. A lesson already taught (or
@@ -695,9 +667,7 @@ declare
   v_end date;
   v_paid boolean := to_regclass('public.lesson_payments') is not null;
   v_pattern text := '^' || p_slot::text || ':\d{4}-\d{2}-\d{2}$';
-  v_day date;
   r record;
-  v_copy record;
 begin
   if p_cut is null or extract(isodow from p_cut) <> 1 then
     raise exception 'reshape_schedule_slot: p_cut must be a Monday, not %', p_cut;
@@ -719,26 +689,6 @@ begin
   -- Where it ends (and the new one starts): the cut, or its own first week if that's later, so a
   -- lesson that hadn't started yet gets no lesson before its start.
   v_end := greatest(p_cut, coalesce(v_old.starts_on, p_cut));
-
-  -- One-off copies of its lessons an older copy of the app made before removing or handing it over
-  -- (still on its way, or stopped partway): the lessons are still here, so the copies go, and a
-  -- paid tick on one goes to the lesson it copied (if that has none).
-  for v_copy in
-    select x.id, x.new_date from public.schedule_changes x
-    where x.user_id = v_old.user_id and x.student_id = v_old.student_id and x.slot_id is null
-      and x.kind = 'extra' and x.new_date is not null and x.note like 'From the regular % lesson'
-  loop
-    select k.on_day into v_day from public.schedule_keep_days(p_slot, v_copy.new_date) k where k.copy_id = v_copy.id limit 1;
-    continue when not found;
-    if v_paid then
-      v_key := p_slot::text || ':' || to_char(v_day, 'YYYY-MM-DD');
-      update public.lesson_payments p set lesson_key = v_key
-        where p.user_id = v_old.user_id and p.lesson_key = 'extra:' || v_copy.id::text
-          and not exists (select 1 from public.lesson_payments q where q.user_id = v_old.user_id and q.lesson_key = v_key);
-      delete from public.lesson_payments p where p.user_id = v_old.user_id and p.lesson_key = 'extra:' || v_copy.id::text;
-    end if;
-    delete from public.schedule_changes x where x.id = v_copy.id;
-  end loop;
 
   -- A lesson the earlier app kept as it was ('Kept as it was', moved to its own date) is the
   -- regular lesson itself: from the cut it takes the new shape (or goes).
@@ -895,8 +845,9 @@ begin
   -- An older copy of the app keeps a regular lesson's unpaid lessons as one-offs before it removes
   -- or hands over the lesson, each with an id from schedule_keep_id. If that lesson has ended here
   -- instead (changed or removed on another device), they're still on it and a copy would count
-  -- them twice. Each is known by its id whatever its date or note, so every one is refused (and
-  -- those saved before the end went when it ended).
+  -- them twice. Each is known by its id whatever its date or note, so every one is refused and that
+  -- copy of the app stops there when online. (Copies saved before the end, by a removal that
+  -- stopped partway, stay: the app is updated on every device before this runs; see DEPLOY.md.)
   if tg_op = 'INSERT' and new.kind = 'extra' and new.slot_id is null and new.new_date is not null
      and new.note like 'From the regular % lesson'
      and exists (

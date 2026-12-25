@@ -664,16 +664,6 @@ export async function createScheduleSlot(input: SlotInput): Promise<ScheduleSlot
   const there = input.id ? store.slots.find((s) => s.id === input.id) : undefined
   if (there) return there
   const slot: ScheduleSlot = { user_id: 'demo', ...input, id: input.id ?? uid('slot'), created_at: input.created_at ?? now() }
-  // As the database (0016): with no first week, on the day and time of one that has ended but still
-  // has a lesson ahead, it starts the week that one ends.
-  if (!slot.starts_on) {
-    const day = slot.created_at.slice(0, 10)
-    const ends = store.slots
-      .filter((e) => e.ends_on && e.weekday === slot.weekday && e.start_time === slot.start_time && e.ends_on > day)
-      .map((e) => e.ends_on!)
-      .sort()
-    if (ends.length) slot.starts_on = ends[ends.length - 1]
-  }
   store.slots.push(slot)
   save()
   return slot

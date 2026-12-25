@@ -30,7 +30,7 @@ export function LoginPage() {
           <span className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-2xl bg-accent text-accent-ink shadow-card">
             <Knight size={30} />
           </span>
-          <h1 className="text-[28px] font-bold tracking-tight text-ink">Lesson Planner</h1>
+          <h1 className="text-[28px] font-bold tracking-tight text-ink">Lesson Desk</h1>
           <p className="mt-1 text-[15px] text-ink-2">Sign in to open your student folders.</p>
         </div>
 
@@ -67,7 +67,7 @@ export function LoginPage() {
           </Button>
         </form>
         <p className="mt-4 text-center text-[12px] text-ink-3">
-          Accounts are created from the Supabase dashboard — this is a single-coach planner.
+          Accounts are created from the Supabase dashboard: Lesson Desk is for one coach.
         </p>
       </div>
     </div>

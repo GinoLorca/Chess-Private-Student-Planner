@@ -70,7 +70,7 @@ export function SettingsPage() {
 
       <SectionLabel tone="page">Theme</SectionLabel>
       <p className="mb-3 text-[14px] text-on-bg-2">
-        Folder is the planner's own look; the rest are Chess Arcade's themes, each with its colours, background, board
+        Folder is Lesson Desk's own look; the rest are Chess Arcade's themes, each with its colours, background, board
         and, for most, sounds. Choosing one puts on the pieces that go with it. Pick any others under Chess pieces
         below, and they come back with that theme.
       </p>
@@ -430,7 +430,7 @@ function AboutCard() {
     <Card className="p-4">
       <SectionLabel>About</SectionLabel>
       <p className="text-[14px] text-ink-2">
-        Private Chess Lesson Planner · build <span className="font-mono font-semibold text-ink">{__BUILD__}</span>
+        Lesson Desk · build <span className="font-mono font-semibold text-ink">{__BUILD__}</span>
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <Button variant="secondary" size="sm" onClick={check} disabled={state === 'checking'}>

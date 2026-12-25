@@ -1,4 +1,4 @@
-# Lesson Planner
+# Lesson Desk
 
 A private lesson planner for chess coaching, built for the lesson table: an iPad in the coach's
 hand, a student across a real board. Students live in folders; each has lesson plans, notes, game
@@ -44,6 +44,10 @@ and highlights, a quiz prompt, the answer line and the coach's explanation.
   theme (or a tap-to-pick alternative), explanation starters are one tap, and *Done, add another*
   chains straight into the next Quick add.
 - **Coach view** — set-up piece list, quiz prompt, answer stepper with auto-drawn arrows, notes.
+- **Live lesson (Zoom)** — *Go live* in Coach view makes one link to paste in the Zoom chat. The
+  student opens it (no account, nothing to install) and you're both at the same chessboard:
+  either of you moves the pieces and draws, and the other sees it at once. The answer and your
+  notes stay on your device. See *Live lessons over Zoom* below.
 - **Present** — the student's side: quiz first, answer on reveal.
 - **Learn** — solve it yourself: the board is live and nothing is given away. A right move is
   accepted and the other side replies; a wrong one bounces back. Solved (or *Show me the
@@ -66,7 +70,9 @@ and highlights, a quiz prompt, the answer line and the coach's explanation.
 - **Clicker** — in Coach view and Present, a Bluetooth presentation clicker (Page Down / Page
   Up, or the arrow keys and space) walks the whole lesson: reveal, each answer move, then the
   next position; the back button reverses it; Escape returns to the folder. `]` and `[` jump a
-  whole position, and so does a sideways swipe anywhere on the screen, as in Photos.
+  whole position, and so does a sideways swipe anywhere on the screen, as in Photos. In a live
+  lesson it walks the moves played on the shared board instead, never the answer's next one, and
+  asks *Press again for #4* before it changes the position, since the student's changes too.
 - **The eye** — on the position page and in every lesson view, an eye button hides the
   answer, explanation and move notes in one tap (say, when a student leans over), leaving the
   quiz alone on the board. A long press on either clicker button does the same (the app takes
@@ -201,7 +207,8 @@ and highlights, a quiz prompt, the answer line and the coach's explanation.
   arrow keys and the clicker step through its moves; *Done* or Esc puts the puzzle back as it
   was. Nothing is saved, and what's drawn while it's on is a sketch. Not in Learn.
 - **Student link** — on the position page and in Coach view: a short link for a student with
-  no account to solve that one puzzle (at the level shown) on their own device, in your look
+  no account to solve that one puzzle by themselves (at the level shown) on their own device
+  while you watch; for a lesson together at one board, see *Live lesson* above. It's in your look
   (theme, board colours, a built-in piece set). Your Watch page shows their board live: each
   move, each wrong try, the piece they pick up with its moves dotted, and *Solved*; what you
   draw there (right-drag, right-click, click to clear) shows on theirs. Keep the Watch page
@@ -250,8 +257,56 @@ and highlights, a quiz prompt, the answer line and the coach's explanation.
   can't reach the server stays queued rather than being lost, and one the server refuses (a
   lapsed sign-in, say) says so in a strip at the top instead of looking saved. Maps and directions
   need a connection; copying an address doesn't. Sign-in survives offline, the display fonts are
-  cached, and a new version of the app installs itself on the next launch.
+  cached, and a new version of the app installs itself on the next launch (never during a live
+  lesson).
 - Installable PWA, light and dark.
+
+## Live lessons over Zoom
+
+One chessboard on two screens. In Coach view, on the position you want to start with, press **Go
+live**, then **Copy Mia's link**, and paste it in the Zoom chat. The light at the top goes from
+*Waiting for Mia* to *Mia's here* (there's a sound too), and you're at the same board. Each student
+has one link, the same every lesson, and it only works while you're live. In a Teach folder, *Go
+live* asks who with.
+
+**Two boards.** The tab above the board says which one you're looking at, and **Shared / Just me**
+in the top bar switches between them.
+
+- *Mia sees this* (green) is the shared board. Either of you plays any legal move, for either side.
+  The card with it steps back and forward, goes to any move played (tap it), and plays the answer's
+  next move when you say so (*Play 2. Ke5 for Mia*). *Undo* takes back whatever was done last, *Start
+  over* clears the board. **Next** and **Previous** take Mia along.
+- *Only you see this* (amber) is your own, for looking at the answer: tapping one of its moves or a
+  move named in the explanation, the Capture Calculator and Analyze all bring you here, while Mia
+  keeps the shared board. *Back to Mia's board* goes back; *Show Mia up to 2. Ke5* or *Send #5 to
+  Mia* puts what you're looking at on hers.
+
+**Drawing.** Yours come in your own colours, Mia's in blue, and each of you clears only your own.
+They belong to the move they were drawn on, so stepping back brings them back. With a mouse the right
+button draws; with a finger press **Draw arrows** first (or rest on a square, then drag), and *Done
+drawing* to move pieces again. *Show my prepared arrows* puts up the ones from the editor.
+
+**More**, above the board, has Mia's link, the theme (it changes on both screens), which colour Mia
+plays (her board turns to face it), your own board's flip, the Capture Calculator, Analyze, Send to
+Teach and De-Construct. You can go anywhere else in the app during a lesson: a strip across the top
+leads back to the board.
+
+**When something drops.** Your device holds the board and keeps sending the whole of it, so a reload,
+a sleeping phone or lost Wi-Fi on either side puts itself right. The light says what's going on:
+*Mia's in another app*, *Lost Mia*, *Reconnecting…*, *You're offline*. Moves Mia plays while her
+connection is down arrive when it's back. Both screens stay on. The lesson runs on one of your
+devices at a time; another one offers **Take over**, and Mia keeps the same link and board. A new
+version of the app waits until the lesson is over, on both sides.
+
+**What the student's device gets**: the board, its moves and drawings, their colour and your theme.
+Never the answer, your notes, the position's or the lesson's name, or the student's. Nothing is stored on a
+server (Supabase Realtime broadcast). Whoever has the link can join that student's board while you're
+live, so give it only to them. Don't share your screen in Zoom as well: yours shows the answer.
+
+In the code: `src/lib/live` (`host.ts` and `guest.ts` are the two sides, `protocol.ts` the messages,
+`wire.ts` the connection, `session.ts` the coach's lesson, `visit.ts` the student's page),
+`src/components/live`, `src/pages/LiveStudentPage.tsx`. `npm test` plays hundreds of random lessons
+over a connection that loses, delays and repeats messages (`RUNS=1000 npm test` for more).
 
 ## Stack
 
@@ -377,7 +432,7 @@ account or key needed — and says whether it agrees with your first move.
 
 ## Themes
 
-Settings → Theme switches the whole app between the planner's own **Folder** look and all 13
+Settings → Theme switches the whole app between Lesson Desk's own **Folder** look and all 13
 Chess Arcade themes (Tournament Felt, Hustler, Bauhaus, Game Boy, Outer Space, Drive-Thru, Rosé,
 Chess Book, Uptown Express, Court Cards, Stained Glass, Grand Theft, Dino Land), straight from
 Arcade: colours, page background, board, frame, piece treatment, display font and corner radii.
@@ -419,6 +474,9 @@ Imported sets are stored with your account and sync across devices.
 
 ## Notes
 
+- The app was called Lesson Planner until December 2026. The repository, the web address, the agents'
+  connector (`chess-lesson-planner`) and the names things are stored under on a device keep the old
+  name on purpose: installed copies, links already sent out and agents carry on as they were.
 - Data model and RLS policies: `supabase/migrations/`.
 - Lesson rows flag an answer that doesn't replay from its position (e.g. an imported castling move
   on a position saved without castling rights) so it can be re-recorded before the lesson.

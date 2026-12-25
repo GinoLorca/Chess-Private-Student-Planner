@@ -17,9 +17,9 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'icons/apple-touch-icon.png'],
       manifest: {
-        name: 'Private Chess Lesson Planner',
-        short_name: 'Lesson Planner',
-        description: 'Private chess lesson planner — build puzzles, present them at the board.',
+        name: 'Lesson Desk',
+        short_name: 'Lesson Desk',
+        description: 'Plan private chess lessons, present them at the board and teach them live.',
         start_url: '/',
         display: 'standalone',
         orientation: 'any',

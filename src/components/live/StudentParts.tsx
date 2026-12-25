@@ -13,7 +13,8 @@ const LIGHTS = { good: '#2e9b4e', wait: '#e0a800', over: '#8a8a84' }
 export function Tool({ on, onClick, children }: { on?: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <Button size="sm" aria-pressed={on} variant={on ? 'primary' : 'secondary'} className="!h-11" onClick={onClick}>
-      {children}
+      {/* (An element of its own: a browser that translates the page would leave a bare "Draw arrows" there while drawing.) */}
+      <span>{children}</span>
     </Button>
   )
 }

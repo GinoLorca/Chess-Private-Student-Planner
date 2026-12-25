@@ -20,7 +20,7 @@ export function FullscreenButton({ className }: { className?: string }) {
       className={className}
       onClick={() => void (on ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})}
     >
-      {on ? 'Exit full screen' : 'Full screen'}
+      <span>{on ? 'Exit full screen' : 'Full screen'}</span>
     </Button>
   )
 }

@@ -194,7 +194,7 @@ const Title = ({ id, className, children }: { id?: string; className?: string; c
 function Big({ type = 'button', onClick, className, children }: { type?: 'button' | 'submit'; onClick?: () => void; className?: string; children: ReactNode }) {
   return (
     <Button type={type} variant="primary" size="lg" block className={clsx('!text-[17px] !font-bold', className)} onClick={onClick}>
-      {children}
+      <span>{children}</span>
     </Button>
   )
 }

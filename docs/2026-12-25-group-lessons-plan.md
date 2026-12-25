@@ -38,6 +38,7 @@ On the children's screens:
 - The link tapped again in the Zoom chat, in the same lesson: the new page goes straight on, with the name, the move and the words. The door is only for the next lesson.
 - In a small window that's wider than tall (a phone that shares its screen with Zoom) the page stays in one column, with a board of 240 pixels at least. A one-to-one lesson does the same now.
 - A browser that translates the page may do so: the moves keep their notation.
+- When something is wrong during a question, the second line is short enough to stay one line from 360 pixels up, so the board doesn't move under a finger: “No internet. Your move goes when it’s back.”, “Your coach is in Zoom. Keep going.” The same child's second screen says “Look at your other screen. / Or play your move here.”: it can't tell whether the move there was sent or only chosen.
 - A page left open after the lesson falls silent instead of hanging up, and is there again by itself when the next lesson starts. (After three hours with nobody there it does hang up, as in a one-to-one lesson, until someone looks at it.)
 
 Known limits, besides the one at the end of the rules:

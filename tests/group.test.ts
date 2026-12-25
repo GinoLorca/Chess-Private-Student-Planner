@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { marksAt, movesOf, newBoard, playMove, stepTo, type LiveBoard } from '../src/lib/live/board.ts'
 import { MAX_CHILDREN, again, ask, call, canAsk, carryOver, cleanName, cleanWhy, countIn, facing, isName, moveOn, newGroup, nextStep, reveal, seatOf, sit, stop, take, tell, type Answer, type Group, type Said } from '../src/lib/live/group.ts'
 import type { GuestSave } from '../src/lib/live/guest.ts'
-import { parse, parseGroup, type HelloMsg, type Msg } from '../src/lib/live/protocol.ts'
+import { parse, parseClaim, parseGroup, type HelloMsg, type Msg } from '../src/lib/live/protocol.ts'
 import { Coach, STEP, Student, World, arrow, dice, drawing, position, randomMarks, randomMove, randomSquare } from './world.ts'
 
 // ---------- By themselves: the rules ----------
@@ -128,10 +128,11 @@ test('a question is asked on the board as it stands: moves to come are gone from
   const g = group('Mia', 'Leo')
   const here = seats('Mia')
   let board = line(position(3), 'e4', 'e5', 'Nf3')
-  board = { ...board, marks: { coach: { 0: drawing(arrow('e2', 'e4')), 3: drawing(arrow('g1', 'f3')) }, student: {} } }
+  board = { ...board, marks: { coach: { 0: drawing(arrow('e2', 'e4')), 3: drawing(arrow('g1', 'f3')) }, student: { 0: drawing(arrow('d2', 'd4')), 1: drawing(arrow('g8', 'f6')) } } }
   const asked = does(ask(g, stepTo(board, 1), 100, here))
   assert.deepEqual(asked.board.sans, ['e4'])
   assert.deepEqual(Object.keys(asked.board.marks.coach), ['0'])
+  assert.deepEqual(asked.board.marks.student, {}, 'what a child has drawn is no hint for the others')
   assert.equal(asked.group.round?.base, asked.board)
   assert.deepEqual([asked.group.round?.id, asked.group.round?.go, asked.group.round?.open], [100, 1, true])
   // Not twice, not with nobody there, not where no move can be played.
@@ -578,7 +579,7 @@ test('a lesson with five children, from start to end', () => {
     return seen
   }
   // At the door: they see the board already, and the coach sees that someone is there.
-  assert.deepEqual([g().typing, g().children.length, host.view().student], [5, 0, 'here'])
+  assert.deepEqual([g().joining, g().children.length, host.view().student], [5, 0, 'here'])
   assert.deepEqual([my(mia).who, my(mia).seats, my(mia).own], [null, [], null])
   assert.deepEqual(mia.board, host.view().board)
   assert.equal(host.ask(), false, 'nobody has said who they are yet')
@@ -589,7 +590,7 @@ test('a lesson with five children, from start to end', () => {
     world.run(100)
   }
   world.run(1000)
-  assert.deepEqual([g().typing, names(g()), g().children.map((c) => c.light)], [0, FIVE, FIVE.map(() => 'here')])
+  assert.deepEqual([g().joining, names(g()), g().children.map((c) => c.light)], [0, FIVE, FIVE.map(() => 'here')])
   assert.equal(my(ava).seats.length, 5)
   together(coach, ...pages)
 
@@ -840,6 +841,39 @@ test('the coach’s page reloads in the middle of a question', () => {
   together(coach, ...pages)
 })
 
+test('pressed right after a reload, before anyone has answered: it counts', () => {
+  const { world, coach, host, pages, said } = lesson()
+  const [mia, leo] = pages
+  host.ask()
+  world.run(300)
+  mia.guest.answer('Qxf7')
+  leo.guest.answer('d3')
+  world.run(700)
+  coach.reload()
+  leo.guest.answer('Nh3')
+  assert.equal(coach.view.phase, 'starting')
+  assert(coach.host?.stop(), '“Time’s up”')
+  world.run(4000)
+  // What came in meanwhile was on Leo's board when time was up.
+  assert.deepEqual([my(leo).round?.open, said('Mia')?.moves, said('Leo')?.moves], [false, ['Qxf7#'], ['Nh3']])
+  together(coach, ...pages)
+  coach.reload()
+  assert(coach.host?.call(seatOf('Mia')), 'Mia’s move')
+  world.run(4000)
+  assert.deepEqual([my(mia).turn, my(leo).round?.up], [{ name: 'Mia', mine: true }, { san: 'Qxf7#', same: 1 }])
+  coach.reload()
+  assert(coach.host?.reveal('Qxf7#'), 'the answer')
+  world.run(4000)
+  assert.deepEqual([my(mia).turn, my(leo).round?.answer], [null, 'Qxf7#'])
+  together(coach, ...pages)
+  // A question needs someone here, and that isn't known yet.
+  assert(coach.host?.show(position(2)))
+  coach.reload()
+  assert.equal(coach.host?.ask(), false)
+  world.run(4000)
+  assert(coach.host?.ask())
+})
+
 test('another device takes over in the middle of a question: the answers come in again by themselves', () => {
   const { world, coach, host, pages } = lesson()
   const [mia, leo, zoe, ben] = pages
@@ -1017,7 +1051,7 @@ test('a ninth child watches, and gets a row once one is free', () => {
   world.run(500)
   kim.guest.enter('Kim')
   world.run(500)
-  assert.deepEqual([g().watching, g().typing, g().children.length, my(kim).full, my(pages[0]).full], [1, 0, 8, true, false])
+  assert.deepEqual([g().watching, g().joining, g().children.length, my(kim).full, my(pages[0]).full], [1, 0, 8, true, false])
   assert.deepEqual(kim.board, coach.view.board)
   host.ask()
   world.run(300)
@@ -1040,7 +1074,7 @@ test('a page left open from the last lesson doesn’t walk into the next', () =>
   world.run(1000)
   coach.goLive(position(1), 'lesson2')
   world.run(4000)
-  assert.deepEqual([names(coach.view.group as Group), coach.view.group?.typing], [[], 2])
+  assert.deepEqual([names(coach.view.group as Group), coach.view.group?.joining], [[], 2])
   for (const p of pages) assert.equal(my(p).who, null)
   pages[1].guest.enter('Leo')
   world.run(500)
@@ -1063,7 +1097,7 @@ test('the coach’s own look counts as a child only once it has a name', () => {
   const { world, coach, host, g } = lesson(['Mia'])
   const mine = page(world, 'preview', true)
   world.run(1000)
-  assert.deepEqual([g().typing, coach.view.preview, coach.view.screens], [0, true, 1])
+  assert.deepEqual([g().joining, coach.view.preview, coach.view.screens], [0, true, 1])
   mine.guest.enter('Test')
   world.run(1000)
   assert.deepEqual([names(g()), coach.view.preview, coach.view.screens], [['Mia', 'Test'], false, 2])
@@ -1347,7 +1381,7 @@ test('the coach’s page loads again: nobody is at the door who isn’t', () => 
     const { world, coach } = lesson(FIVE, seed)
     coach.reload()
     const seen = new Set<number | undefined>()
-    world.run(8000, () => seen.add(coach.view.group?.typing))
+    world.run(8000, () => seen.add(coach.view.group?.joining))
     assert.deepEqual([...seen], [0], `lesson ${seed}`)
   }
 })
@@ -1540,21 +1574,82 @@ test('an answer that got lost is there a second later', () => {
   }
 })
 
-test('“Go live” again is a new lesson, also when nobody heard the end of the last one', () => {
+test('the coach’s device has died in the middle of a question: “Go live” on another one offers the lesson, with everything in it', () => {
   const { world, coach, host, pages } = lesson(['Mia', 'Leo'])
+  const [mia, leo] = pages
+  host.ask()
+  world.run(300)
+  mia.guest.answer('Qxf7')
+  mia.guest.done()
+  world.run(1000)
+  coach.drop()
+  coach.host = null
+  world.run(60_000)
+  // Leo sends a move while there's nobody to hear it.
+  leo.guest.answer('d3')
+  leo.guest.done()
+  world.run(1000)
+  const mac = new Coach(world, 'mac')
+  mac.connect()
+  mac.goLive(position(2), 'lesson2')
+  world.run(3000)
+  assert.deepEqual([mac.view.phase, mac.view.otherHere], ['elsewhere', false])
+  for (const p of pages) assert.equal(my(p).who?.name, p.name, 'nobody is asked for a name again')
+  // Loaded again meanwhile, it's still offered.
+  mac.reload()
+  world.run(3000)
+  assert.equal(mac.view.phase, 'elsewhere')
+  mac.host?.takeOver()
+  world.run(3000)
+  const g = mac.view.group
+  assert.deepEqual([mac.view.phase, g?.lesson, names(g as Group), g?.sent, g?.round?.open, mac.view.board.id], ['live', 'lesson1', ['Mia', 'Leo'], 2, true, position(0).id])
+  assert.deepEqual(['Mia', 'Leo'].map((n) => g?.round?.answers[seatOf(n)].moves[0]), ['Qxf7#', 'd3'])
+  together(mac, mia, leo)
+})
+
+test('the coach’s app loaded again dozens of times: what it keeps can be read back', () => {
+  const { world, coach } = lesson(['Mia'])
+  const leo = page(world, 'Leo')
+  for (let i = 0; i < 30; i++) {
+    coach.reload()
+    world.run(2000)
+  }
+  // Once more, and someone comes in before it's clear who runs the board.
+  coach.reload()
+  leo.guest.enter('Leo')
+  world.run(400)
+  assert.deepEqual([coach.view.phase, names(coach.saved?.group as Group)], ['starting', ['Mia', 'Leo']])
+  assert(parseClaim({ ...coach.saved }))
+})
+
+test('“Go live” again is a new lesson when nobody has the last one any more', () => {
+  const { world, coach, host, pages } = lesson(['Mia', 'Leo'])
+  const again = (lesson: string, over?: string[]) => {
+    const next = coach.goLive(position(0), lesson, over)
+    coach.connect()
+    world.run(4000)
+    assert.deepEqual([coach.view.phase, coach.view.group?.lesson, coach.view.group?.children, coach.view.group?.round, coach.view.group?.joining], ['live', lesson, [], null, 2])
+    for (const p of pages) assert.deepEqual([my(p).who, my(p).round], [null, null])
+    return next
+  }
   host.ask()
   world.run(300)
   pages[0].guest.answer('Qxf7')
   world.run(1000)
-  // The coach's app is gone, with all it had kept; the children's pages still have the lesson.
+  // Ended here while the line was down: the children's pages still have it, but the coach is done with it.
+  coach.drop()
+  host.end()
+  world.run(20_000)
+  const { host: id, over } = coach.saved ?? { host: '', over: [] }
+  again('lesson2', [id, ...over])
+  for (const p of pages) p.guest.enter(p.name)
+  world.run(1000)
+  assert.equal(coach.view.group?.children.length, 2)
+  // Not ended at all, but long ago: a page left open from it is no lesson.
   coach.drop()
   coach.host = null
-  world.run(20_000)
-  coach.connect()
-  coach.goLive(position(0), 'lesson2')
-  world.run(4000)
-  assert.deepEqual([coach.view.group?.lesson, coach.view.group?.children, coach.view.group?.round, coach.view.group?.typing], ['lesson2', [], null, 2])
-  for (const p of pages) assert.deepEqual([my(p).who, my(p).round], [null, null])
+  world.run(11 * 60_000)
+  again('lesson3')
 })
 
 test('“The group plays Black instead”, tapped while going round: the next child’s move comes up from that side too', () => {
@@ -1740,7 +1835,12 @@ function chaos(seed: number, devices: number) {
     if (!d.awake) return d.wake()
     // A lesson that's over isn't kept.
     if (d instanceof Coach && d.host?.view().phase === 'ended') d.saved = null
-    if (what === 0) d instanceof Student ? d.reload(roll.pick([null, d.put(), d.put(), old.get(d) ?? null])) : d.reload()
+    if (what === 0 && d instanceof Student) d.reload(roll.pick([null, d.put(), d.put(), old.get(d) ?? null]))
+    else if (what === 0) {
+      d.reload()
+      // The coach doesn't wait until everyone is there again.
+      if (d instanceof Coach) for (let i = roll.below(4); i > 0; i--) coachDoes(d)
+    }
     else if (what === 1) d.sleep()
     else if (d.up) d.drop()
     else d.connect()
@@ -1777,9 +1877,11 @@ function chaos(seed: number, devices: number) {
   const alive = () => coaches.filter((c) => c.host && c.view.phase === 'live')
   if (!alive().length) {
     // Every device replaced, or the lesson over: the coach asks for the board back, or goes live again.
-    const c = coaches.find((x) => x.host && x.view.phase === 'elsewhere')
-    if (c) c.host?.takeOver()
-    else goLive(coaches[0])
+    const offered = () => coaches.find((x) => x.host && x.view.phase === 'elsewhere')?.host
+    if (!offered()) goLive(coaches[0])
+    world.run(6000)
+    // (Nobody had heard the end of the last one: it's offered again.)
+    offered()?.takeOver()
     world.run(6000)
   }
   for (const p of kids) if (!p.view.group?.who) assert(enter(p), `${p.name} can come in`)

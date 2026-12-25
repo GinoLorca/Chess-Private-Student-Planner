@@ -95,7 +95,7 @@ export interface GroupView {
   /** Everyone whose name is known, in the order they came in. */
   children: ChildView[]
   /** How many are still at the door, giving their name; and how many came when the group was full, and only watch. */
-  typing: number
+  joining: number
   watching: number
   /** How many are worth waiting for: here, or in another app for less than a minute. */
   present: number
@@ -166,6 +166,8 @@ export interface HostStart {
   patience?: number
   /** A new lesson with a group: nobody in it yet. */
   group?: Group
+  /** The claims of a lesson that has ended on this very device: whoever missed the end still has it, but it's over. */
+  over?: string[]
 }
 
 interface Page {
@@ -206,7 +208,7 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
 
   // ---------- Which device's board counts ----------
   let epoch = 0
-  let over: string[] = saved ? [...saved.over, saved.host] : []
+  let over: string[] = (saved ? [...saved.over, saved.host] : (start.over ?? [])).slice(-MAX_OVER)
   /** The coach pressed "Go live" with this board, and it has yet to go up. */
   let chosen = start.chosen ?? saved?.chosen ?? false
   /** What this device last ran, to tell a later board from an older one. */
@@ -388,6 +390,9 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
 
   /** At the end of listening: no other device answered. */
   function begin() {
+    // A group is still in the lesson of another device, one that has gone quiet (its battery is empty): that lesson is
+    // offered, as it is while the device answers. A new one would ask every child for a name again and lose their moves.
+    if (chosen && group && latest?.fresh && latest.state.group && !latest.state.ended && !over.includes(latest.state.host)) return giveWay()
     // Carrying on after a reload, but the board has been on another device since (which isn't answering now), or the lesson has ended there.
     if (!chosen && mine && newest && compareClaims(newest, mine) > 0) {
       if (latest?.state.ended && compareClaims(latest.state, newest) >= 0) finish()
@@ -686,7 +691,7 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
 
   /** What the coach does with the group: done, kept and told; or false when it can't be done now. */
   function withGroup(todo: (group: Group, board: LiveBoard) => { group: Group; board: LiveBoard } | null): boolean {
-    const done = group && phase === 'live' ? todo(group, shown()) : null
+    const done = group && canChange() ? todo(group, shown()) : null
     if (!group || !done) return false
     const moved = done.board !== shown()
     // There's a way back from each of these already. (The pieces to someone else, and nothing more, leaves the undo as it is.)
@@ -860,7 +865,7 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
         return c.name ? { ...c, light, lately: light !== 'here' && since(wentAt(theirs)) < WAIT_FOR, screens: theirs.filter(inFront).length } : []
       }),
       // (A page that has only passed the board on, to a device starting up, hasn't said yet whose it is.)
-      typing: strangers.filter((p) => p.n > 0 && p.name === null).length,
+      joining: strangers.filter((p) => p.n > 0 && p.name === null).length,
       watching: strangers.filter((p) => p.name !== null).length,
       present: present().size,
       trouble: group.children.find((c) => c.seat === troubled?.seat)?.name || null,

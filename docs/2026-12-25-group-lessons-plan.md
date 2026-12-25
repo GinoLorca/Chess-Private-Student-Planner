@@ -20,7 +20,11 @@ On the coach's screen:
 - While a question is open, picking another level is the coach's own look too, like Next and the dots.
 - “1 of 5 is in”, “both are in”. The light at the top speaks of a child who has gone for a minute only; after that it's their row that says it. A page that was closed says “in another app”: that was its last word.
 - The words of the child at the board run on under the name, so all of them can be read. The tick is green in every theme, also in a red one.
-- “Everyone sees this” is never cut short. What doesn't fit beside it over the board is left out, or goes above it.
+- “Everyone sees this” is never cut short. What doesn't fit beside it over the board is left out, or goes above it. It's green once someone who's in sees the board, not while the first ones are still at the door.
+- “1 is joining”, not “1 is typing a name”: a child who has been here before only has “I’m in!” to press.
+- Once a move has been played on the board, the button says whose move it asks for now: “Ask for White’s move”.
+- What a child has drawn on the board is gone when the next question starts: it would be a hint for the others. The coach's own arrows stay.
+- When the coach's device has died in the middle of a lesson, “Go live” on another one offers “Take over”, with everyone's name, the question and the moves. Only when nobody has that lesson any more, or the coach ended it on this very device, does a new one start.
 
 On the children's screens:
 

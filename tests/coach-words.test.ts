@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { newBoard, playMove, type LiveBoard } from '../src/lib/live/board.ts'
-import { childLine, groupEars, groupLight, hereSoFar, stepWords, whyNotAsk } from '../src/lib/live/coachWords.ts'
+import { childLine, groupEars, groupLight, hereSoFar, otherSide, stepWords, whyNotAsk } from '../src/lib/live/coachWords.ts'
 import type { Answer, Round } from '../src/lib/live/group.ts'
 import type { ChildView, GroupView } from '../src/lib/live/host.ts'
 import { areIn } from '../src/lib/live/words.ts'
@@ -19,7 +19,7 @@ const child = (says: string): ChildView => {
 }
 const group = (children: string[], over: Partial<GroupView> = {}): GroupView => {
   const rows = children.map(child)
-  return { lesson: 'l', children: rows, typing: 0, watching: 0, present: rows.filter((c) => c.light === 'here').length, trouble: null, turn: null, round: null, sent: 0, of: 0, ...over }
+  return { lesson: 'l', children: rows, joining: 0, watching: 0, present: rows.filter((c) => c.light === 'here').length, trouble: null, turn: null, round: null, sent: 0, of: 0, ...over }
 }
 const answer = (san: string, over: Partial<Answer> = {}): Answer => ({ k: 1, moves: san ? [san] : [], sent: 1, why: '', ...over })
 const round = (answers: Record<string, Answer> = {}, over: Partial<Round> = {}): Round => ({ id: 1, go: 1, base: board, open: true, answers, called: [], up: null, answer: null, first: null, ...over })
@@ -39,14 +39,14 @@ test('the light: how many are here, and who went a moment ago', () => {
   }
   assert.equal(says([]), 'wait: Waiting for the group')
   assert.equal(says([], {}, true), 'wait: Only your own preview is open')
-  assert.equal(says([], { typing: 1 }), 'wait: 1 is typing a name')
-  assert.equal(says([], { typing: 3 }), 'wait: 3 are typing a name')
+  assert.equal(says([], { joining: 1 }), 'wait: 1 is joining')
+  assert.equal(says([], { joining: 3 }), 'wait: 3 are joining')
   assert.equal(says(['Mia']), 'good: 1 here')
   assert.equal(says(FIVE), 'good: 5 here')
-  assert.equal(says(FIVE, { typing: 1 }), 'good: 5 here · 1 is typing a name')
+  assert.equal(says(FIVE, { joining: 1 }), 'good: 5 here · 1 is joining')
   // Gone just now: by name while that fits. After a minute it's no news any more, the row says it.
   assert.equal(says(['Mia', 'Leo', 'Zoe', 'Ben', 'Ava lost!']), 'wait: 4 here · lost Ava')
-  assert.equal(says(['Mia', 'Leo', 'Zoe', 'Ben lost!', 'Ava lost!'], { typing: 1 }), 'wait: 3 here · lost Ben and Ava')
+  assert.equal(says(['Mia', 'Leo', 'Zoe', 'Ben lost!', 'Ava lost!'], { joining: 1 }), 'wait: 3 here · lost Ben and Ava')
   assert.equal(says(['Mia', 'Leo', 'Zoe lost!', 'Ben lost!', 'Ava lost!']), 'wait: 2 here · lost 3')
   assert.equal(says(['Mia', 'Leo', 'Zoe', 'Ben', 'Ava lost']), 'good: 4 here')
   assert.equal(says(['Mia', 'Leo', 'Zoe', 'Ben', 'Ava away!']), 'wait: 4 here · Ava’s in another app')
@@ -58,12 +58,12 @@ test('the light: how many are here, and who went a moment ago', () => {
   assert.equal(says(['Mia away', 'Leo lost']), 'wait: Mia’s in another app')
   assert.equal(says(['Mia lost', 'Leo lost!']), 'bad: Lost everyone')
   assert.equal(says(['Mia lost']), 'bad: Lost Mia')
-  assert.equal(says(['Mia lost'], { typing: 1 }), 'wait: 1 is typing a name')
+  assert.equal(says(['Mia lost'], { joining: 1 }), 'wait: 1 is joining')
   // This device has only just started up: nobody has been heard yet.
   assert.equal(says(['Mia wait', 'Leo wait']), 'wait: Waiting for the group')
   // While a question is open: how many are in, whoever comes and goes.
   assert.equal(says(FIVE, { round: round(), sent: 0, of: 5 }), 'good: 0 of 5 are in')
-  assert.equal(says(['Mia', 'Leo', 'Zoe', 'Ben', 'Ava lost!'], { round: round(), sent: 4, of: 4, typing: 1 }), 'good: All 4 are in')
+  assert.equal(says(['Mia', 'Leo', 'Zoe', 'Ben', 'Ava lost!'], { round: round(), sent: 4, of: 4, joining: 1 }), 'good: All 4 are in')
   assert.equal(says(['Mia', 'Leo'], { round: round(), sent: 2, of: 2 }), 'good: Both are in')
   assert.equal(says(['Mia lost'], { round: round(), sent: 0, of: 0 }), 'bad: Lost Mia', 'with nobody left it says that')
   assert.equal(says(FIVE, { round: round({}, { open: false }), sent: 3, of: 5 }), 'good: 5 here')
@@ -78,6 +78,18 @@ test('the big button says what it does', () => {
   assert.equal(stepWords({ do: 'reveal' }, asked, '1… Qxd1'), 'Show the answer: 1… Qxd1')
   // The coach's screen may be seen by others: the answer isn't named.
   assert.equal(stepWords({ do: 'reveal' }, asked, null), 'Show the answer')
+})
+
+test('with the other side to move, “Ask for a move” says whose', () => {
+  const ask = (on: LiveBoard, side: 'w' | 'b' = 'w') => stepWords({ do: 'ask' }, group(FIVE), null, otherSide(on, side))
+  const [one, two] = [playMove(board, 'e4')!, playMove(playMove(board, 'e4')!, 'e5')!]
+  assert.deepEqual([ask(board), ask(one), ask(two), ask({ ...one, at: 0 })], ['Ask for a move', 'Ask for Black’s move', 'Ask for a move', 'Ask for a move'])
+  // Whichever side the children look from.
+  assert.equal(ask({ ...board, side: 'b' }), 'Ask for a move')
+  const black = newBoard('b', START.replace(' w ', ' b '), 'b')
+  assert.deepEqual([ask(black, 'b'), ask(playMove(black, 'e5')!, 'b')], ['Ask for a move', 'Ask for White’s move'])
+  // Nobody can move there: the button is grey anyway, and says nothing odd.
+  assert.equal(ask(newBoard('k', '8/8/8/3q4/8/8/8/K7 w - - 0 1', 'w')), 'Ask for a move')
 })
 
 test('why no move can be asked for', () => {
@@ -97,8 +109,8 @@ test('who has come, for the sheet with the link', () => {
   assert.equal(hereSoFar(group([])), null)
   assert.equal(hereSoFar(group(['Mia lost'])), null)
   assert.equal(hereSoFar(group(['Mia', 'Leo away!', 'Zoe lost'])), 'Here so far: Mia, Leo')
-  assert.equal(hereSoFar(group([], { typing: 2 })), '2 are typing a name')
-  assert.equal(hereSoFar(group(['Mia', 'Leo'], { typing: 1, watching: 1 })), 'Here so far: Mia, Leo · 1 is typing a name · 1 more only watching')
+  assert.equal(hereSoFar(group([], { joining: 2 })), '2 are joining')
+  assert.equal(hereSoFar(group(['Mia', 'Leo'], { joining: 1, watching: 1 })), 'Here so far: Mia, Leo · 1 is joining · 1 more only watching')
 })
 
 test('a child’s line: the move, whether it’s the answer, and why', () => {
@@ -135,7 +147,7 @@ test('what the coach hears: the first time someone’s here, someone lost, every
   let t = 100_000
   const ears = groupEars(group([]))
   const hear = (now: GroupView, wait = 1000) => ears(now, (t += wait))
-  assert.equal(hear(group([], { typing: 1 })), null, 'not before there’s a name')
+  assert.equal(hear(group([], { joining: 1 })), null, 'not before there’s a name')
   assert.equal(hear(group(['Mia'])), 'here')
   assert.equal(hear(group(['Mia'])), null)
   assert.equal(hear(group(['Mia', 'Leo', 'Zoe'])), 'here', 'two at once are one sound')

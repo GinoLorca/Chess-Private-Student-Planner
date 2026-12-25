@@ -550,6 +550,38 @@ test('a group lesson, as the app runs it', { concurrency: true }, async (t) => {
     mac.end()
   })
 
+  await t.test('ended here, but the line was down: “Go live” is a new lesson; on a device that knows nothing of that, the old one is offered', async () => {
+    const room = newRoom()
+    const [device, tab] = [storage(), storage()]
+    let live = app(device, tab)
+    const line = lines.length
+    live.goLive({ student: GROUP, room, position: at(1) })
+    const mia = childPage(room)
+    await until('there', () => mia.view().group !== null, SOON)
+    mia.enter('Mia')
+    await until('on the list', () => namesOf(live).length === 1, 2000)
+    goneSince(line)
+    live.end()
+    await sleep(600)
+    assert.equal(mineOf(mia).who?.name, 'Mia', 'the child’s page hasn’t heard of the end')
+
+    // Another device: the lesson is still on, as far as anyone there can tell.
+    const mac = app(storage())
+    mac.goLive({ student: GROUP, room, position: at(2) })
+    await until('offered', () => is(mac, 'elsewhere'), SOON)
+    assert.equal(mac.info()?.otherHere, false)
+    mac.dismiss()
+
+    // This one ended it. (Loaded again before the new one is up, it still knows.)
+    live.goLive({ student: GROUP, room, position: at(2) })
+    goneSince(lines.length - 1)
+    live = app(device, tab)
+    live.resume()
+    await until('a new lesson', () => is(live, 'live') && live.view()?.group?.joining === 1, SOON)
+    assert.deepEqual([namesOf(live), mineOf(mia).who], [[], null])
+    live.end()
+  })
+
   await t.test('a copy that isn’t right counts as none; one from before the update opens as it was', () => {
     const device = storage()
     const live = app(device)

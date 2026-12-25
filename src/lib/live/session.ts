@@ -3,7 +3,7 @@ import { boardId, newBoard, playAlong, type LiveBoard, type Marks, type Place, t
 import { freshStart } from './fresh.ts'
 import { newGroup, type Seat } from './group.ts'
 import { createHost, type Host, type HostPhase, type HostSave, type HostStart, type HostView } from './host.ts'
-import { GROUP_VERSION, VERSION, compareClaims, parse, parseAcks, parseBoard, parseClaim, parseGroup, parseLook, type Claim } from './protocol.ts'
+import { GROUP_VERSION, MAX_OVER, VERSION, compareClaims, parse, parseAcks, parseBoard, parseClaim, parseGroup, parseLook, type Claim } from './protocol.ts'
 import { onTick } from './ticker.ts'
 import { openWire, type Wire, type WireServer } from './wire.ts'
 
@@ -372,13 +372,14 @@ export function createLive(server: WireServer | null, storage: { device: () => S
     /** Share a position with a student or a group, from its start. One lesson at a time: any other ends. */
     goLive: ({ student, room, position }: LiveStart) => {
       api.end()
-      for (const s of [...ending]) if (s.room === room) close(s)
+      const before = [...ending].filter((s) => s.room === room)
+      before.forEach(close)
       const now = Date.now()
       const lesson: Opening = { room, student, startedAt: now, usedAt: now, justMe: false, look, positions: new Map(), boards: new Map(), sides: new Map() }
       const board = newBoard(boardId(room, position.key, position.start), position.start, position.side)
       lesson.positions.set(board.id, position)
-      // Every group lesson has an id of its own: a name is given for one lesson.
-      const group = student.id === GROUP.id && { group: newGroup(newId()) }
+      // Every group lesson has an id of its own: a name is given for one lesson. And one that has just ended here is over, whoever missed it.
+      const group = student.id === GROUP.id && { group: newGroup(newId()), over: before.flatMap((s) => [...(s.saved?.over ?? []), s.me]).slice(-MAX_OVER) }
       const s = open(lesson, { board, chosen: true, ...group })
       current = s
       // Kept from the first moment: reloaded within the second, it still goes live.

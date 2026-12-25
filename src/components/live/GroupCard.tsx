@@ -2,8 +2,8 @@ import { useRef, type CSSProperties } from 'react'
 import clsx from 'clsx'
 import { live } from '../../lib/live'
 import { answerFrom, replyIsNext } from '../../lib/live/answer'
-import { isAt, placeOf } from '../../lib/live/board'
-import { COLORS, childLine, stepWords, whyNotAsk, type ChildLine } from '../../lib/live/coachWords'
+import { asItStands, isAt, placeOf } from '../../lib/live/board'
+import { COLORS, childLine, otherSide, stepWords, whyNotAsk, type ChildLine } from '../../lib/live/coachWords'
 import { goingRound, nextStep } from '../../lib/live/group'
 import type { ChildView } from '../../lib/live/host'
 import type { Puzzle } from '../../types/domain'
@@ -59,6 +59,7 @@ export function GroupCard({
   const whyNot = whyNotAsk(group, board)
   // One green button at a time: with the other side's reply to play next, that's the one (SharedCard).
   const reply = step.do === 'ask' && position !== undefined && replyIsNext(board, position)
+  const other = position ? otherSide(board, position.puzzle.side_to_move) : null
   const act = (todo: () => boolean) => {
     if (todo()) onShared?.()
   }
@@ -77,8 +78,8 @@ export function GroupCard({
         {position && <p className="move-name mb-2.5 px-1 font-display text-[18px] leading-[1.3] font-semibold text-ink">{position.question}</p>}
         {/* (On a board of their own the coach first sends a position, or goes back to the group's: then they ask.) */}
         {(step.do !== 'ask' || !onShared) && (
-          <BigButton stands={`${step.do}:${step.do === 'call' ? step.seat : ''}:${round?.id}:${round?.go}`} green={!reply} disabled={step.do === 'ask' && whyNot !== null} onPress={press}>
-            {stepWords(step, group, shown?.label ?? null)}
+          <BigButton stands={`${step.do}:${step.do === 'call' ? step.seat : step.do === 'ask' ? other : ''}:${round?.id}:${round?.go}`} green={!reply} disabled={step.do === 'ask' && whyNot !== null} onPress={press}>
+            {stepWords(step, group, shown?.label ?? null, other)}
           </BigButton>
         )}
         {step.do === 'ask' && whyNot && !onShared && (
@@ -95,7 +96,8 @@ export function GroupCard({
                 child={c}
                 line={childLine(c, group, board, shown?.san ?? null)}
                 atBoard={turn === c.seat && !round?.open}
-                onTap={round?.open ? undefined : () => act(() => live.call(turn === c.seat ? null : c.seat))}
+                // (Someone else's words fold away with it, and the rows move up: a second tap would hit the next child, or “Ask again”.)
+                onTap={round?.open ? undefined : andHold(() => act(() => live.call(turn === c.seat ? null : c.seat)))}
               />
             ))}
           </div>
@@ -106,7 +108,7 @@ export function GroupCard({
             <Small onClick={andHold(() => act(live.again))} title="The same question once more: everyone’s move is still there, to keep or change">
               Ask again
             </Small>
-            {step.do !== 'ask' && !onShared && !whyNot && !isAt(board, placeOf(going.base)) && (
+            {step.do !== 'ask' && !onShared && !whyNot && !isAt(asItStands(board), placeOf(going.base)) && (
               <Small onClick={andHold(() => act(live.ask))} title="A new question, on the board as it stands now">
                 Ask from here
               </Small>
@@ -162,7 +164,7 @@ function ChildRow({ child, line, atBoard, onTap }: { child: ChildView; line: Chi
     <button
       type="button"
       onClick={(e) => {
-        // (A double tap would give the pieces and take them back.)
+        // (On a keyboard too: pressed twice it would give the pieces and take them back.)
         const twice = e.timeStamp - tapped.current < 500
         tapped.current = e.timeStamp
         if (!twice) onTap?.()

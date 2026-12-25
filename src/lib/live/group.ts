@@ -226,7 +226,9 @@ export const goingRound = (group: Pick<Group, 'round'>, board: LiveBoard): Round
 export function ask(group: Group, board: LiveBoard, now: number, present: ReadonlySet<Seat>): Done {
   const { children, round } = group
   if (round?.open || !children.some((c) => present.has(c.seat)) || !canAsk(board)) return null
-  const base = asItStands(board)
+  const stands = asItStands(board)
+  // (What a child has drawn there was for that moment. Now it would be a hint for the others.)
+  const base = { ...stands, marks: { ...stands.marks, student: {} } }
   const start = round ? children.findIndex((c) => c.seat === round.first) + 1 : 0
   const next: Round = {
     id: Math.max((round?.id ?? 0) + 1, Math.floor(now)),

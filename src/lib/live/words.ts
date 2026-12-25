@@ -29,7 +29,7 @@ export function connection({ phase, closed, coachAway, full }: Pick<VisitView, '
   return null
 }
 
-const colour = (side: 'w' | 'b' | null) => (side === 'b' ? 'Black' : 'White')
+export const colour = (side: 'w' | 'b' | null) => (side === 'b' ? 'Black' : 'White')
 const GAME_OVER = { checkmate: 'Checkmate!', stalemate: 'Stalemate: a draw.' }
 
 export function onTheBoard(board: LiveBoard, fresh: boolean): Words {

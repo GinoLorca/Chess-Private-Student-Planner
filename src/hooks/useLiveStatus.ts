@@ -40,9 +40,9 @@ export function useLiveStatus(): Light | null {
   return useSteady(info && view ? statusOf(info, view) : null)
 }
 
-/** They see the shared board: the light says so. (In a group, whoever is here: that one of them isn't is another matter.) */
+/** They see the shared board: the light says so. (In a group, whoever of them is in: that one isn't is another matter. A page that's still asking for a name has no board yet.) */
 export function useSeen(): boolean {
   const good = useLiveStatus()?.tone === 'good'
   const view = useLiveView()
-  return view?.group ? view.joined && view.student === 'here' : good
+  return view?.group ? view.joined && (view.group.watching > 0 || view.group.children.some((c) => c.light === 'here')) : good
 }

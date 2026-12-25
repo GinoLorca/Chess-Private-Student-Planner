@@ -1,7 +1,7 @@
-import { turnOf, type LiveBoard } from './board.ts'
+import { turnOf, type LiveBoard, type Side } from './board.ts'
 import { canAsk, type Seat, type Step } from './group.ts'
 import type { ChildView, GroupView } from './host.ts'
-import { areIn, upper } from './words.ts'
+import { areIn, colour, upper } from './words.ts'
 
 // ---------------------------------------------------------------------------
 // What the coach's screen says about a group: the light in the top bar, the
@@ -17,15 +17,17 @@ export interface Light {
 }
 export const COLORS: Record<Light['tone'], string> = { good: '#2e9b4e', wait: '#e0a800', bad: '#d64545' }
 
+/** Who still has to type a name, or (when their device knows it) to press “I'm in!”. */
+const atTheDoor = (joining: number) => (joining ? `${joining} ${joining === 1 ? 'is' : 'are'} joining` : null)
 const names = (list: ChildView[]) => (list.length < 3 ? list.map((c) => c.name).join(' and ') : String(list.length))
 
 /** How the group stands, in a few words: the question first, then how many are here, and who went a moment ago. */
-export function groupLight({ children, typing, round, sent, of }: GroupView, preview: boolean): Light {
+export function groupLight({ children, joining, round, sent, of }: GroupView, preview: boolean): Light {
   if (round?.open && of) return { tone: 'good', text: upper(areIn(sent, of)) }
   const here = children.filter((c) => c.light === 'here').length
   const away = children.filter((c) => c.light === 'away')
   const lost = children.filter((c) => c.light === 'lost')
-  const door = typing ? `${typing} ${typing === 1 ? 'is' : 'are'} typing a name` : null
+  const door = atTheDoor(joining)
   const inAnother = (list: ChildView[]) => (list.length === 1 ? `${list[0].name}’s in another app` : `${names(list)} are in another app`)
   if (here) {
     // (Someone gone for longer is no news any more: their row says it.)
@@ -41,9 +43,15 @@ export function groupLight({ children, typing, round, sent, of }: GroupView, pre
   return { tone: 'wait', text: preview ? 'Only your own preview is open' : 'Waiting for the group' }
 }
 
-/** What the big button says. `answer`: the recorded answer's next move, unless it isn't to be named. */
-export function stepWords(step: Step, { children, round, sent, of }: GroupView, answer: string | null): string {
-  if (step.do === 'ask') return 'Ask for a move'
+/** Whose move a question would ask for now, when it isn't the side the position is about: a move has been played on the board. */
+export function otherSide(board: LiveBoard, side: Side): Side | null {
+  const { turn } = turnOf(board)
+  return turn === side ? null : turn
+}
+
+/** What the big button says. `answer`: the recorded answer's next move, unless it isn't to be named. `other`: see otherSide. */
+export function stepWords(step: Step, { children, round, sent, of }: GroupView, answer: string | null, other: Side | null = null): string {
+  if (step.do === 'ask') return other ? `Ask for ${colour(other)}’s move` : 'Ask for a move'
   if (step.do === 'stop') return of ? `Time’s up · ${areIn(sent, of)}` : 'Time’s up'
   if (step.do === 'reveal') return answer ? `Show the answer: ${answer}` : 'Show the answer'
   return `${children.find((c) => c.seat === step.seat)?.name}’s move: ${round?.answers[step.seat]?.moves[0]}`
@@ -57,10 +65,10 @@ export function whyNotAsk({ children, present }: GroupView, board: LiveBoard): s
 }
 
 /** Who has come, by name, for the sheet with the link; null while there's nobody to name. */
-export function hereSoFar({ children, typing, watching }: GroupView): string | null {
+export function hereSoFar({ children, joining, watching }: GroupView): string | null {
   const here = children.filter((c) => c.light === 'here' || c.light === 'away').map((c) => c.name)
-  const parts = [here.length ? `Here so far: ${here.join(', ')}` : null, typing ? `${typing} ${typing === 1 ? 'is' : 'are'} typing a name` : null, watching ? `${watching} more only watching` : null]
-  return here.length || typing ? parts.filter(Boolean).join(' · ') : null
+  const parts = [here.length ? `Here so far: ${here.join(', ')}` : null, atTheDoor(joining), watching ? `${watching} more only watching` : null]
+  return here.length || joining ? parts.filter(Boolean).join(' · ') : null
 }
 
 export interface ChildLine {

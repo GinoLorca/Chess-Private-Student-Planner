@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { live } from '../../lib/live'
 import { liveLink } from '../../lib/live/room'
 import { copyText } from '../../lib/links'
+import { holdTaps } from '../../lib/holdTaps'
 import { useLiveInfo, useLiveView } from '../../hooks/useLive'
 import { Button } from '../ui/Button'
 import { Check, Copy, Share } from '../ui/Icons'
@@ -24,7 +25,10 @@ function LinkBody({ onClose }: { onClose: () => void }) {
   const [wasHere] = useState(here)
   const [copied, setCopied] = useState<'no' | 'yes' | 'failed'>('no')
   useEffect(() => {
-    if (here && !wasHere) onClose()
+    if (!here || wasHere) return
+    onClose()
+    // Under the sheet is the button that plays the answer's next move.
+    holdTaps()
   }, [here, wasHere, onClose])
   if (!info) return null
   const name = firstName(info.student.name)

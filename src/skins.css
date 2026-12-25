@@ -58,6 +58,8 @@
 /* Hustler: stone paper, a taxi-yellow stamp, hard-edged cards. */
 :is(:root[data-skin="hustler"] :not(.skin-surface *), .skin-surface[data-skin="hustler"] *).index-card { border-color: #a5a196; }
 :is(:root[data-skin="hustler"] :not(.skin-surface *), .skin-surface[data-skin="hustler"] *).divider-paper { border-left-width: 6px; }
+/* Its concrete is grey already: at full strength the darkened corners of the students' page swallowed the title. */
+:root[data-skin="hustler"]:not([data-theme="dark"]) .house-lights { opacity: .35; }
 
 /* Bauhaus: flat primaries, 2px black rules, offset shadows, no corners at all.
    Links and buttons take the cobalt; the yellow stays for the note and the

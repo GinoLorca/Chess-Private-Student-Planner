@@ -157,7 +157,7 @@ export function Rolodex({ students, onOpen, onMenu, onInfo }: RolodexProps) {
           spotlight. Painted behind everything (negative z) but over the
           page's own background. */}
       <div
-        className="pointer-events-none fixed inset-0 -z-10"
+        className="house-lights pointer-events-none fixed inset-0 -z-10"
         style={{
           background:
             'conic-gradient(from 166deg at 50% -6%, rgba(255,255,255,0) 0deg, rgba(255,255,255,0.22) 11deg, rgba(255,255,255,0.22) 17deg, rgba(255,255,255,0) 28deg), radial-gradient(ellipse 52% 56% at 50% 50%, rgba(0,0,0,0) 28%, rgba(0,0,0,0.3) 62%, rgba(0,0,0,0.6) 100%)',

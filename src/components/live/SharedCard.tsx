@@ -49,6 +49,7 @@ export function SharedCard({
 }) {
   const info = useLiveInfo()
   const view = useLiveView()
+  const [link, setLink] = useState(false)
   if (!info || !view) return null
   const { board } = view
   const name = firstName(info.student.name)
@@ -71,7 +72,11 @@ export function SharedCard({
         <p className="px-1 pt-1 text-[13px] text-ink-3">
           {over ? (over === 'checkmate' ? 'Checkmate.' : 'Stalemate.') : (problem ?? `${turn === 'b' ? 'Black' : 'White'} to move. ${name} plays ${board.side === 'b' ? 'Black' : 'White'}.`)}
         </p>
-        {view.student === 'none' && <Waiting name={name} trying={view.trying} />}
+        {/* Nobody has come yet: the link at hand, for when they can't find it. */}
+        {view.student === 'none' && (
+          <Note text={`${name} isn’t here yet${view.trying ? ': the moves you try now stay on this screen' : ''}.`} action={`${name}’s link`} onAction={() => setLink(true)} />
+        )}
+        <LinkSheet open={link} onClose={() => setLink(false)} />
         {view.undo && (
           <Note
             text={view.undo.by === 'student' ? `${name} played ${view.undo.label}.` : view.undo.label ? `You played ${view.undo.label}.` : 'Started over.'}
@@ -106,17 +111,6 @@ export function SharedCard({
         </div>
       </div>
     </PaperCard>
-  )
-}
-
-/** Nobody has come yet: the link at hand, for when they can't find it. */
-function Waiting({ name, trying }: { name: string; trying: boolean }) {
-  const [link, setLink] = useState(false)
-  return (
-    <>
-      <Note text={`${name} isn’t here yet${trying ? ': the moves you try now stay on this screen' : ''}.`} action={`${name}’s link`} onAction={() => setLink(true)} />
-      <LinkSheet open={link} onClose={() => setLink(false)} />
-    </>
   )
 }
 

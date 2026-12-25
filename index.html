@@ -12,7 +12,8 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Big+Shoulders+Display:wght@600;700;800&family=Jost:wght@400;500;600;700&family=Press+Start+2P&family=Bebas+Neue&family=Lilita+One&family=Bodoni+Moda:ital,opsz,wght@1,6..96,600;1,6..96,700&family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Cinzel:wght@500;600;700&family=Tilt+Neon&family=Shantell+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+    <!-- media="print" until it's in: a font service that's slow or blocked (many school networks) must not hold the page back. -->
+    <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Big+Shoulders+Display:wght@600;700;800&family=Jost:wght@400;500;600;700&family=Press+Start+2P&family=Bebas+Neue&family=Lilita+One&family=Bodoni+Moda:ital,opsz,wght@1,6..96,600;1,6..96,700&family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Cinzel:wght@500;600;700&family=Tilt+Neon&family=Shantell+Sans:wght@600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <title>Lesson Desk</title>
     <script>
@@ -29,9 +30,20 @@
         } catch (e) {}
       })();
     </script>
+    <style>
+      /* For as long as nothing has opened: a slow connection, or a browser too old for the app. Plain, old CSS on purpose. */
+      #opening { position: fixed; top: 32%; left: 0; right: 0; padding: 0 28px; text-align: center; font: 16px/1.45 -apple-system, 'Segoe UI', Roboto, sans-serif; color: #85857e; opacity: 0; -webkit-animation: opening 0.4s 8s forwards; animation: opening 0.4s 8s forwards; }
+      #root:not(:empty) + #opening { display: none; }
+      @-webkit-keyframes opening { to { opacity: 1; } }
+      @keyframes opening { to { opacity: 1; } }
+    </style>
   </head>
   <body>
     <div id="root"></div>
+    <div id="opening">
+      <p><b>Still opening…</b></p>
+      <p>If nothing comes up, check the internet and reload this page. An older phone or tablet may need an update, or use another device.</p>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

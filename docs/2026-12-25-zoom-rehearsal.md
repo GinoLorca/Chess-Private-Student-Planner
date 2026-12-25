@@ -31,8 +31,12 @@ About 30 minutes, once, before the first lesson. It checks the few things that c
 
 If something is different, write down what you did and what both screens said.
 
+## The day before
+
+- Send the parent the link (**Go live** → **Copy link** → **End**) and ask them to open it once on the device the student will use. *You're in! Waiting for your coach* means that device is fine. If nothing opens, it needs an update, or another device.
+
 ## On the day
 
-- Paste the link in the Zoom chat at the start. It's the same link every lesson for the same student.
+- Paste the link in the Zoom chat at the start. It's the same link every lesson for the same student, so the one the parent has works too.
 - Don't share your screen in Zoom as well: yours shows the answer.
 - Best for the student: Zoom on one device and the board on another. On an iPad the two fit side by side.

@@ -22,6 +22,7 @@ On the coach's screen:
 - The words of the child at the board run on under the name, so all of them can be read. The tick is green in every theme, also in a red one.
 - “Everyone sees this” is never cut short. What doesn't fit beside it over the board is left out, or goes above it. It's green once someone who's in sees the board, not while the first ones are still at the door.
 - “1 is joining”, not “1 is typing a name”: a child who has been here before only has “I’m in!” to press.
+- “1 can’t get in: they need to tap the link again”. A phone that still holds the app from before group lessons brings itself up to date when the link is opened, in a few seconds. If that breaks off on a bad line, the old page says “You’re in!” and hears nothing. After 15 seconds the coach is told.
 - Once a move has been played on the board, the button says whose move it asks for now: “Ask for White’s move”.
 - What a child has drawn on the board is gone when the next question starts: it would be a hint for the others. The coach's own arrows stay.
 - When the coach's own connection is down, the children's rows turn grey and the count stays as it was. It says nothing about them. (A child is gone after 16 seconds of silence, not 12: by then the coach's device knows whether it's its own line that's dead.)

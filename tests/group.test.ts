@@ -1123,6 +1123,32 @@ test('a ninth child watches, and gets a row once one is free', () => {
   assert.deepEqual([my(pages[3]).full, my(kim).full, g().watching], [true, false, 1])
 })
 
+test('a page that hears nothing of the lesson, an old one whose update broke off: the coach is told', () => {
+  const { world, coach, g } = lesson(['Mia', 'Leo'])
+  const old = page(world, 'old')
+  world.stop = (_m, _from, to) => to === old
+  // (An update may take a while on a slow line. Until then there's nothing to say.)
+  world.run(12_000)
+  assert.deepEqual([g().stuck, g().joining], [0, 0])
+  world.run(6000)
+  assert.deepEqual([g().stuck, g().joining, names(g())], [1, 0, ['Mia', 'Leo']])
+  // Opened again it's a page like any other; the one from before isn't heard any more.
+  old.drop()
+  world.stop = null
+  const again = page(world, 'Zoe')
+  world.run(8000)
+  assert.deepEqual([g().stuck, g().joining], [0, 1])
+  again.guest.enter('Zoe')
+  world.run(500)
+  assert.deepEqual([g().stuck, g().joining, names(g())], [0, 0, ['Mia', 'Leo', 'Zoe']])
+  // The coach's own line down for a while says nothing about anybody.
+  coach.drop()
+  world.run(20_000)
+  coach.connect()
+  world.run(3000)
+  assert.equal(g().stuck, 0)
+})
+
 test('a page left open from the last lesson doesn’t walk into the next', () => {
   const { world, coach, host, pages, g } = lesson(['Mia', 'Leo'])
   host.end()

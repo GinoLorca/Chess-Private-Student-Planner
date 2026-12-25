@@ -19,7 +19,7 @@ const child = (says: string): ChildView => {
 }
 const group = (children: string[], over: Partial<GroupView> = {}): GroupView => {
   const rows = children.map(child)
-  return { lesson: 'l', children: rows, joining: 0, watching: 0, present: rows.filter((c) => c.light === 'here').length, trouble: null, turn: null, round: null, sent: 0, of: 0, ...over }
+  return { lesson: 'l', children: rows, joining: 0, stuck: 0, watching: 0, present: rows.filter((c) => c.light === 'here').length, trouble: null, turn: null, round: null, sent: 0, of: 0, ...over }
 }
 const answer = (san: string, over: Partial<Answer> = {}): Answer => ({ k: 1, moves: san ? [san] : [], sent: 1, why: '', ...over })
 const round = (answers: Record<string, Answer> = {}, over: Partial<Round> = {}): Round => ({ id: 1, go: 1, base: board, open: true, answers, called: [], up: null, answer: null, first: null, ...over })
@@ -44,6 +44,10 @@ test('the light: how many are here, and who went a moment ago', () => {
   assert.equal(says(['Mia']), 'good: 1 here')
   assert.equal(says(FIVE), 'good: 5 here')
   assert.equal(says(FIVE, { joining: 1 }), 'good: 5 here · 1 is joining')
+  // Someone whose page is an old one, or whose line only goes one way, needs a word from the coach: that alone, so it fits on a phone.
+  assert.equal(says([], { joining: 1, stuck: 1 }), 'wait: 1 can’t get in')
+  assert.equal(says(['Mia', 'Leo', 'Zoe lost!'], { stuck: 2 }), 'wait: 2 can’t get in')
+  assert.equal(says(FIVE, { stuck: 1, round: round(), sent: 1, of: 5 }), 'good: 1 of 5 is in', 'not in the middle of a question: the card says it')
   // Gone just now: by name while that fits. After a minute it's no news any more, the row says it.
   assert.equal(says(['Mia', 'Leo', 'Zoe', 'Ben', 'Ava lost!']), 'wait: 4 here · lost Ava')
   assert.equal(says(['Mia', 'Leo', 'Zoe', 'Ben lost!', 'Ava lost!'], { joining: 1 }), 'wait: 3 here · lost Ben and Ava')
@@ -110,6 +114,7 @@ test('who has come, for the sheet with the link', () => {
   assert.equal(hereSoFar(group(['Mia lost'])), null)
   assert.equal(hereSoFar(group(['Mia', 'Leo away!', 'Zoe lost'])), 'Here so far: Mia, Leo')
   assert.equal(hereSoFar(group([], { joining: 2 })), '2 are joining')
+  assert.equal(hereSoFar(group(['Mia'], { stuck: 1, joining: 1 })), 'Here so far: Mia · 1 can’t get in: they need to tap the link again')
   assert.equal(hereSoFar(group(['Mia', 'Leo'], { joining: 1, watching: 1 })), 'Here so far: Mia, Leo · 1 is joining · 1 more only watching')
 })
 

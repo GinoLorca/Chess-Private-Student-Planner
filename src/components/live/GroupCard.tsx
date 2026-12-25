@@ -3,7 +3,7 @@ import clsx from 'clsx'
 import { live } from '../../lib/live'
 import { answerFrom, replyIsNext } from '../../lib/live/answer'
 import { asItStands, isAt, placeOf } from '../../lib/live/board'
-import { COLORS, childLine, otherSide, stepWords, whyNotAsk, type ChildLine } from '../../lib/live/coachWords'
+import { COLORS, childLine, otherSide, stepWords, stuckWords, whyNotAsk, type ChildLine } from '../../lib/live/coachWords'
 import { goingRound, nextStep } from '../../lib/live/group'
 import type { ChildView } from '../../lib/live/host'
 import type { Puzzle } from '../../types/domain'
@@ -102,6 +102,7 @@ export function GroupCard({
             ))}
           </div>
         )}
+        {group.stuck > 0 && <p className="px-1 pt-1 text-[13px] text-ink-3">{stuckWords(group.stuck)}.</p>}
         {group.watching > 0 && <p className="px-1 pt-1 text-[13px] text-ink-3">{group.watching} more only watching: the group is full.</p>}
         {going && (
           <div className="flex flex-wrap items-center gap-x-[18px] px-1 pt-1">

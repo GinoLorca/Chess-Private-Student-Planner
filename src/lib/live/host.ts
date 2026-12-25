@@ -54,6 +54,8 @@ const TELL_THE_END = 10 * 60_000
 const CHILD_GONE_AFTER = 16_000
 /** A child in another app is waited for this long. */
 const WAIT_FOR = 60_000
+/** A page at the door that hears nothing of the lesson for this long, more than an update takes, won't get in by itself. */
+const STUCK_AFTER = 15_000
 /** Nothing happened on this device for this long: it was asleep (as in wire.ts). */
 const SLEPT = 8000
 /** Several who need an answer get one between them, this often at most. */
@@ -96,8 +98,9 @@ export interface GroupView {
   lesson: string
   /** Everyone whose name is known, in the order they came in. */
   children: ChildView[]
-  /** How many are still at the door, giving their name; and how many came when the group was full, and only watch. */
+  /** How many are still at the door, giving their name; how many are there but hear nothing (a page from before group lessons whose update broke off); and how many came when the group was full, and only watch. */
   joining: number
+  stuck: number
   watching: number
   /** How many are worth waiting for: here, or in another app for less than a minute, or not heard yet by a device that has only just started up. */
   present: number
@@ -908,6 +911,7 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
       }),
       // (A page that has only passed the board on, to a device starting up, hasn't said yet whose it is.)
       joining: strangers.filter((p) => p.n > 0 && p.name === null).length,
+      stuck: all.filter((p) => !p.own && p.seat === null && p.name === null && p.deaf !== null && quietFor(p.deaf) > STUCK_AFTER && quietFor(p.heard) < GONE_AFTER).length,
       watching: strangers.filter((p) => p.name !== null).length,
       present: present().size,
       trouble: group.children.find((c) => c.seat === troubled?.seat)?.name || null,

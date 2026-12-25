@@ -50,6 +50,7 @@ If something is different, write down what you did and what the screens said.
 ## On the day
 
 - Paste the link in the Zoom chat at the start, and again when someone comes late: they can't see what was in the chat before. A tap on the light at the top brings the link back.
+- *1 can’t get in* on your card: that child has to tap the link again.
 - First names only. Two children with the same name add a letter, like *Mia B.*
 - Don't share your screen in Zoom as well: yours shows the answer and everyone's moves.
 - Best for the children: Zoom on one device and the board on another. On an iPad the two fit side by side. On a phone Zoom goes on talking while the board is in front.

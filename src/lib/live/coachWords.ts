@@ -19,11 +19,15 @@ export const COLORS: Record<Light['tone'], string> = { good: '#2e9b4e', wait: '#
 
 /** Who still has to type a name, or (when their device knows it) to press “I'm in!”. */
 const atTheDoor = (joining: number) => (joining ? `${joining} ${joining === 1 ? 'is' : 'are'} joining` : null)
+/** Whose page hears nothing of the lesson, and what the coach tells them. */
+const shutOut = (stuck: number) => `${stuck} can’t get in`
+export const stuckWords = (stuck: number) => `${shutOut(stuck)}: they need to tap the link again`
 const names = (list: ChildView[]) => (list.length < 3 ? list.map((c) => c.name).join(' and ') : String(list.length))
 
 /** How the group stands, in a few words: the question first, then how many are here, and who went a moment ago. */
-export function groupLight({ children, joining, round, sent, of }: GroupView, preview: boolean): Light {
+export function groupLight({ children, joining, stuck, round, sent, of }: GroupView, preview: boolean): Light {
   if (round?.open && of) return { tone: 'good', text: upper(areIn(sent, of)) }
+  if (stuck) return { tone: 'wait', text: shutOut(stuck) }
   const here = children.filter((c) => c.light === 'here').length
   const away = children.filter((c) => c.light === 'away')
   const lost = children.filter((c) => c.light === 'lost')
@@ -65,10 +69,11 @@ export function whyNotAsk({ children, present }: GroupView, board: LiveBoard): s
 }
 
 /** Who has come, by name, for the sheet with the link; null while there's nobody to name. */
-export function hereSoFar({ children, joining, watching }: GroupView): string | null {
+export function hereSoFar({ children, joining, stuck, watching }: GroupView): string | null {
   const here = children.filter((c) => c.light === 'here' || c.light === 'away').map((c) => c.name)
-  const parts = [here.length ? `Here so far: ${here.join(', ')}` : null, atTheDoor(joining), watching ? `${watching} more only watching` : null]
-  return here.length || joining ? parts.filter(Boolean).join(' · ') : null
+  const door = stuck ? stuckWords(stuck) : atTheDoor(joining)
+  const parts = [here.length ? `Here so far: ${here.join(', ')}` : null, door, watching ? `${watching} more only watching` : null]
+  return here.length || door ? parts.filter(Boolean).join(' · ') : null
 }
 
 export interface ChildLine {

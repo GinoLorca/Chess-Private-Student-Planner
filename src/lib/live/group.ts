@@ -55,6 +55,8 @@ export interface Round {
   answer: string | null
   /** Where going round the group starts: one row further with every question. */
   first: Seat | null
+  /** On a device that took the lesson over: the answers the one before it had, by their number. Said again, they're no news. */
+  held?: Record<Seat, number>
 }
 
 /** All the coach's device knows of the group. */
@@ -117,11 +119,15 @@ export interface Said {
 // ---------- Names ----------
 
 const NAME = /^[\p{L}\p{N}][\p{L}\p{M}\p{N} .'’&+-]*$/u
-export const isName = (x: unknown): x is string => typeof x === 'string' && x.length <= MAX_NAME * 2 && [...x].length <= MAX_NAME && NAME.test(x) && x === x.trim()
+/** What doesn't show: a heart from a phone's keyboard leaves one behind, and two names that look the same would be two children. */
+const UNSEEN = /\p{Default_Ignorable_Code_Point}+/gu
+export const isName = (x: unknown): x is string =>
+  typeof x === 'string' && x.length <= MAX_NAME * 2 && [...x].length <= MAX_NAME && NAME.test(x) && x === x.replace(UNSEEN, '').trim()
 
 /** A name as it goes on the coach's list; '' when nothing usable was typed. */
 export function cleanName(typed: string): string {
   const plain = typed
+    .replace(UNSEEN, '')
     .normalize('NFC')
     .replace(/[^\p{L}\p{M}\p{N}.'’&+-]+/gu, ' ')
     .replace(/^[^\p{L}\p{N}]+/u, '')
@@ -214,7 +220,7 @@ export function canAsk(board: LiveBoard): boolean {
 type Done = { group: Group; board: LiveBoard } | null
 
 /** The question that's about the board that's up, closed, with its answer not shown yet: the coach is going round the group. */
-const goingRound = (group: Group, board: LiveBoard): Round | null => (group.round && !group.round.open && group.round.answer === null && group.round.base.id === board.id ? group.round : null)
+export const goingRound = (group: Pick<Group, 'round'>, board: LiveBoard): Round | null => (group.round && !group.round.open && group.round.answer === null && group.round.base.id === board.id ? group.round : null)
 
 /** "Ask for a move", on the board as it stands: moves still to come on it would give them away. */
 export function ask(group: Group, board: LiveBoard, now: number, present: ReadonlySet<Seat>): Done {
@@ -254,10 +260,12 @@ export function again(group: Group, board: LiveBoard): Done {
  * that child's move comes up with it; otherwise the board stays as it is.
  */
 export function call(group: Group, board: LiveBoard, seat: Seat | null): Done {
-  if (group.round?.open || seat === group.turn) return null
+  if (group.round?.open) return null
+  const r = goingRound(group, board)
+  // They have the pieces already. (One who came by them some other way may still have a move to be brought up.)
+  if (seat === group.turn && (seat === null || !r || r.called.includes(seat))) return null
   // (A name every page refused would hold up all their boards.)
   if (seat !== null && !group.children.some((c) => c.seat === seat && c.name)) return null
-  const r = goingRound(group, board)
   if (!r) return { group: { ...group, turn: seat }, board }
   const san = seat === null ? undefined : moveOf(group, seat)
   const after = san === undefined ? null : playMove(r.base, san)
@@ -285,17 +293,21 @@ export function moveOn(group: Group, before: LiveBoard, next: LiveBoard): Group 
 /** The coach draws while a question is open: a hint for everyone, and part of the board it's asked on. */
 export const drawn = (group: Group, board: LiveBoard): Group => (group.round?.open ? { ...group, round: { ...group.round, base: board } } : group)
 
+/** The coach turns the children's side round: on the question's board too, which comes back with every step round the group. */
+export const facing = (group: Group, { id, side }: LiveBoard): Group => (group.round?.base.id === id ? { ...group, round: { ...group.round, base: { ...group.round.base, side } } } : group)
+
 /** An answer from a child's page: what the group is with it, or null when there's nothing new in it. */
 export function take(group: Group, seat: Seat, said: Said): Group | null {
   const r = group.round
   const had = r?.answers[seat]
-  if (!r || said.round !== r.id || said.k <= (had?.k ?? 0)) return null
+  // (A late message may be from a page whose child has another row by now: no answer without one.)
+  if (!r || said.round !== r.id || said.k <= (had?.k ?? 0) || !group.children.some((c) => c.seat === seat)) return null
   // Checked against the board it was asked on, and written the way that board writes it.
   const after = playMove(r.base, said.moves[0])
   const moves = after ? [after.sans[r.base.at]] : []
   const answer: Answer = { k: said.k, moves, sent: said.sent, why: said.why }
   // Everyone has seen what this child played: that stays, whatever comes now.
-  const settled = r.called.includes(seat) || r.answer !== null
+  const settled = r.called.includes(seat) || (r.answer !== null && said.k > (r.held?.[seat] ?? 0))
   return { ...group, round: { ...r, answers: { ...r.answers, [seat]: settled ? { ...answer, moves: had?.moves ?? [], late: moves } : answer } } }
 }
 
@@ -319,10 +331,11 @@ export function nextStep({ children, round: r }: Pick<Group, 'children' | 'round
 /** How far the question is: how many have sent a move (once it's closed: whose move counts), of how many. */
 export function countIn(group: Pick<Group, 'children' | 'round'>, present: ReadonlySet<Seat>): { sent: number; of: number } {
   const r = group.round
-  const moved = (seat: Seat) => (r?.answers[seat]?.moves.length ?? 0) > 0
+  // (One who's gone with a move they hadn't sent is waited for no longer than one without a move.)
+  const isIn = (seat: Seat) => (r?.answers[seat]?.moves.length ?? 0) > 0 && (!r?.open || r.answers[seat].sent === r.go)
   return {
-    sent: group.children.filter((c) => moved(c.seat) && (!r?.open || r.answers[c.seat].sent === r.go)).length,
-    of: group.children.filter((c) => moved(c.seat) || present.has(c.seat)).length,
+    sent: group.children.filter((c) => isIn(c.seat)).length,
+    of: group.children.filter((c) => isIn(c.seat) || present.has(c.seat)).length,
   }
 }
 
@@ -331,16 +344,17 @@ export function countIn(group: Pick<Group, 'children' | 'round'>, present: Reado
 /**
  * All that everyone is told about the group. Never here: what a child wrote,
  * any name but that of the child at the board, who is missing, and, while a
- * question is open, any move or how many different ones there are.
+ * question is open, any move or how many different ones there are. `taken`:
+ * the rows nobody else can have now.
  */
-export function tell(group: Group, present: ReadonlySet<Seat>): GroupPart {
+export function tell(group: Group, present: ReadonlySet<Seat>, taken = present): GroupPart {
   const { lesson, children, round: r } = group
   const moves = Object.values(r?.answers ?? {}).flatMap((a) => a.moves[0] ?? [])
   const up = r && !r.open && r.up !== null ? moveOf(group, r.up) : undefined
   return {
     lesson,
     seats: children.map((c) => c.seat),
-    full: children.length >= MAX_CHILDREN && !children.some((c) => isFree(group, c.seat, present)),
+    full: children.length >= MAX_CHILDREN && !children.some((c) => isFree(group, c.seat, taken)),
     turn: (!r?.open && children.find((c) => c.seat === group.turn && c.name)) || null,
     round: r && {
       id: r.id,
@@ -392,6 +406,7 @@ export function carryOver(part: GroupPart, board: LiveBoard, known: Group | null
       up,
       answer: r.answer,
       first: seats.find((seat) => seat === mine?.first) ?? null,
+      held: r.in,
     },
   }
 }

@@ -153,11 +153,17 @@ type Obj = Record<string, unknown>
 const isObj = (x: unknown): x is Obj => typeof x === 'object' && x !== null && !Array.isArray(x)
 const isId = (x: unknown): x is string => typeof x === 'string' && /^[a-z0-9-]{1,40}$/i.test(x)
 const isCount = (x: unknown): x is number => typeof x === 'number' && Number.isSafeInteger(x) && x >= 0
-/** A claim's number is a time (or a little past one): one out of all proportion would leave no room to go past it. */
-const isEpoch = (x: unknown): x is number => isCount(x) && x < 1e14
+/**
+ * A claim's number is a time, or a little past one. One from years ahead, made
+ * up, would leave no room to go past it: the link would be of no use any more.
+ */
+const isEpoch = (x: unknown): x is number => isCount(x) && x < Date.now() + 2 * 366 * 24 * 3600_000
 const isSquare = (x: unknown): x is string => typeof x === 'string' && /^[a-h][1-8]$/.test(x)
 const isColor = (x: unknown): x is string => typeof x === 'string' && /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(x)
 const isSan = (x: unknown): x is string => typeof x === 'string' && /^[a-hKQRBNO1-8x=+#-]{2,10}$/.test(x)
+
+/** A name that finds something in any list there is ('constructor'). */
+const isBuiltIn = (x: string) => x in {}
 
 /** A list with every item checked, or null if any of them (or their number) isn't right. */
 function listOf<T>(x: unknown, max: number, one: (item: unknown) => T | null): T[] | null {
@@ -221,13 +227,15 @@ export function parseLook(x: unknown): SolveLook {
 export function parseAcks(x: unknown): Record<string, number> | null {
   if (!isObj(x)) return null
   const entries = Object.entries(x)
-  if (entries.length > MAX_PAGES * 2 || !entries.every(([k, n]) => isId(k) && isCount(n))) return null
+  if (entries.length > MAX_PAGES * 2 || !entries.every(([k, n]) => isId(k) && !isBuiltIn(k) && isCount(n))) return null
   return Object.fromEntries(entries) as Record<string, number>
 }
 
 export function parseClaim(x: Obj): Claim | null {
   const over = listOf(x.over, MAX_OVER, (h) => (isId(h) ? h : null))
-  return isEpoch(x.epoch) && typeof x.host === 'string' && /^[a-z0-9-]{0,40}$/i.test(x.host) && over ? { epoch: x.epoch, host: x.host, over } : null
+  // (Nobody's, from a page that has no board yet.)
+  const nobodys = x.host === '' && x.epoch === 0
+  return isEpoch(x.epoch) && (isId(x.host) || nobodys) && over ? { epoch: x.epoch, host: nobodys ? '' : (x.host as string), over } : null
 }
 
 function parseState(x: Obj, grouped: boolean): StateMsg | null {
@@ -267,8 +275,8 @@ function parseAct(x: unknown): Act | null {
 
 /** Something there may be none of: null stays null, undefined says it isn't right. */
 const maybe = <T>(x: unknown, one: (x: unknown) => T | null): T | null | undefined => (x === null ? null : (one(x) ?? undefined))
-/** A row's code. ('constructor' would find something in any list.) */
-const seat = (x: unknown) => (isId(x) && !(x in {}) ? x : null)
+/** A row's code. */
+const seat = (x: unknown) => (isId(x) && !isBuiltIn(x) ? x : null)
 const san = (x: unknown) => (isSan(x) ? x : null)
 /** A question's and an answer's number are times too, like a claim's: the next one goes past them. */
 const isTime = isEpoch
@@ -289,11 +297,14 @@ function byChild<T>(x: unknown, one: (item: unknown) => T | null): Record<string
   return list && Object.fromEntries(list)
 }
 
+/** By child, the number of an answer. */
+const numbers = (x: unknown) => byChild(x, (k) => (isTime(k) ? k : null))
+
 /** What was last told about a question. */
 function parseRoundPart(x: unknown): RoundPart | null {
   if (!isObj(x) || !isTime(x.id) || !isCount(x.go) || !isCount(x.sent) || !isCount(x.of) || !isCount(x.kinds)) return null
   const at = parsePlace(x.at)
-  const held = byChild(x.in, (k) => (isTime(k) ? k : null))
+  const held = numbers(x.in)
   const up = maybe(x.up, (u) => (isObj(u) && isSan(u.san) && isCount(u.same) ? { san: u.san, same: u.same } : null))
   const answer = maybe(x.answer, san)
   if (!at || !held || up === undefined || answer === undefined) return null
@@ -336,8 +347,9 @@ function parseRound(x: unknown): Round | null {
   const up = maybe(x.up, seat)
   const answer = maybe(x.answer, san)
   const first = maybe(x.first, seat)
-  if (!base || !answers || !called || up === undefined || answer === undefined || first === undefined) return null
-  return { id: x.id, go: x.go, base, open: x.open === true, answers, called, up, answer, first }
+  const held = x.held === undefined ? {} : numbers(x.held)
+  if (!base || !answers || !called || up === undefined || answer === undefined || first === undefined || !held) return null
+  return { id: x.id, go: x.go, base, open: x.open === true, answers, called, up, answer, first, ...(x.held !== undefined && { held }) }
 }
 
 /** The group as the coach's device kept it. */

@@ -84,6 +84,8 @@ export interface HostSave extends Claim {
 export interface ChildView extends Child {
   /** `wait`: this device has only just started up, and hasn't heard them yet. */
   light: 'here' | 'away' | 'lost' | 'wait'
+  /** Not here since less than a minute: news. */
+  lately: boolean
   screens: number
 }
 
@@ -95,6 +97,10 @@ export interface GroupView {
   /** How many are still at the door, giving their name; and how many came when the group was full, and only watch. */
   typing: number
   watching: number
+  /** How many are worth waiting for: here, or in another app for less than a minute. */
+  present: number
+  /** The child whose page the trouble in `oops` is from. */
+  trouble: string | null
   turn: Seat | null
   round: Round | null
   /** While a question is open, how many have sent their move; then how many moves there are. Of how many. */
@@ -258,11 +264,14 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
 
   const shown = () => aside ?? board
   const hears = (p: Page) => since(p.heard) < (group ? CHILD_GONE_AFTER : GONE_AFTER)
-  const isHere = (p: Page) => hears(p) && !(p.deaf !== null && since(p.deaf) > DEAF_AFTER)
+  // (In a group a page back from a break says only seconds later that it hears again.)
+  const isHere = (p: Page) => hears(p) && !(p.deaf !== null && since(p.deaf) > DEAF_AFTER * (group ? 2 : 1))
   const inFront = (p: Page) => isHere(p) && !p.away
   const somePage = (test: (p: Page) => boolean) => [...pages.values()].some(test)
   /** The children worth waiting for: here, or in another app for less than a minute. */
   const present = () => new Set([...pages.values()].flatMap((p) => (p.seat !== null && (inFront(p) || (p.awayAt !== null && since(p.awayAt) < WAIT_FOR)) ? p.seat : [])))
+  /** The rows nobody else can have now. A device that has only just started can't tell who has gone: then that's all of them. */
+  const taken = () => (phase === 'live' && since(speaksSince) > CHILD_GONE_AFTER ? present() : new Set(group?.children.map((c) => c.seat)))
 
   // ---------- Saying things ----------
 
@@ -298,7 +307,7 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
       met,
     }
     if (!group) return send(state)
-    const part = groups.tell(group, present())
+    const part = groups.tell(group, present(), taken())
     toldGroup = JSON.stringify(part)
     send({ ...state, v: GROUP_VERSION, group: part })
   }
@@ -359,6 +368,7 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
     if (latest) {
       over = [...over, ...latest.state.over, latest.state.host]
       for (const [page, n] of Object.entries(latest.state.acks)) acks = { ...acks, [page]: Math.max(acks[page] ?? 0, n) }
+      trimAcks()
     }
     over = [...new Set(over)].filter((h) => h !== me).slice(-MAX_OVER)
     // By hand it goes past everything; carrying on after a reload it only follows on from itself.
@@ -514,7 +524,9 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
     page.seat = null
     if (name === null) return
     // Another name on the same page: the row takes it, unless a second screen still has the old one.
-    const sat = groups.sit(group, name, somePage((p) => p !== page && p.seat === had && inFront(p)) ? null : had, present())
+    // (The row of someone who has gone is only for a child who's here.)
+    const old = somePage((p) => p !== page && p.seat === had && inFront(p)) ? null : had
+    const sat = groups.sit(group, name, old, inFront(page) ? taken() : new Set(group.children.map((c) => c.seat)))
     page.seat = sat.seat
     if (sat.group === group) return
     group = sat.group
@@ -548,7 +560,7 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
     if (same) takeAnswer(m)
     if (m.calling || !same || m.seq !== seq || !listed.includes(m.me)) answer()
     // An answer that came in, someone who came or went: everyone's told.
-    else if (group && (m.child?.answer || JSON.stringify(groups.tell(group, present())) !== toldGroup)) answer()
+    else if (group && (m.child?.answer || JSON.stringify(groups.tell(group, present(), taken())) !== toldGroup)) answer()
     else if (phase === 'live' && since(saidAt) >= (group ? BEAT : ANSWER_AFTER)) say()
     refresh()
   }
@@ -763,6 +775,7 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
       if (!canMove() || side === board.side) return false
       board = { ...board, side }
       if (aside) aside = { ...aside, side }
+      if (group) group = groups.facing(group, board)
       changed()
       return true
     },
@@ -837,14 +850,20 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
       if (theirs.at(-1)?.away) return 'away'
       return !theirs.length && (phase === 'starting' || since(speaksSince) < 2 * BEAT) ? 'wait' : 'lost'
     }
+    const wentAt = (theirs: Page[]) => theirs.at(-1)?.awayAt ?? theirs.at(-1)?.heard ?? speaksSince
+    const troubled = all.findLast((p) => p.oops && inFront(p))
     const next: GroupView = {
       lesson: group.lesson,
       children: group.children.flatMap((c) => {
         const theirs = all.filter((p) => p.seat === c.seat)
-        return c.name ? { ...c, light: lightOf(theirs), screens: theirs.filter(inFront).length } : []
+        const light = lightOf(theirs)
+        return c.name ? { ...c, light, lately: light !== 'here' && since(wentAt(theirs)) < WAIT_FOR, screens: theirs.filter(inFront).length } : []
       }),
-      typing: strangers.filter((p) => p.name === null).length,
+      // (A page that has only passed the board on, to a device starting up, hasn't said yet whose it is.)
+      typing: strangers.filter((p) => p.n > 0 && p.name === null).length,
       watching: strangers.filter((p) => p.name !== null).length,
+      present: present().size,
+      trouble: group.children.find((c) => c.seat === troubled?.seat)?.name || null,
       turn: group.turn,
       round: group.round,
       ...groups.countIn(group, present()),

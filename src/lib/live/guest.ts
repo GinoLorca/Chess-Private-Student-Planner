@@ -264,12 +264,15 @@ export function createGuest({ me, own = false, before = null, now, send, onChang
       rebuild()
     }
     // Who is here and whose answers are in changes on the same board too, and so can the row of the child who has the pieces.
-    else if (m.group && m.n >= said && !alike(m.group, state.group)) {
+    // (Only on the same one: to a page that has just loaded again, a late message about an earlier board is the first it hears.)
+    else if (m.group && m.n >= said && m.seq === state.seq && !alike(m.group, state.group)) {
       state = { ...state, group: m.group }
       settleGroup()
       rebuild()
     }
     was = undefined
+    // Back from a break in a group: its last word was that it hears nothing, and the next would be seconds away.
+    if (m.group && quiet >= GONE_AFTER) owed = true
     // Answered even when this page's timers are asleep; at once after missing some, when the coach's device doesn't hear it, or is one it hasn't met.
     if (claim > 0 || (state.group ? since(helloAt) >= (heardHere && quiet <= 3000 ? CHILD_ANSWER_AFTER : CHILD_PACE) : !heardHere || quiet > 3000 || since(helloAt) >= ANSWER_AFTER)) hello()
     refresh()
@@ -304,7 +307,8 @@ export function createGuest({ me, own = false, before = null, now, send, onChang
     if (owed) return CHILD_PACE / 2
     if (state.ended) return Infinity
     if (phase() === 'idle') return CHILD_ALONE_EVERY
-    return isIn() ? CHILD_HELLO_EVERY : REPEAT_EVERY
+    // (Again and again only while the coach's device is there to hear it. Back from Zoom, it gets everything at once.)
+    return isIn() || since(heardAt) >= GONE_AFTER ? CHILD_HELLO_EVERY : REPEAT_EVERY
   }
 
   /** A couple of times a second. */

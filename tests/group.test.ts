@@ -1399,7 +1399,8 @@ function chaos(seed: number, devices: number) {
   h.show(position(3))
   world.run(1000)
   assert(h.ask())
-  world.run(1000)
+  // (The row of a child who has gone comes free with the new question: a ninth one has time to take it.)
+  world.run(6000)
   for (const p of kids) {
     const san = randomMove(roll, position(3))
     assert(san && p.guest.answer(san), `${p.name} can answer`)

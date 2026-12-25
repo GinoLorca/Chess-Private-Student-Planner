@@ -164,9 +164,14 @@ export function playMove(board: LiveBoard, san: string): LiveBoard | null {
  * all be played.
  */
 export function playAlong(board: LiveBoard, moves: string[]): LiveBoard | null {
-  let next: LiveBoard | null = stepTo(board, 0)
-  for (const san of moves) next = next && playMove(next, san)
-  return next
+  if (!moves.length) return stepTo(board, 0)
+  // (In one go: a line of hundreds of moves, played one by one from the start each time, takes seconds.)
+  const sans = moves.length > MAX_MOVES ? [] : (lineOf(board.start, moves)?.moves ?? []).map((m) => m.san)
+  if (sans.length < moves.length) return null
+  const apart = sans.findIndex((san, i) => san !== board.sans[i])
+  // The same moves as far as they go: those that come after them stay too.
+  if (apart < 0) return { ...board, at: sans.length }
+  return { ...board, sans, at: sans.length, marks: { coach: upTo(board.marks.coach, apart), student: upTo(board.marks.student, apart) } }
 }
 
 /** Whose move it is where the board stands, and whether the game is over there; `turn` is null for a position the rules can't load. */

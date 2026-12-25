@@ -118,9 +118,11 @@ and highlights, a quiz prompt, the answer line and the coach's explanation.
   a lesson that won't happen is removed (the form names it, to settle with the family). A new
   regular lesson starts with its first lesson still ahead, so nothing is owed for weeks before
   it; the Regular week shows "from Mon, Dec 28" until then. An ended regular lesson is kept as
-  history: the database refuses any change to it out loud, and the one-off copies of its lessons
-  an older copy of the app makes before removing or handing over a lesson (known by their ids),
-  so that copy stops there and nothing is owed twice. A
+  history: the database refuses any change to it out loud. An older copy of the app that removes or
+  hands over a lesson first copies its unpaid lessons as one-offs; once the lesson has ended those
+  copies are refused (known by their ids), and any saved before it ended are taken back, so nothing
+  is owed twice. A lesson that copy adds on the same day and time starts the week the ended one
+  finishes. A
   device that hadn't heard of the change has its late cancellations, paid ticks and unticks moved
   to the new lesson, and the reminders of what's set ahead are rewritten to match, even ones made
   offline. Handing a

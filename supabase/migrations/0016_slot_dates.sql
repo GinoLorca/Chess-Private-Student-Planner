@@ -66,6 +66,46 @@ $$;
 revoke execute on function public.schedule_keep_id(text) from public, anon;
 grant execute on function public.schedule_keep_id(text) to authenticated, service_role;
 
+-- Every id an older copy of the app could give its one-off copy of a lesson of regular lesson
+-- p_slot that is taught on p_day, with the lesson's own date: p_day itself, the lesson's weekday
+-- within eight weeks of it, and the dates of its lessons moved to p_day, including those that went
+-- with it to the regular lessons that took over (on their day of the same week; this one's again).
+create or replace function public.schedule_keep_days(p_slot uuid, p_day date)
+returns table (on_day date, copy_id uuid)
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+  with recursive chain as (
+    select e.id as slot, e.next_slot_id as next, e.weekday as first_weekday, 0 as depth
+    from public.schedule_slots e where e.id = p_slot
+    union all
+    select n.id, n.next_slot_id, chain.first_weekday, chain.depth + 1
+    from chain join public.schedule_slots n on n.id = chain.next
+    where chain.depth < 50
+  ),
+  days as (
+    select p_day as day
+    union
+    select p_day + k
+    from generate_series(-56, 56) as k, (select first_weekday from chain where depth = 0) w
+    where extract(dow from p_day + k)::integer = w.first_weekday
+    union
+    select m.original_date
+    from chain join public.schedule_changes m on m.slot_id = chain.slot
+    where m.kind = 'moved' and m.new_date = p_day and m.original_date is not null
+    union
+    select (date_trunc('week', m.original_date)::date + (chain.first_weekday + 6) % 7)
+    from chain join public.schedule_changes m on m.slot_id = chain.slot
+    where m.kind = 'moved' and m.new_date = p_day and m.original_date is not null
+  )
+  select days.day, public.schedule_keep_id('keep:' || p_slot::text || ':' || to_char(days.day, 'YYYY-MM-DD'))
+  from days where days.day is not null
+$$;
+revoke execute on function public.schedule_keep_days(uuid, date) from public, anon;
+grant execute on function public.schedule_keep_days(uuid, date) to authenticated, service_role;
+
 create or replace function public.schedule_slots_keep_ended()
 returns trigger
 language plpgsql
@@ -87,6 +127,34 @@ $$;
 drop trigger if exists schedule_slots_keep_ended on public.schedule_slots;
 create trigger schedule_slots_keep_ended before update or delete on public.schedule_slots
   for each row execute function public.schedule_slots_keep_ended();
+
+-- A regular lesson added with no first week (an older copy of the app, which doesn't know them) on
+-- the day and time of one that has ended but still has a lesson ahead starts the week it ends, so
+-- that week doesn't get two lessons at once (an older app handing the lesson to someone else).
+create or replace function public.schedule_slots_start_after_ended()
+returns trigger
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_end date;
+begin
+  if new.starts_on is null then
+    select max(e.ends_on) into v_end from public.schedule_slots e
+    where e.user_id = new.user_id and e.weekday = new.weekday and e.start_time = new.start_time
+      and e.ends_on is not null and e.ends_on > coalesce(new.created_at, now())::date;
+    if v_end is not null then
+      new.starts_on := v_end;
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists schedule_slots_start_after_ended on public.schedule_slots;
+create trigger schedule_slots_start_after_ended before insert on public.schedule_slots
+  for each row execute function public.schedule_slots_start_after_ended();
 
 -- Change or end a regular lesson from the week starting p_cut, all at once (or not at all). A
 -- change made offline can be sent again safely: running it twice does nothing more.
@@ -126,7 +194,9 @@ declare
   v_end date;
   v_paid boolean := to_regclass('public.lesson_payments') is not null;
   v_pattern text := '^' || p_slot::text || ':\d{4}-\d{2}-\d{2}$';
+  v_day date;
   r record;
+  v_copy record;
 begin
   if p_cut is null or extract(isodow from p_cut) <> 1 then
     raise exception 'reshape_schedule_slot: p_cut must be a Monday, not %', p_cut;
@@ -148,6 +218,26 @@ begin
   -- Where it ends (and the new one starts): the cut, or its own first week if that's later, so a
   -- lesson that hadn't started yet gets no lesson before its start.
   v_end := greatest(p_cut, coalesce(v_old.starts_on, p_cut));
+
+  -- One-off copies of its lessons an older copy of the app made before removing or handing it over
+  -- (still on its way, or stopped partway): the lessons are still here, so the copies go, and a
+  -- paid tick on one goes to the lesson it copied (if that has none).
+  for v_copy in
+    select x.id, x.new_date from public.schedule_changes x
+    where x.user_id = v_old.user_id and x.student_id = v_old.student_id and x.slot_id is null
+      and x.kind = 'extra' and x.new_date is not null and x.note like 'From the regular % lesson'
+  loop
+    select k.on_day into v_day from public.schedule_keep_days(p_slot, v_copy.new_date) k where k.copy_id = v_copy.id limit 1;
+    continue when not found;
+    if v_paid then
+      v_key := p_slot::text || ':' || to_char(v_day, 'YYYY-MM-DD');
+      update public.lesson_payments p set lesson_key = v_key
+        where p.user_id = v_old.user_id and p.lesson_key = 'extra:' || v_copy.id::text
+          and not exists (select 1 from public.lesson_payments q where q.user_id = v_old.user_id and q.lesson_key = v_key);
+      delete from public.lesson_payments p where p.user_id = v_old.user_id and p.lesson_key = 'extra:' || v_copy.id::text;
+    end if;
+    delete from public.schedule_changes x where x.id = v_copy.id;
+  end loop;
 
   -- A lesson the earlier app kept as it was ('Kept as it was', moved to its own date) is the
   -- regular lesson itself: from the cut it takes the new shape (or goes).
@@ -302,27 +392,17 @@ declare
   hops integer := 0;
 begin
   -- An older copy of the app keeps a regular lesson's unpaid lessons as one-offs before it removes
-  -- or hands over the lesson, each with the id schedule_keep_id gives it. If that lesson has ended
-  -- here instead (changed or removed on another device), they're still on it and a copy would count
-  -- them twice. Each is known by its id whatever its date or note, so all of them are refused and
-  -- that copy of the app stops there (as it does when the removal itself is refused).
+  -- or hands over the lesson, each with an id from schedule_keep_id. If that lesson has ended here
+  -- instead (changed or removed on another device), they're still on it and a copy would count
+  -- them twice. Each is known by its id whatever its date or note, so every one is refused (and
+  -- those saved before the end went when it ended).
   if tg_op = 'INSERT' and new.kind = 'extra' and new.slot_id is null and new.new_date is not null
      and new.note like 'From the regular % lesson'
      and exists (
        select 1 from public.schedule_slots e
+       cross join lateral public.schedule_keep_days(e.id, new.new_date) k
        where e.user_id = new.user_id and e.student_id = new.student_id and e.ends_on is not null
-         and new.id in (
-           select public.schedule_keep_id('keep:' || e.id::text || ':' || to_char(d.day, 'YYYY-MM-DD'))
-           from (
-             select new.new_date as day
-             union
-             select new.new_date + k from generate_series(-56, 56) as k
-             where extract(dow from new.new_date + k)::integer = e.weekday
-             union
-             select m.original_date from public.schedule_changes m
-             where m.slot_id = e.id and m.kind = 'moved' and m.new_date = new.new_date and m.original_date is not null
-           ) d
-         )
+         and k.copy_id = new.id
      ) then
     raise exception using errcode = 'P0001', message = 'slot_changed_elsewhere',
       detail = 'This regular lesson ended on another device; its lessons stay on it.';

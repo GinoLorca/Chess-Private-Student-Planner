@@ -263,14 +263,9 @@ export function MoveBoard({
             {shared?.overlay}
             <svg className="pointer-events-none absolute inset-0 h-full w-full will-change-transform" viewBox="0 0 8 8" aria-hidden>
               {selected && <SelectRing square={selected} orientation={orientation} />}
-              {[...targets].map((sq) => {
-                const c = squareToCell(sq, orientation)
-                return chess?.get(sq as Square) ? (
-                  <circle key={sq} cx={c.x + 0.5} cy={c.y + 0.5} r={0.405} fill="none" stroke="var(--board-select)" strokeWidth={0.07} />
-                ) : (
-                  <circle key={sq} cx={c.x + 0.5} cy={c.y + 0.5} r={0.16} fill="var(--board-select)" />
-                )
-              })}
+              {[...targets].map((sq) => (
+                <MoveMark key={sq} square={sq} takes={Boolean(chess?.get(sq as Square))} orientation={orientation} />
+              ))}
             </svg>
           </>
         }
@@ -327,20 +322,40 @@ export function PickOverlay({ fen, square, orientation }: { fen: string; square:
   return (
     <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 8 8" aria-hidden>
       <SelectRing square={square} orientation={orientation} />
-      {[...targets].map((sq) => {
-        const c = squareToCell(sq, orientation)
-        return chess.get(sq as Square) ? (
-          <circle key={sq} cx={c.x + 0.5} cy={c.y + 0.5} r={0.405} fill="none" stroke="var(--board-select)" strokeWidth={0.07} />
-        ) : (
-          <circle key={sq} cx={c.x + 0.5} cy={c.y + 0.5} r={0.16} fill="var(--board-select)" />
-        )
-      })}
+      {[...targets].map((sq) => (
+        <MoveMark key={sq} square={sq} takes={Boolean(chess.get(sq as Square))} orientation={orientation} />
+      ))}
     </svg>
+  )
+}
+
+// Each mark has a pale edge under it (--board-select-edge) in the themes whose squares would swallow it; none in Folder.
+
+/** Somewhere the picked piece can go: a dot, or a ring round a piece it can take. */
+function MoveMark({ square, takes, orientation }: { square: string; takes: boolean; orientation: Orientation }) {
+  const c = squareToCell(square, orientation)
+  const at = { cx: c.x + 0.5, cy: c.y + 0.5 }
+  return takes ? (
+    <>
+      <circle {...at} r={0.405} fill="none" stroke="var(--board-select-edge)" strokeWidth={0.13} />
+      <circle {...at} r={0.405} fill="none" stroke="var(--board-select)" strokeWidth={0.07} />
+    </>
+  ) : (
+    <>
+      <circle {...at} r={0.1775} fill="none" stroke="var(--board-select-edge)" strokeWidth={0.035} />
+      <circle {...at} r={0.16} fill="var(--board-select)" />
+    </>
   )
 }
 
 /** The pressed piece's square, outlined the way a selected square always was. */
 function SelectRing({ square, orientation }: { square: string; orientation: Orientation }) {
   const c = squareToCell(square, orientation)
-  return <rect x={c.x + 0.04} y={c.y + 0.04} width={0.92} height={0.92} fill="none" stroke="var(--board-select)" strokeWidth={0.08} />
+  const box = { x: c.x + 0.04, y: c.y + 0.04, width: 0.92, height: 0.92, fill: 'none' }
+  return (
+    <>
+      <rect {...box} stroke="var(--board-select-edge)" strokeWidth={0.14} />
+      <rect {...box} stroke="var(--board-select)" strokeWidth={0.08} />
+    </>
+  )
 }

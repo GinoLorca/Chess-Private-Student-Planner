@@ -151,6 +151,8 @@
     "chessbook": {
       "description": "A printed diagram on cream paper, ink pieces, Garamond.",
       "tokens": {
+        "--board-coord-on-light": "#5c5548",
+        "--board-coord-on-dark": "#1a1a1a",
         "--stamp-taught": "var(--brass)",
         "--stamp-progress": "var(--hanging)",
         "--stamp-planned": "var(--ink-soft)",

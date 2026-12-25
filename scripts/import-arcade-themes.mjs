@@ -292,7 +292,7 @@ const outputs = new Map() // path relative to ROOT -> Buffer|string
 const pictures = new Map() // theme + content -> its address
 function filePictures(id, name, value, variant = '', ground = '') {
   if (value.length < INLINE_MAX) return value
-  return value.replace(/url\((["'])data:([\w/+.-]+)([^,]*),([\s\S]*?)\1\)/g, (all, _quote, type, params, data) => {
+  return value.replace(/url\((["']?)data:([\w/+.-]+)([^,]*),([\s\S]*?)\1\)/g, (all, _quote, type, params, data) => {
     const ext = PICTURE_TYPES[type]
     if (all.length < INLINE_MAX || !ext) return all
     let bytes = params.includes(';base64') ? Buffer.from(data, 'base64') : Buffer.from(decodeURIComponent(data))
@@ -411,13 +411,13 @@ function contrast(a, b) {
   return (l1 + 0.05) / (l2 + 0.05)
 }
 
-/** Ink straight on the page background: the theme's ink, or its paper where the table is dark. */
-function pageInk(t) {
+/** Ink straight on the page background: the theme's ink, or its paper where the table is dark. Quiet words are nearer full strength on a picture. */
+function pageInk(t, onPicture) {
   const onBg = contrast(t['--ink'], t['--bg']) >= 4.5 ? 'var(--ink)' : 'var(--surface)'
   const accent = ['--brass-text', '--brass', '--brass-soft'].find((k) => t[k] && contrast(t[k], t['--bg']) >= 3)
   return {
     '--on-bg': onBg,
-    '--on-bg-2': `color-mix(in srgb, ${onBg} 72%, var(--bg))`,
+    '--on-bg-2': `color-mix(in srgb, ${onBg} ${onPicture ? 88 : 72}%, var(--bg))`,
     '--accent-on-bg': accent ? `var(${accent})` : onBg,
   }
 }
@@ -480,7 +480,7 @@ function themeRules(id) {
       else if (rest === ' .board-frame') found.frame.push(...decls)
       else if (rest === ' .board-frame::after') found.frameGlow.push(...decls)
       // The full boards' own picture (not the arena's, a tiny board's or the header's).
-      else if (/^ \.board(:not\(\.[\w-]+\))+$/.test(rest) && decls.some(([k]) => k === 'background')) found.board.push(...decls)
+      else if (/^ \.board(:not\(\.[\w-]+(, ?\.[\w-]+)*\))+$/.test(rest) && decls.some(([k]) => k === 'background')) found.board.push(...decls)
       else if (/piece-wrap|svg\[data-p/.test(rest)) {
         // An :is() list keeps the alternatives that are a board's pieces (".sq .piece-wrap"): a drag
         // ghost or a drill's own pieces (".wl-who .piece-wrap") have no counterpart here.
@@ -637,12 +637,8 @@ for (const id of THEME_IDS) {
     dark['--frame-art'] = framePicture(frame, dark0)
   }
   // Where the wall is a picture, words that sit straight on it get the page's colour behind them (skins.css).
-  if (art || cfg.dimWall) {
-    for (const t of [light, dark]) {
-      t['--wall-plate'] = 'color-mix(in srgb, var(--bg) 84%, transparent)'
-      t['--on-bg-2'] = 'color-mix(in srgb, var(--on-bg) 88%, var(--bg))'
-    }
-  }
+  const onPicture = Boolean(art || cfg.dimWall)
+  if (onPicture) for (const t of [light, dark]) t['--wall-plate'] = 'color-mix(in srgb, var(--bg) 84%, transparent)'
   if (cfg.dimWall) {
     light['--wall-dim'] = `color-mix(in srgb, var(--bg) ${cfg.dimWall.light}%, transparent)`
     dark['--wall-dim'] = `color-mix(in srgb, var(--bg) ${cfg.dimWall.dark}%, transparent)`
@@ -653,7 +649,7 @@ for (const id of THEME_IDS) {
       ...Object.entries(t),
       ...(t['--brass-text'] ? [] : [['--brass-text', 'initial']]),
       ...Object.entries(BRIDGE),
-      ...Object.entries(pageInk(t)),
+      ...Object.entries(pageInk(t, onPicture)),
       ['--font-display', display],
       ...(body ? [['--font-sans', body]] : []),
       ...Object.entries({ ...(cfg.tokens ?? {}), ...extra }),
@@ -685,10 +681,11 @@ ${tokenBlock(dark, cfg.darkTokens ?? {})}
   const titleLook = pick(found.title ?? [], ['font-style', 'font-weight', 'letter-spacing'])
   css_.push(`:is(:root[data-skin="${id}"] :not(.skin-surface *), .skin-surface[data-skin="${id}"] *).font-display {\n  font-family: var(--font-display);${titleLook.length ? '\n' + declBlock(titleLook) : ''}\n}`)
 
-  // The board.
+  // The board. A preview of another theme on this one's page keeps its own (:where, so no weight is added).
+  const own = (x) => x.replace(/(::[\w-]+)?$/, `:not(:where(.skin-surface:not([data-skin="${id}"]) *))$1`)
   const analysis = !cfg.analysisFromRepertoireLab
   for (const { which, decls } of found.squares) {
-    css_.push(`[data-skin="${id}"] .board-sq.${which} {\n${declBlock(decls)}\n}`)
+    css_.push(`${own(`[data-skin="${id}"] .board-sq.${which}`)} {\n${declBlock(decls)}\n}`)
     if (analysis) {
       const forced = decls.map(([k, v]) => [k, k === 'background-color' ? `${v} !important` : v])
       css_.push(`.rl-analysis[data-rl-skin='${id}'] [data-square-color='${which === 'light' ? 'white' : 'black'}'] {\n${declBlock(forced)}\n}`)
@@ -739,7 +736,7 @@ ${declBlock(pick(found.frame, ['border-image', 'border-image-source', 'border-im
   }
   // The pieces: the treatment every piece gets, and per-piece colours (data-p).
   for (const { sel: s, decls } of found.pieces) {
-    css_.push(`[data-skin="${id}"]${s} {\n${declBlock(decls)}\n}`)
+    css_.push(`${own(`[data-skin="${id}"]${s}`)} {\n${declBlock(decls)}\n}`)
     // The analysis board's Theme Staunton pieces sit in a span of their own.
     if (analysis && s.startsWith(' .board-piece')) {
       css_.push(`.rl-analysis[data-rl-skin='${id}'] [data-piece] > span${s.slice(' .board-piece'.length)} {\n${declBlock(decls)}\n}`)
@@ -768,6 +765,7 @@ ${declBlock(pick(found.frame, ['border-image', 'border-image-source', 'border-im
     suggestedPieceSet: cfg.suggestedPieceSet ?? PAIRED[id] ?? 'staunton',
     dark: cfg.dark ?? luminance(hex(light0['--bg']) ?? [1, 1, 1]) < 0.05,
     art: Boolean(art),
+    pictures: [...outputs.keys()].filter((rel) => rel.startsWith(`public/skins/${id}/`) || rel.startsWith(`public/skins/${id}-bg.`)).map((rel) => rel.slice('public'.length)).sort(),
     sounds,
     ...(soundAliases ? { soundAliases } : {}),
     ...(CHECK_ALONE.includes(id) ? { checkAlone: true } : {}),
@@ -794,6 +792,8 @@ export interface ArcadeTheme {
   dark: boolean
   /** Ships artwork (public/skins/<id>-bg.*); a switch in Settings puts its pattern back. */
   art: boolean
+  /** Every picture it uses (its artwork, walls, boards): fetched when it's put on, so it's whole with no connection. */
+  pictures: string[]
   /** The events it has its own sound for (public/sounds/themes/<id>/<event>.mp3). */
   sounds: string[]
   /** Events that play another of its sounds, as Arcade shares them (event -> the sound it plays). */
@@ -900,8 +900,8 @@ ${holders.map((h) => `${h}::after`).join(', ')} { content: none !important; }`)
     const supports = new RegExp(`(@supports[^{]*\\{\\s*:root\\s*\\{[^}]*${v}\\s*:[^}]*\\}\\s*\\})`)
     const a = plain.exec(css)?.[1]
     const b = supports.exec(css)?.[1]
-    if (a) rootRules.push(a.replace(/\s+/g, ' ').trim())
-    if (b) rootRules.push(b.replace(/\s+/g, ' ').trim())
+    // For a preview too, worked out from its own theme's colours.
+    for (const rule of [a, b]) if (rule) rootRules.push(rule.replace(/\s+/g, ' ').replace(':root', ':root, .skin-surface').trim())
   }
   outputs.set(
     OUT_PIECES_CSS,
@@ -953,16 +953,17 @@ for (const [rel, content] of outputs) {
     fs.writeFileSync(file, next)
   }
 }
-// What Arcade no longer ships: artwork and sound files of its themes that nothing produced.
+// What Arcade no longer ships: a renamed picture, a dropped sound, a whole theme that's gone. Both folders are this script's alone.
 const stale = []
-for (const id of THEME_IDS) {
-  for (const ext of ['svg', 'jpg', 'png']) {
-    const rel = `public/skins/${id}-bg.${ext}`
-    if (fs.existsSync(path.join(ROOT, rel)) && !outputs.has(rel)) stale.push(rel)
+const lookFor = (dir) => {
+  if (!fs.existsSync(path.join(ROOT, dir))) return
+  for (const entry of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+    const rel = `${dir}/${entry.name}`
+    if (entry.isDirectory()) lookFor(rel)
+    else if (!entry.name.startsWith('.') && !outputs.has(rel)) stale.push(rel)
   }
-  const dir = path.join(ROOT, `public/sounds/themes/${id}`)
-  if (fs.existsSync(dir)) for (const f of fs.readdirSync(dir)) if (!outputs.has(`public/sounds/themes/${id}/${f}`)) stale.push(`public/sounds/themes/${id}/${f}`)
 }
+for (const dir of ['public/skins', 'public/sounds/themes']) lookFor(dir)
 if (ONLY === 'pieces') stale.length = 0 // the themes' files aren't this run's
 if (PRUNE && !CHECK) for (const rel of stale) fs.rmSync(path.join(ROOT, rel))
 

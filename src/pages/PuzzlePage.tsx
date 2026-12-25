@@ -177,7 +177,7 @@ export function PuzzlePage() {
           </IconButton>
           <CopyLinkButton puzzleId={original.id} />
           {/* A link for a student with no account to solve it; her moves come up live on the Watch view. */}
-          <StudentLinkButton puzzle={puzzle} />
+          <StudentLinkButton puzzle={puzzle} iconOnPhone />
           {/* The position as the student sees it, on Repertoire Lab's analysis board, with its line to step through. */}
           <Link
             to={analysisHref({

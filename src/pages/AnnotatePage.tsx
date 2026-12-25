@@ -252,7 +252,7 @@ function Bench({
             </button>
           ))}
           {puzzle.solution.length > 0 && (
-            <button type="button" onClick={clearLine} className="ml-auto h-9 px-2 text-[13px] font-medium text-ink-3 hover:text-ink">
+            <button type="button" onClick={clearLine} className="ml-auto h-9 px-2 text-[13px] font-medium text-on-bg-2 hover:text-on-bg">
               Clear line
             </button>
           )}

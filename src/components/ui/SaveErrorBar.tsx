@@ -3,8 +3,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { reshapeErrorText } from '../../lib/reshape'
 import { REFUSED_AFTER } from '../../lib/queries'
 
-/** The changes this bar speaks for: a position's dot, and its saves (arrows, notes, edits). */
-const WATCHED = new Set(['puzzle', 'puzzle-status'])
+/** The changes this bar speaks for: a position's dot, its saves (arrows, notes, edits), and Settings (the theme). */
+const WATCHED = new Set(['puzzle', 'puzzle-status', 'settings-save'])
 /** And a place of its own, and a regular lesson changed: these sit among the schedule's changes, so only these of them. */
 const PLACE_CHANGES = new Set(['saveVenue', 'updateVenue', 'removeVenue', 'reshapeSlot', 'addSlot', 'updateSlot', 'removeSlot'])
 
@@ -62,6 +62,8 @@ export function SaveErrorBar() {
               ? 'A place’s address and codes didn’t save.'
               : key === 'puzzle-status'
                 ? 'A dot change didn’t save.'
+                : key === 'settings-save'
+                ? 'A change in Settings didn’t save.'
                 : 'A change to a position didn’t save.'
         setShown({ key: k, kind: sub, text: `${what} ${why}` })
       }),

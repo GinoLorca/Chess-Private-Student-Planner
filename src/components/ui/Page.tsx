@@ -17,6 +17,9 @@ interface PageProps {
   className?: string
 }
 
+// The word goes when a full bar on a phone has no room for it: it wraps below the chevron, out of sight.
+const BACK = 'flex h-11 min-w-[26px] shrink flex-wrap items-center gap-x-0.5 overflow-hidden rounded-xl pl-1 text-[15px] font-medium text-accent-on-bg active:opacity-60'
+
 /**
  * Standard screen frame: a sticky, translucent top bar under the status bar,
  * then content. Titles live in the content flow (not the bar) so they can be
@@ -45,25 +48,25 @@ export function Page({ title, eyebrow, back, actions, width = 'reading', childre
             back === -1 ? (
               <button
                 onClick={() => navigate(-1)}
-                className="flex h-11 items-center gap-0.5 rounded-xl pr-3 pl-1 text-[15px] font-medium text-accent-on-bg active:opacity-60"
+                className={BACK}
               >
-                <ChevronLeft size={22} />
-                Back
+                <ChevronLeft size={22} className="h-11 shrink-0" />
+                <span className="pr-3 leading-11">Back</span>
               </button>
             ) : (
               <Link
                 to={back}
-                className="flex h-11 items-center gap-0.5 rounded-xl pr-3 pl-1 text-[15px] font-medium text-accent-on-bg active:opacity-60"
+                className={BACK}
               >
-                <ChevronLeft size={22} />
-                Back
+                <ChevronLeft size={22} className="h-11 shrink-0" />
+                <span className="pr-3 leading-11">Back</span>
               </Link>
             )
           ) : (
             <div className="w-2" />
           )}
           <div className="flex-1" />
-          <div className="flex items-center gap-1">{actions}</div>
+          <div className="flex shrink-0 items-center gap-1">{actions}</div>
         </div>
       </header>
 

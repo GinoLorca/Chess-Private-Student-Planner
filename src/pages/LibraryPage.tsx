@@ -74,7 +74,7 @@ export function LibraryPage() {
                 </Link>
                 <span className="text-[12px] text-on-bg-2 tabular-nums">{group.entries.length}</span>
                 <div className="flex-1" />
-                <Button size="sm" variant="ghost" onClick={() => copyLesson(group)}>
+                <Button size="sm" variant="ghost" className="!text-on-bg-2 hover:!text-ink" onClick={() => copyLesson(group)}>
                   {copiedLesson === group.key ? 'Copied all' : 'Copy all links'}
                 </Button>
               </div>
@@ -97,7 +97,7 @@ function PositionRow({ entry, inTeach }: { entry: LibraryEntry; inTeach: boolean
   const present = `/students/${entry.studentId}/lessons/${entry.lessonPlanId}/present?p=${puzzle.id}`
   const text = (puzzle.summary || puzzle.quiz_prompt || '').replace(/\s+/g, ' ').trim()
   return (
-    <div className="index-card flex gap-3 rounded-xl border border-line bg-surface p-3 shadow-[0_10px_22px_-16px_rgba(0,0,0,0.5)]">
+    <div className="index-card flex min-w-0 gap-3 rounded-xl border border-line bg-surface p-3 shadow-[0_10px_22px_-16px_rgba(0,0,0,0.5)]">
       <Link to={present} className="w-[84px] shrink-0">
         {/* The puzzle as it's set: no arrows or marked squares, which usually show the answer. */}
         <Board
@@ -109,10 +109,11 @@ function PositionRow({ entry, inTeach }: { entry: LibraryEntry; inTeach: boolean
       </Link>
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
-          <Link to={present} className="move-name truncate font-display text-[18px] leading-tight font-semibold text-ink">
+          <Link to={present} className="move-name max-w-full shrink-0 truncate font-display text-[18px] leading-tight font-semibold text-ink">
             {puzzle.label || 'Untitled'}
           </Link>
-          <span className="shrink-0 text-[11px] font-semibold tracking-[0.08em] text-ink-3 uppercase">{entry.sectionTitle}</span>
+          {/* A long section name shortens, never the page wider than a phone. */}
+          <span className="min-w-0 truncate text-[11px] font-semibold tracking-[0.08em] text-ink-3 uppercase">{entry.sectionTitle}</span>
         </div>
         {text ? <p className="mt-1 line-clamp-2 text-[13px] leading-snug text-ink-2">{text}</p> : <p className="mt-1 text-[13px] text-ink-3 italic">No note yet</p>}
         {puzzle.themes && puzzle.themes.length > 0 && <p className="mt-1 truncate text-[12px] text-ink-3">{puzzle.themes.join(' · ')}</p>}

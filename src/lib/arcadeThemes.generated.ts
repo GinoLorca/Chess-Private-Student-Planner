@@ -12,6 +12,8 @@ export interface ArcadeTheme {
   dark: boolean
   /** Ships artwork (public/skins/<id>-bg.*); a switch in Settings puts its pattern back. */
   art: boolean
+  /** Every picture it uses (its artwork, walls, boards): fetched when it's put on, so it's whole with no connection. */
+  pictures: string[]
   /** The events it has its own sound for (public/sounds/themes/<id>/<event>.mp3). */
   sounds: string[]
   /** Events that play another of its sounds, as Arcade shares them (event -> the sound it plays). */
@@ -32,6 +34,7 @@ export const ARCADE_THEMES: ArcadeTheme[] = [
     "suggestedPieceSet": "staunton",
     "dark": false,
     "art": false,
+    "pictures": [],
     "sounds": []
   },
   {
@@ -41,6 +44,7 @@ export const ARCADE_THEMES: ArcadeTheme[] = [
     "suggestedPieceSet": "wavy",
     "dark": false,
     "art": false,
+    "pictures": [],
     "sounds": [
       "move",
       "capture"
@@ -53,6 +57,9 @@ export const ARCADE_THEMES: ArcadeTheme[] = [
     "suggestedPieceSet": "bauhausOriginal",
     "dark": false,
     "art": true,
+    "pictures": [
+      "/skins/bauhaus-bg.svg"
+    ],
     "sounds": []
   },
   {
@@ -62,6 +69,9 @@ export const ARCADE_THEMES: ArcadeTheme[] = [
     "suggestedPieceSet": "minimalOne",
     "dark": false,
     "art": true,
+    "pictures": [
+      "/skins/gameboy-bg.jpg"
+    ],
     "sounds": [
       "move",
       "capture",
@@ -79,6 +89,7 @@ export const ARCADE_THEMES: ArcadeTheme[] = [
     "suggestedPieceSet": "staunton",
     "dark": true,
     "art": false,
+    "pictures": [],
     "sounds": []
   },
   {
@@ -88,6 +99,9 @@ export const ARCADE_THEMES: ArcadeTheme[] = [
     "suggestedPieceSet": "rimLight",
     "dark": false,
     "art": true,
+    "pictures": [
+      "/skins/drivethru-bg.svg"
+    ],
     "sounds": [
       "move",
       "capture",
@@ -147,6 +161,9 @@ export const ARCADE_THEMES: ArcadeTheme[] = [
     "suggestedPieceSet": "royalMinimal",
     "dark": false,
     "art": true,
+    "pictures": [
+      "/skins/rose-bg.svg"
+    ],
     "sounds": [
       "move",
       "capture",
@@ -206,6 +223,9 @@ export const ARCADE_THEMES: ArcadeTheme[] = [
     "suggestedPieceSet": "staunton",
     "dark": false,
     "art": true,
+    "pictures": [
+      "/skins/chessbook-bg.svg"
+    ],
     "sounds": [
       "move",
       "capture",
@@ -265,6 +285,10 @@ export const ARCADE_THEMES: ArcadeTheme[] = [
     "suggestedPieceSet": "staunton",
     "dark": false,
     "art": false,
+    "pictures": [
+      "/skins/uptown/ux-map-dark.svg",
+      "/skins/uptown/ux-map.svg"
+    ],
     "sounds": [
       "move",
       "capture",
@@ -330,6 +354,10 @@ export const ARCADE_THEMES: ArcadeTheme[] = [
     "suggestedPieceSet": "courtCards",
     "dark": false,
     "art": false,
+    "pictures": [
+      "/skins/cards/cc-wall-dark.svg",
+      "/skins/cards/cc-wall.svg"
+    ],
     "sounds": [
       "move",
       "capture",
@@ -392,6 +420,12 @@ export const ARCADE_THEMES: ArcadeTheme[] = [
     "suggestedPieceSet": "stainedGlass",
     "dark": false,
     "art": false,
+    "pictures": [
+      "/skins/glass/sg-panes-d.svg",
+      "/skins/glass/sg-panes-n.svg",
+      "/skins/glass/sg-wall-d.svg",
+      "/skins/glass/sg-wall-n.svg"
+    ],
     "sounds": [
       "move",
       "capture",
@@ -454,6 +488,11 @@ export const ARCADE_THEMES: ArcadeTheme[] = [
     "suggestedPieceSet": "neonPalms",
     "dark": false,
     "art": false,
+    "pictures": [
+      "/skins/neon/nn-board.webp",
+      "/skins/neon/nn-photo-m.webp",
+      "/skins/neon/nn-photo-n.webp"
+    ],
     "sounds": [
       "move",
       "capture",
@@ -517,6 +556,11 @@ export const ARCADE_THEMES: ArcadeTheme[] = [
     "suggestedPieceSet": "dinoDoodle",
     "dark": false,
     "art": false,
+    "pictures": [
+      "/skins/dino/dn-board.svg",
+      "/skins/dino/dn-wall-d.svg",
+      "/skins/dino/dn-wall-n.svg"
+    ],
     "sounds": [
       "move",
       "capture",

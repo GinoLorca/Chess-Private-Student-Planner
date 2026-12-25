@@ -1,3 +1,4 @@
+import { Fragment } from 'react'
 import type { Chess, Move, Square } from 'chess.js'
 import { squareCell } from './legalMoves'
 
@@ -30,11 +31,17 @@ export function LegalDots({ game, square, boardWidth, orientation }: { game: Che
         const c = squareCell(mv.to, orientation)
         const cx = (c.x + 0.5) * size
         const cy = (c.y + 0.5) * size
-        // A ring around something you can take, a dot on an empty square.
+        // A ring around something you can take, a dot on an empty square; in a theme, each with a pale edge under it (see index.css).
         return mv.captured ? (
-          <circle key={mv.to} cx={cx} cy={cy} r={size * 0.42} fill="none" stroke="rgba(20, 23, 29, 0.32)" strokeWidth={size * 0.11} />
+          <Fragment key={mv.to}>
+            <circle cx={cx} cy={cy} r={size * 0.42} fill="none" stroke="var(--board-select-edge)" strokeWidth={size * 0.16} />
+            <circle cx={cx} cy={cy} r={size * 0.42} fill="none" stroke="rgba(20, 23, 29, 0.32)" strokeWidth={size * 0.11} />
+          </Fragment>
         ) : (
-          <circle key={mv.to} cx={cx} cy={cy} r={size * 0.16} fill="rgba(20, 23, 29, 0.34)" />
+          <Fragment key={mv.to}>
+            <circle cx={cx} cy={cy} r={size * 0.1775} fill="none" stroke="var(--board-select-edge)" strokeWidth={size * 0.035} />
+            <circle cx={cx} cy={cy} r={size * 0.16} fill="rgba(20, 23, 29, 0.34)" />
+          </Fragment>
         )
       })}
     </svg>

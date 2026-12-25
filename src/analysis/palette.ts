@@ -268,10 +268,24 @@ const ARCADE_PALETTES: Record<string, { light: Raw; dark: Raw }> = Object.fromEn
 export function paletteFor(skin: string, theme: 'light' | 'dark'): Palette {
   const s = SKINS[skin] ?? ARCADE_PALETTES[skin]
   if (!s) {
-    return { tokens: BASE[theme], boardLight: DEFAULT_SQUARE_LIGHT, boardDark: DEFAULT_SQUARE_DARK, pieceLight: '#ffffff', pieceDark: '#000000' }
+    return { tokens: withInks(BASE[theme]), boardLight: DEFAULT_SQUARE_LIGHT, boardDark: DEFAULT_SQUARE_DARK, pieceLight: '#ffffff', pieceDark: '#000000' }
   }
   const raw = s[theme] ?? s.dark
   const tokens: Record<string, string> = { ...BASE[theme] }
   for (const [k, v] of Object.entries(raw)) if (!BOARD_KEYS.includes(k)) tokens[k] = v
-  return { tokens, boardLight: raw.boardLight, boardDark: raw.boardDark, pieceLight: raw.pieceLight, pieceDark: raw.pieceDark }
+  return { tokens: withInks(tokens), boardLight: raw.boardLight, boardDark: raw.boardDark, pieceLight: raw.pieceLight, pieceDark: raw.pieceDark }
+}
+
+/** The words on the two accent fills (the chosen tab, a switched-on button). */
+function withInks(tokens: Record<string, string>): Record<string, string> {
+  return { ...tokens, '--on-accent': inkOn(tokens['--accent']), '--on-accent-dim': inkOn(tokens['--accent-dim']) }
+}
+
+/** White, as in Repertoire Lab, unless the fill is too pale to read white on (a night theme's gold or green). */
+function inkOn(fill: string): string {
+  const rgb = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(fill)
+  if (!rgb) return '#fff'
+  const [r, g, b] = rgb.slice(1).map((h) => parseInt(h, 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+  const light = 0.2126 * r + 0.7152 * g + 0.0722 * b
+  return 1.05 / (light + 0.05) < 2.8 ? '#10151d' : '#fff'
 }

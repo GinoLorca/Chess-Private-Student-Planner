@@ -1,7 +1,9 @@
+import type { CSSProperties } from 'react'
 import clsx from 'clsx'
 import { PIECE_SETS } from '../../lib/pieceSets'
 import { PieceSetOverrideContext, useVisuals } from '../../state/PieceSetContext'
-import { SKINS } from '../../lib/skins'
+import { FOLDER_SKIN, SKINS } from '../../lib/skins'
+import { resolveBoard } from '../../lib/boardThemes'
 import { START_FEN } from '../../lib/fen'
 import { FOLDER_COLORS } from '../../lib/colors'
 import { Board } from '../board/Board'
@@ -10,7 +12,10 @@ import { Check } from './Icons'
 
 /** Every theme to pick from, each in its own look: in Settings, and during a live lesson. */
 export function ThemeGrid({ className }: { className?: string }) {
-  const { skin, setSkin } = useVisuals()
+  const { skin, setSkin, boardTheme, customBoard } = useVisuals()
+  // Folder's boards take the coach's own colours (Settings → Board colours); a theme's squares are its own.
+  const own = resolveBoard(boardTheme, customBoard)
+  const ownBoard = { '--board-light': own.light, '--board-dark': own.dark } as CSSProperties
   return (
     <div className={clsx('grid grid-cols-2 gap-3', className)}>
       {SKINS.map((sk) => {
@@ -25,7 +30,7 @@ export function ThemeGrid({ className }: { className?: string }) {
               selected ? 'border-accent' : 'border-line hover:border-line-strong',
             )}
             data-skin={sk.id}
-            style={{ background: 'var(--surface)', color: 'var(--ink)', fontFamily: 'var(--font-sans)' }}
+            style={{ background: 'var(--surface)', color: 'var(--ink)', fontFamily: 'var(--font-sans)', ...(sk.id === FOLDER_SKIN && ownBoard) }}
           >
             {/* Shown with the pieces it comes with; the one that's on, with the pieces that are. */}
             <PieceSetOverrideContext.Provider value={selected ? null : PIECE_SETS[sk.suggestedPieceSet]}>

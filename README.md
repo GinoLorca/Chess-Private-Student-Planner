@@ -449,8 +449,8 @@ pattern, per device, under the theme picker. Settings → Sounds switches sounds
 device: moves, captures, checks, promotions and mates on every board, a solved position, a
 given-up one and the start of Present or Learn, in the theme's own voice where it has one.
 
-A theme's pictures are fetched the first time it's on and kept on that device, so it works with
-no connection after that. Until they arrive, the board shows plain squares in the theme's colours.
+A theme's pictures, day and night, are fetched when it's put on and kept on that device, so it works
+with no connection after that. Until they arrive, the board shows plain squares in the theme's colours.
 
 Every Chess Arcade theme is generated from Arcade's own source, never ported by hand: run
 `npm run arcade:import -- --from <chess-arcade checkout>` (add `--check` to see what's new or out

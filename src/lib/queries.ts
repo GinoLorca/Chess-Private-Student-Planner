@@ -766,6 +766,9 @@ function mutationFns(qc: QueryClient) {
 /** A position's dot (red, yellow, green): its key in the offline queue. */
 export const PUZZLE_STATUS_KEY = ['puzzle-status'] as const
 
+/** Settings (the theme, pieces, board colours, usernames): their key in the offline queue. */
+export const SETTINGS_SAVE_KEY = ['settings-save'] as const
+
 /** Called once on the client: lets changes saved on the device send themselves later. */
 export function registerOfflineMutations(qc: QueryClient) {
   const fns = mutationFns(qc)
@@ -781,6 +784,7 @@ export function registerOfflineMutations(qc: QueryClient) {
       return api.updatePuzzle(puzzle.id, { status })
     },
   })
+  qc.setMutationDefaults([...SETTINGS_SAVE_KEY], { mutationFn: (patch: unknown) => api.updateUserSettings(patch as api.SettingsPatch) })
   qc.setMutationDefaults(['puzzle'], {
     mutationFn: (patch: unknown, context) => api.updatePuzzle(String(context.mutationKey?.[1] ?? ''), patch as api.PuzzlePatch),
   })

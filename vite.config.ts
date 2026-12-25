@@ -61,10 +61,11 @@ export default defineConfig({
             options: { cacheName: 'theme-art', expiration: { maxEntries: 60 }, cacheableResponse: { statuses: [200] } },
           },
           {
-            // Move sounds, each theme's own included: kept once heard. Apart
+            // Move sounds, each theme's own included: kept once heard, and
+            // checked for a newer one (a re-import) each time after. Apart
             // from the engine, so a run through the themes can't push it out.
             urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/sounds/'),
-            handler: 'CacheFirst',
+            handler: 'StaleWhileRevalidate',
             options: { cacheName: 'sounds', expiration: { maxEntries: 200 }, cacheableResponse: { statuses: [200] } },
           },
           {

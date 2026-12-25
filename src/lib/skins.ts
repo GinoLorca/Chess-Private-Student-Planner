@@ -25,7 +25,7 @@ export const FOLDER_SKIN = 'folder'
 // Folder is the app's own; every other skin is a Chess Arcade theme, generated
 // by scripts/import-arcade-themes.mjs (see src/lib/arcadeThemes.generated.ts).
 export const SKINS: Skin[] = [
-  { id: FOLDER_SKIN, label: 'Folder', description: 'Manila folders, index cards, a sticky note. The default.', suggestedPieceSet: 'bauhaus' },
+  { id: FOLDER_SKIN, label: 'Folder', description: 'Manila folders, index cards, a sticky note. The default.', suggestedPieceSet: 'classic' },
   ...ARCADE_THEMES.map(({ id, label, description, suggestedPieceSet, dark, art }) => ({ id, label, description, suggestedPieceSet, dark, art })),
 ]
 
@@ -47,6 +47,22 @@ export function applySkin(id: string) {
   }
 }
 
+const fetched = new Set<string>()
+
+/**
+ * Fetch the pictures of the theme that's on, once a launch, when the page is
+ * quiet. The service worker keeps them, so the theme is whole with no
+ * connection, by day and by night, not only the pictures seen so far.
+ */
+export function keepPictures(id: string) {
+  if (fetched.has(id) || !navigator.serviceWorker?.controller) return
+  fetched.add(id)
+  const pictures = ARCADE_THEMES.find((t) => t.id === id)?.pictures ?? []
+  setTimeout(() => {
+    for (const url of pictures) void fetch(url).catch(() => {}) // no connection: the ones already kept stay
+  }, 3000)
+}
+
 // ---------------------------------------------------------------------------
 // The pieces a skin comes with: the ones last used with it, as this device saw
 // them, else the set Chess Arcade pairs with it. So trying a theme on and going
@@ -64,9 +80,13 @@ function readSkinPieces(): Record<string, unknown> {
   }
 }
 
-export function rememberPieces(skin: string, pieceSetId: string) {
+/** `picked`: chosen here just now, rather than arrived with the account's settings. */
+export function rememberPieces(skin: string, pieceSetId: string, picked = false) {
   const saved = readSkinPieces()
   if (saved[skin] === pieceSetId) return
+  // A theme put on by a device that didn't know the pieces used with it arrives with the set it
+  // suggests; that says nothing about the ones picked here.
+  if (!picked && saved[skin] && SKINS.find((s) => s.id === skin)?.suggestedPieceSet === pieceSetId) return
   try {
     localStorage.setItem(SKIN_PIECES_STORAGE_KEY, JSON.stringify({ ...saved, [skin]: pieceSetId }))
   } catch {

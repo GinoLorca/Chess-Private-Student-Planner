@@ -165,7 +165,7 @@ const Square = memo(function Square({
       style={SQUARE_LINE}
     >
       {last && <div className={clsx('board-last absolute inset-0', last)} />}
-      {highlight && <div className="board-hl absolute inset-0" style={{ ...(profiled ? profiledHighlight(highlight) : { background: highlight }), '--hl': solid(highlight) } as CSSProperties} />}
+      {highlight && <div className="board-hl absolute inset-0" style={{ ...(profiled ? profiledHighlight(highlight) : { background: highlight }), '--hl': solid(highlight), '--hl-halo': haloFor(highlight) } as CSSProperties} />}
       {selected && <div className="absolute inset-0" style={SELECTED} />}
       {Piece && (
         <div className="board-piece absolute inset-[6%]">
@@ -186,7 +186,7 @@ const Square = memo(function Square({
   )
 })
 
- /** A highlight with a profile on: 70% (black 55%) so each colour keeps its own on a coloured square, ringed and haloed. */
+/** A highlight with a profile on: 70% (black 55%) so each colour keeps its own on a coloured square, ringed and haloed. */
 function profiledHighlight(color: string): CSSProperties {
   // Only the pen colours (a highlight's colour with its 40% alpha); anything else the app paints stays as given.
   if (!/^#[0-9a-f]{8}$/i.test(color)) return { background: color }
@@ -196,4 +196,4 @@ function profiledHighlight(color: string): CSSProperties {
 }
 
 const SQUARE_LINE: CSSProperties = { boxShadow: 'inset 0 0 0 0.14cqw var(--board-line)' }
-const SELECTED: CSSProperties = { boxShadow: 'inset 0 0 0 0.35em var(--board-select)' }
+const SELECTED: CSSProperties = { boxShadow: 'inset 0 0 0 0.35em var(--board-select), inset 0 0 0 calc(0.35em + 1.5px) var(--board-select-edge)' }

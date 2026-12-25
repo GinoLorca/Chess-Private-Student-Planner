@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, type ReactNode } from 'r
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../auth/AuthProvider'
 import * as api from '../lib/data'
-import { keys } from '../lib/queries'
+import { SETTINGS_SAVE_KEY, keys } from '../lib/queries'
 import {
   DEFAULT_PIECE_SET,
   PIECE_SETS,
@@ -12,7 +12,7 @@ import {
   type PieceRenderers,
 } from '../lib/pieceSets'
 import { DEFAULT_BOARD_THEME, applyBoardColors, clearBoardColors, resolveBoard } from '../lib/boardThemes'
-import { FOLDER_SKIN, applySkin, isSkinId, piecesFor, rememberPieces } from '../lib/skins'
+import { FOLDER_SKIN, applySkin, isSkinId, keepPictures, piecesFor, rememberPieces } from '../lib/skins'
 import { setSoundSkin, unlockSounds } from '../analysis/sound'
 import type { CustomBoard, CustomPieceSet, UserSettings } from '../types/domain'
 
@@ -58,6 +58,10 @@ export function PieceSetProvider({ children }: { children: ReactNode }) {
   })
 
   const update = useMutation({
+    // In the offline queue: a theme picked with no connection is kept on the device and sent later,
+    // even if the app is closed in between (registerOfflineMutations), in the order they were picked.
+    mutationKey: SETTINGS_SAVE_KEY,
+    scope: { id: 'settings' },
     mutationFn: (patch: api.SettingsPatch) => api.updateUserSettings(patch),
     onMutate: async (patch) => {
       await qc.cancelQueries({ queryKey: keys.settings })
@@ -72,7 +76,8 @@ export function PieceSetProvider({ children }: { children: ReactNode }) {
       return { prev }
     },
     onError: (_e, _v, ctx) => qc.setQueryData(keys.settings, ctx?.prev ?? null),
-    onSettled: () => qc.invalidateQueries({ queryKey: keys.settings }),
+    // With another change still to send, the server's copy is older than what's shown.
+    onSettled: () => (qc.isMutating({ mutationKey: SETTINGS_SAVE_KEY }) > 1 ? undefined : qc.invalidateQueries({ queryKey: keys.settings })),
   })
 
   const settings = settingsQuery.data ?? null
@@ -102,16 +107,26 @@ export function PieceSetProvider({ children }: { children: ReactNode }) {
   }, [skin, settings])
 
   const loaded = settingsQuery.isSuccess
+  // A theme this copy of the app doesn't have yet shows as Folder: its pieces aren't Folder's.
+  const known = !settings?.skin || isSkinId(settings.skin)
   useEffect(() => {
-    if (loaded) rememberPieces(skin, pieceSetId)
-  }, [skin, pieceSetId, loaded])
+    if (loaded && known) rememberPieces(skin, pieceSetId)
+  }, [skin, pieceSetId, loaded, known])
+
+  // All of the theme's pictures (day, night, the board), so it's whole at a lesson with no connection.
+  useEffect(() => {
+    if (loaded) keepPictures(skin)
+  }, [skin, loaded])
 
   const value = useMemo<VisualsContextValue>(
     () => ({
       pieceSetId,
       pieces,
       customSets,
-      setPieceSetId: (id) => update.mutate({ piece_set: id }),
+      setPieceSetId: (id) => {
+        rememberPieces(skin, id, true)
+        update.mutate({ piece_set: id })
+      },
       boardTheme,
       customBoard,
       setBoardTheme: (id, custom) => update.mutate(custom ? { board_theme: id, custom_board: custom } : { board_theme: id }),

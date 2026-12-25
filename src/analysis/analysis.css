@@ -35,7 +35,7 @@
 }
 .rl-analysis button:hover { background: var(--card-hover); }
 .rl-analysis button:disabled { opacity: 0.45; cursor: default; }
-.rl-analysis button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.rl-analysis button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent, #fff); font-weight: 600; }
 .rl-analysis button.danger:hover { border-color: var(--red); color: var(--red); }
 /* The arrow colour profile's label (components/board/ArrowProfileLabel) is text, not one of the board's buttons. */
 .rl-analysis button.arrow-profile-label,
@@ -266,7 +266,7 @@
   flex: 1; background: transparent; border: none; color: var(--muted);
   font-weight: 600; font-size: 13.5px; padding: 6px 10px; border-radius: 7px;
 }
-.rl-analysis .side-tabs button.active { background: var(--accent-dim); color: #fff; }
+.rl-analysis .side-tabs button.active { background: var(--accent-dim); color: var(--on-accent-dim, #fff); }
 .rl-analysis .side-tabs-panel h3 { margin-top: 0; }
 .rl-analysis .engine-line {
   display: flex; gap: 10px; align-items: baseline; padding: 7px 8px; border-radius: 8px;
@@ -330,7 +330,7 @@
   font-weight: 600; font-size: 14px; color: var(--text);
 }
 .rl-analysis button.mt-move:hover { background: var(--card-hover); }
-.rl-analysis button.mt-move.current { background: var(--accent); color: #fff; }
+.rl-analysis button.mt-move.current { background: var(--accent); color: var(--on-accent, #fff); }
 
 /* The move list's menu opens in a layer of its own over the page. */
 .rl-analysis-portal .menu-scrim { position: fixed; inset: 0; z-index: 70; }

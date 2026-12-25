@@ -874,7 +874,7 @@ function PuzzleView({
         </div>
         </LevelMarks>
         {showing && <LineBar demo={demo} puzzle={puzzle} className="mt-2" />}
-        <Caption className="mt-2 flex lg:hidden" dot={dot} position={position} label={revealed && !notesHidden ? puzzle.label : ''} toMove={toMove} />
+        <Caption className="wall-plate mt-2 flex lg:hidden" dot={dot} position={position} label={revealed && !notesHidden ? puzzle.label : ''} toMove={toMove} />
         <ArrowProfileLabel className="mt-1 block px-1 sm:hidden" />
       </div>
 
@@ -1083,7 +1083,7 @@ function PuzzleView({
             href={puzzle.reference_url}
             target="_blank"
             rel="noreferrer"
-            className="block px-1 text-[13px] font-medium text-accent underline-offset-2 hover:underline"
+            className="block px-1 text-[13px] font-medium text-accent-on-bg underline-offset-2 hover:underline"
           >
             {puzzle.reference_label || puzzle.reference_url}
             <ExternalLink size={12} className="ml-1 inline-block align-[-1px]" />

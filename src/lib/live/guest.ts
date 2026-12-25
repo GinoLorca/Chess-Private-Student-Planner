@@ -39,6 +39,8 @@ const CHILD_ANSWER_AFTER = 3500
 const CHILD_PACE = 500
 /** A coach's device starting up asks three times in a row. */
 const HAVE_EVERY = 1000
+/** No sign of the coach's device for a while: it may be behind Zoom, where it only answers. */
+const CHILD_ALONE_EVERY = 60_000
 
 /**
  * `connecting`: no connection yet. `waiting`: connected, no board yet (the
@@ -296,10 +298,18 @@ export function createGuest({ me, own = false, before = null, now, send, onChang
     refresh()
   }
 
+  /** How often the page speaks. A group's pages left open say next to nothing: they hear it when there's a lesson again. */
+  function pace() {
+    if (!state?.group) return HELLO_EVERY
+    if (owed) return CHILD_PACE / 2
+    if (state.ended) return Infinity
+    if (phase() === 'idle') return CHILD_ALONE_EVERY
+    return isIn() ? CHILD_HELLO_EVERY : REPEAT_EVERY
+  }
+
   /** A couple of times a second. */
   function tick() {
-    const every = !state?.group ? HELLO_EVERY : owed ? CHILD_PACE / 2 : isIn() ? CHILD_HELLO_EVERY : REPEAT_EVERY
-    if (joined && since(helloAt) >= every) hello()
+    if (joined && since(helloAt) >= pace()) hello()
     if (joined && since(actsAt) >= REPEAT_EVERY) acts()
     refresh()
   }

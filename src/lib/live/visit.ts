@@ -1,7 +1,8 @@
 import type { Marks, Place } from './board.ts'
 import { freshStart } from './fresh.ts'
+import { isName, seatOf } from './group.ts'
 import { createGuest, type Guest, type GuestSave, type GuestView } from './guest.ts'
-import { VERSION, parse } from './protocol.ts'
+import { VERSION, parse, parseChild } from './protocol.ts'
 import { onTick } from './ticker.ts'
 import { openWire, type Wire, type WireServer } from './wire.ts'
 
@@ -24,35 +25,37 @@ const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte
 // ---------- Kept in this tab, for as long as the page is out of sight ----------
 // A phone may shut the page down while Zoom is in front. Opened again it has the
 // board at once, and what the student did last, even with the coach's device out
-// of reach. Checked as strictly as what comes over the network.
+// of reach. In a group it's kept in sight too: who the child is and their move
+// are there however the page came to load again. Checked as strictly as what
+// comes over the network.
 
 const KEY = 'live-visit'
 /** Any later and it's another lesson. */
 const KEPT_FOR = 3600_000
 
-function keep(room: string, save: GuestSave | null) {
-  try {
-    if (save) sessionStorage.setItem(KEY, JSON.stringify({ room, ...save }))
-    else sessionStorage.removeItem(KEY)
-  } catch {
-    // then the board comes from the coach's device
-  }
-}
-function kept(room: string): GuestSave | null {
-  try {
-    const raw = JSON.parse(sessionStorage.getItem(KEY) ?? 'null')
-    const ago = Date.now() - raw?.heardAt
-    if (raw?.room !== room || !(ago >= 0 && ago < KEPT_FOR)) return null
-    const state = parse(raw.state)
-    const acts = parse({ v: VERSION, t: 'acts', me: raw.me, list: raw.pending })
-    return state?.t === 'state' && acts?.t === 'acts' ? { me: acts.me, state, heardAt: raw.heardAt, pending: acts.list } : null
-  } catch {
-    return null
+function parseSave(raw: unknown, room: string): GuestSave | null {
+  const x = raw as Partial<GuestSave & { room: string }> | null
+  const ago = Date.now() - Number(x?.heardAt)
+  if (!x || x.room !== room || !(ago >= 0 && ago < KEPT_FOR)) return null
+  const state = parse(x.state)
+  const acts = parse({ v: VERSION, t: 'acts', me: x.me, list: x.pending })
+  if (state?.t !== 'state' || acts?.t !== 'acts') return null
+  const child = x.who ? parseChild({ ...x.who, answer: x.mine ?? null }) : null
+  return {
+    me: acts.me,
+    state,
+    heardAt: Number(x.heardAt),
+    pending: acts.list,
+    ...(child && { who: { lesson: child.lesson, name: child.name, seat: seatOf(child.name) } }),
+    ...(child?.answer && { mine: child.answer }),
   }
 }
 
+/** The first name typed last on this device: for the next group lesson one tap is enough. */
+const NAME = 'live-name'
+
 /** `own`: the coach's own look at the page. */
-export function createVisit(server: WireServer | null, room: string, own: boolean) {
+export function createVisit(server: WireServer | null, room: string, own: boolean, storage: { device: () => Storage; tab: () => Storage } = { device: () => localStorage, tab: () => sessionStorage }) {
   const listeners = new Set<() => void>()
   let guest: Guest
   let wire: Wire | null = null
@@ -61,17 +64,34 @@ export function createVisit(server: WireServer | null, room: string, own: boolea
   let view: VisitView
 
   const inSight = () => document.visibilityState === 'visible'
-  const keepWhileHidden = () => keep(room, inSight() ? null : guest.save())
+
+  // Storage can be full or off: then the board comes from the coach's device, and the name is typed again.
+  function keep(save: GuestSave | null) {
+    try {
+      if (save) storage.tab().setItem(KEY, JSON.stringify({ room, ...save }))
+      else storage.tab().removeItem(KEY)
+    } catch {
+      // see above
+    }
+  }
+  function kept(): GuestSave | null {
+    try {
+      return parseSave(JSON.parse(storage.tab().getItem(KEY) ?? 'null'), room)
+    } catch {
+      return null
+    }
+  }
+  const keepIfNeeded = () => keep(inSight() && !guest.view().group ? null : guest.save())
 
   function refresh() {
     view = { ...guest.view(), closed: wire === null }
-    if (!inSight()) keepWhileHidden()
+    if (!inSight() || view.group) keepIfNeeded()
     listeners.forEach((fn) => fn())
   }
 
   function join() {
     if (wire) return
-    guest = createGuest({ me: newId(), own, before: kept(room), now: () => Date.now(), send: (msg) => wire?.send(msg), onChange: refresh })
+    guest = createGuest({ me: newId(), own, before: kept(), now: () => Date.now(), send: (msg) => wire?.send(msg), onChange: refresh })
     wire = openWire(server, room, {
       joined: (on) => guest.wire(on),
       message: (raw) => {
@@ -81,7 +101,7 @@ export function createVisit(server: WireServer | null, room: string, own: boolea
       stuck: (connect) => void freshStart(server, connect),
     })
     guest.away(!inSight())
-    keepWhileHidden()
+    keepIfNeeded()
     usedAt = Date.now()
     rest = onTick(() => {
       guest.tick()
@@ -101,7 +121,7 @@ export function createVisit(server: WireServer | null, room: string, own: boolea
 
   const looked = () => {
     guest.away(!inSight())
-    keepWhileHidden()
+    keepIfNeeded()
     if (!inSight()) return
     usedAt = Date.now()
     join()
@@ -110,7 +130,7 @@ export function createVisit(server: WireServer | null, room: string, own: boolea
   window.addEventListener('pageshow', looked)
   window.addEventListener('pagehide', () => {
     guest.away(true)
-    keep(room, guest.save())
+    keep(guest.save())
   })
   join()
 
@@ -124,6 +144,29 @@ export function createVisit(server: WireServer | null, room: string, own: boolea
     play: (san: string, place: Place) => guest.play(san, place),
     marks: (patch: Partial<Marks>, place: Place) => guest.marks(patch, place),
     pick: (square: string | null) => guest.pick(square),
+    // In a group (guest.ts).
+    enter: (typed: string) => {
+      const who = guest.enter(typed) ? guest.view().group?.who : null
+      if (!who) return false
+      try {
+        storage.device().setItem(NAME, who.name)
+      } catch {
+        // then it's typed again next time
+      }
+      return true
+    },
+    /** The name that was typed last on this device. It's nowhere else. */
+    knownName: (): string | null => {
+      try {
+        const name = storage.device().getItem(NAME)
+        return isName(name) ? name : null
+      } catch {
+        return null
+      }
+    },
+    answer: (san: string) => guest.answer(san),
+    done: () => guest.done(),
+    why: (text: string) => guest.why(text),
     oops: (message: string | null) => guest.oops(message),
   }
 }

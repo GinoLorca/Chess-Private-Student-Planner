@@ -1,15 +1,17 @@
 import type { SolveLook } from '../shareSolve.ts'
 import { boardId, newBoard, playAlong, type LiveBoard, type Marks, type Place, type Side } from './board.ts'
 import { freshStart } from './fresh.ts'
+import { newGroup, type Seat } from './group.ts'
 import { createHost, type Host, type HostPhase, type HostSave, type HostStart, type HostView } from './host.ts'
-import { compareClaims, parse, parseAcks, parseBoard, parseClaim, parseLook, type Claim } from './protocol.ts'
+import { GROUP_VERSION, VERSION, compareClaims, parse, parseAcks, parseBoard, parseClaim, parseGroup, parseLook, type Claim } from './protocol.ts'
 import { onTick } from './ticker.ts'
 import { openWire, type Wire, type WireServer } from './wire.ts'
 
 // ---------------------------------------------------------------------------
-// The coach's live lesson: one board shared with one student. It belongs to
-// no screen, so it goes on while the coach moves about the app, and it's kept
-// on the device after every change, so a reload carries on where it was.
+// The coach's live lesson: one board shared with one student, or with a group
+// (which has a room of its own, as a student has). It belongs to no screen, so
+// it goes on while the coach moves about the app, and it's kept on the device
+// after every change, so a reload carries on where it was.
 //
 // The board itself, who has it and what's said about it are the engine's
 // (host.ts). Here is what the engine doesn't know: which position of which
@@ -23,6 +25,8 @@ export interface LiveStudent {
   id: string
   name: string
 }
+/** All groups share one link. */
+export const GROUP: LiveStudent = { id: 'group', name: 'Group' }
 
 /** A position of the coach's, to go on the shared board. Only `start` and `side` are ever sent. */
 export interface LivePosition {
@@ -42,6 +46,8 @@ export interface LivePosition {
 /** The lesson as the app's screens need it: changes only now and then. What's on the board and who's there is `view()`. */
 export interface LiveInfo {
   student: LiveStudent
+  /** With a group: who's in it and the question are in `view().group`. */
+  group: boolean
   room: string
   phase: Exclude<HostPhase, 'ended'>
   /** Taking the board over from another device. */
@@ -114,14 +120,18 @@ function parsePosition(x: unknown): LivePosition | null {
   return { key: x.key, start: x.start, side: x.side === 'b' ? 'b' : 'w', step: typeof x.step === 'number' ? x.step : 0, href: x.href, name: x.name }
 }
 
-/** What was kept, checked as strictly as what comes over the network; null for anything that isn't right. */
+/**
+ * What was kept, checked as strictly as what comes over the network; null for anything that isn't right.
+ * (With a group in it, it says so: an app from before groups leaves it alone.)
+ */
 function parseKept(raw: unknown): Kept | null {
-  if (!isObj(raw) || raw.v !== 1 || !text(raw.room) || !/^[a-z0-9]{6,32}$/.test(raw.room) || !isObj(raw.student) || !text(raw.student.id) || !text(raw.student.name) || !isObj(raw.host)) return null
+  if (!isObj(raw) || (raw.v !== VERSION && raw.v !== GROUP_VERSION) || !text(raw.room) || !/^[a-z0-9]{6,32}$/.test(raw.room) || !isObj(raw.student) || !text(raw.student.id) || !text(raw.student.name) || !isObj(raw.host)) return null
   const h = raw.host
   const claim = parseClaim(h)
   const board = parseBoard(h.board)
   const acks = parseAcks(h.acks)
-  if (!claim || !board || !acks || typeof h.seq !== 'number' || typeof raw.startedAt !== 'number' || typeof raw.usedAt !== 'number') return null
+  const group = raw.v === GROUP_VERSION ? parseGroup(h.group) : undefined
+  if (!claim || !board || !acks || group === null || typeof h.seq !== 'number' || typeof raw.startedAt !== 'number' || typeof raw.usedAt !== 'number') return null
   const positions = new Map<string, LivePosition>()
   for (const [id, x] of mapOf(raw.positions)) {
     const p = parsePosition(x)
@@ -139,11 +149,12 @@ function parseKept(raw: unknown): Kept | null {
     positions,
     boards: mapOf(raw.boards),
     sides,
-    host: { ...claim, seq: h.seq, board, acks, heard: typeof h.heard === 'number' ? h.heard : null, replaced: h.replaced === true, chosen: h.chosen === true },
+    host: { ...claim, seq: h.seq, board, acks, heard: typeof h.heard === 'number' ? h.heard : null, replaced: h.replaced === true, chosen: h.chosen === true, ...(group && { group }) },
   }
 }
 
 export interface LiveStart {
+  /** GROUP for a group. */
   student: LiveStudent
   room: string
   position: LivePosition
@@ -187,7 +198,7 @@ export function createLive(server: WireServer | null, storage: { device: () => S
     // Only what this very page runs: one that's looking on must not write over the one that does.
     if (!host || s !== current || host.host !== s.me || (!always && isLater(host))) return
     const { room, student, startedAt, usedAt, justMe, positions, boards, sides } = s
-    const kept = { v: 1, room, student, startedAt, usedAt, justMe, look: s.look, positions: Object.fromEntries(positions), boards: Object.fromEntries(boards), sides: Object.fromEntries(sides), host }
+    const kept = { v: host.group ? GROUP_VERSION : VERSION, room, student, startedAt, usedAt, justMe, look: s.look, positions: Object.fromEntries(positions), boards: Object.fromEntries(boards), sides: Object.fromEntries(sides), host }
     try {
       storage.device().setItem(KEY, JSON.stringify(kept))
       storage.tab().setItem(TAB, s.me)
@@ -309,6 +320,7 @@ export function createLive(server: WireServer | null, storage: { device: () => S
     const v = s.host.view()
     return {
       student: s.student,
+      group: v.group !== null,
       room: s.room,
       phase: v.phase === 'ended' ? 'elsewhere' : v.phase,
       taking: v.taking,
@@ -357,7 +369,7 @@ export function createLive(server: WireServer | null, storage: { device: () => S
       return kept !== null && !kept.host.replaced && Date.now() - kept.usedAt < FORGET_AFTER
     },
 
-    /** Share a position with a student, from its start. One lesson at a time: any other ends. */
+    /** Share a position with a student or a group, from its start. One lesson at a time: any other ends. */
     goLive: ({ student, room, position }: LiveStart) => {
       api.end()
       for (const s of [...ending]) if (s.room === room) close(s)
@@ -365,10 +377,12 @@ export function createLive(server: WireServer | null, storage: { device: () => S
       const lesson: Opening = { room, student, startedAt: now, usedAt: now, justMe: false, look, positions: new Map(), boards: new Map(), sides: new Map() }
       const board = newBoard(boardId(room, position.key, position.start), position.start, position.side)
       lesson.positions.set(board.id, position)
-      const s = open(lesson, { board, chosen: true })
+      // Every group lesson has an id of its own: a name is given for one lesson.
+      const group = student.id === GROUP.id && { group: newGroup(newId()) }
+      const s = open(lesson, { board, chosen: true, ...group })
       current = s
       // Kept from the first moment: reloaded within the second, it still goes live.
-      s.saved = { epoch: 0, host: s.me, over: [], seq: 0, board, acks: {}, heard: null, replaced: false, chosen: true }
+      s.saved = { epoch: 0, host: s.me, over: [], seq: 0, board, acks: {}, heard: null, replaced: false, chosen: true, ...group }
       keep(s, true)
       tell()
     },
@@ -439,9 +453,16 @@ export function createLive(server: WireServer | null, storage: { device: () => S
     marks: (patch: Partial<Marks>, place?: Place) => act((host) => host.marks(patch, place)),
     side: (side: Side) => {
       const at = info?.at
-      if (current && at) put(current.sides, at.key, side)
+      // (While a question is open the board stays as it is.)
+      if (current && at && !view?.group?.round?.open) put(current.sides, at.key, side)
       return act((host) => host.side(side))
     },
+    // With a group (what each does is in host.ts); false when it can't be done now.
+    ask: () => act((host) => host.ask()),
+    stop: () => act((host) => host.stop()),
+    again: () => act((host) => host.again()),
+    call: (seat: Seat | null) => act((host) => host.call(seat)),
+    reveal: (san: string) => act((host) => host.reveal(san)),
     look: (next: SolveLook) => {
       look = next
       if (!current) return

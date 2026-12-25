@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { Chess } from 'chess.js'
 import { boardId, fenOf, newBoard, type LiveBoard, type Marks } from '../src/lib/live/board.ts'
+import { newGroup } from '../src/lib/live/group.ts'
 import { createGuest, type Guest, type GuestSave } from '../src/lib/live/guest.ts'
 import { createHost, type Host, type HostSave, type HostStart } from '../src/lib/live/host.ts'
 import { parse, type Msg } from '../src/lib/live/protocol.ts'
@@ -76,7 +77,7 @@ export class Coach extends Device {
   }
   /** With a student, or with a group (a lesson of that name). */
   goLive(board: LiveBoard, group?: string) {
-    return this.open({ board, chosen: true, ...(group !== undefined && { group }) })
+    return this.open({ board, chosen: true, ...(group !== undefined && { group: newGroup(group) }) })
   }
   reload() {
     this.host = null

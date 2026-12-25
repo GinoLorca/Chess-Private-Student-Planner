@@ -158,8 +158,8 @@ export interface HostStart {
   chosen?: boolean
   /** Extra time to listen for another device first (this page isn't the one that was running the board). */
   patience?: number
-  /** A new lesson with a group: its id. */
-  group?: string
+  /** A new lesson with a group: nobody in it yet. */
+  group?: Group
 }
 
 interface Page {
@@ -252,7 +252,7 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
   let undo: { board: LiveBoard; at: number; view: NonNullable<HostView['undo']> } | null = null
 
   // ---------- The group ----------
-  let group: Group | null = saved?.group ?? (start.group ? groups.newGroup(start.group) : null)
+  let group: Group | null = saved?.group ?? start.group ?? null
   /** What was last told about it. */
   let toldGroup = ''
 

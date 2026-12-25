@@ -20,7 +20,8 @@ Object.assign(page, {
     return beats.at(-1)
   },
 })
-const { createLive } = await import('../src/lib/live/session.ts')
+const { createLive, GROUP } = await import('../src/lib/live/session.ts')
+const { createVisit } = await import('../src/lib/live/visit.ts')
 const { openWire } = await import('../src/lib/live/wire.ts')
 const { liveLink, liveRoom, roomFor, knownRoom } = await import('../src/lib/live/room.ts')
 
@@ -36,6 +37,10 @@ class Line extends BroadcastChannel {
   }
   postMessage(msg: unknown) {
     if (!this.gone) super.postMessage(msg)
+  }
+  close() {
+    this.gone = true
+    super.close()
   }
 }
 Object.assign(globalThis, { BroadcastChannel: Line })
@@ -418,6 +423,188 @@ test('the coach’s live lesson', { concurrency: true }, async (t) => {
     assert.equal(live.view(), calm, 'nothing happened, nothing is drawn again')
     live.end()
     s.close()
+  })
+})
+
+// ---------- A group ----------
+
+/** A child's page as the app runs it: with what it keeps in its tab, and on the device. */
+const childPage = (room: string, device: Store = storage(), tab: Store = storage()) => createVisit(null, room, false, { device: () => device, tab: () => tab })
+type ChildPage = ReturnType<typeof childPage>
+const mineOf = (p: ChildPage) => {
+  const g = p.view().group
+  assert(g, 'the page isn’t in a group')
+  return g
+}
+const namesOf = (live: App) => live.view()?.group?.children.map((c) => c.name) ?? []
+
+test('a group lesson, as the app runs it', { concurrency: true }, async (t) => {
+  await t.test('names, a question, the coach’s app and a child’s page loaded again in the middle of it', async () => {
+    const room = newRoom()
+    const [device, tab, phone, phoneTab] = [storage(), storage(), storage(), storage()]
+    let live = app(device, tab)
+    const coachLine = lines.length
+    live.goLive({ student: GROUP, room, position: at(1) })
+    assert.equal(live.info()?.group, true)
+    assert.equal(live.info()?.student.name, 'Group')
+    assert.equal(JSON.parse(device.map.get('live-lesson')!).v, 2, 'an app from before groups leaves it alone')
+    const miaLine = lines.length
+    let mia = childPage(room, phone, phoneTab)
+    const leo = childPage(room)
+    await until('both have the board', () => [mia, leo].every((p) => p.view().group && p.view().board?.start === START), SOON)
+    assert.equal(mia.knownName(), null)
+    assert.equal(mia.enter(' ! '), false)
+    assert.equal(mia.knownName(), null)
+    assert(mia.enter('Mia'))
+    assert(leo.enter('Leo'))
+    assert.equal(mia.knownName(), 'Mia')
+    await until('both are on the list', () => namesOf(live).length === 2, 2000)
+    assert(live.ask())
+    assert.equal(live.play('e4'), false, 'the board stands still while a question is open')
+    await until('the question is there', () => mineOf(mia).round?.open === true && mineOf(leo).round?.open === true, 1000)
+    assert(mia.answer('e4'))
+    assert(mia.why('It takes the middle'))
+    assert(mia.done())
+    await until('Mia’s move is in', () => live.view()?.group?.sent === 1 && mineOf(mia).isIn, 2000)
+
+    // Both pages gone from one moment to the next.
+    goneSince(miaLine)
+    mia = childPage(room, phone, phoneTab)
+    assert.deepEqual([mineOf(mia).who?.name, mineOf(mia).move, mineOf(mia).why, mineOf(mia).sent], ['Mia', 'e4', 'It takes the middle', true], 'at once, before a word was heard')
+    goneSince(coachLine)
+    live = app(device, tab)
+    live.resume()
+    assert.deepEqual([live.info()?.group, live.info()?.phase, namesOf(live)], [true, 'starting', namesOf(live)])
+    assert.equal(namesOf(live).length, 2)
+    assert(leo.answer('d4'))
+    await until('live again, with both moves', () => is(live, 'live') && live.view()?.group?.of === 2 && Object.keys(live.view()?.group?.round?.answers ?? {}).length === 2, SOON)
+    assert(live.stop())
+    const seat = live.view()!.group!.children.find((c) => c.name === 'Mia')!.seat
+    assert(live.call(seat))
+    await until('Mia is at the board', () => mineOf(mia).turn?.mine === true && mineOf(leo).round?.up?.san === 'e4', 1000)
+    assert.equal(live.view()?.group?.round?.answers[seat].why, 'It takes the middle')
+    assert(mia.play('e5', { id: mia.view().board!.id, at: 1, moves: 'e4' }))
+    await until('Mia’s move on the board is on the coach’s', () => live.view()?.board.sans.join() === 'e4,e5', 1000)
+    assert.deepEqual(live.view()?.undo, null)
+    assert(live.reveal('d4'))
+    await until('the answer', () => mineOf(leo).round?.answer === 'd4', 1000)
+
+    // Over: nothing is left on the coach's device, and on the child's only the child's own name.
+    live.end()
+    assert.equal(device.map.size, 0)
+    await until('the children know', () => mia.view().phase === 'ended' && leo.view().phase === 'ended', 2000)
+    assert.deepEqual([...phoneTab.map.keys()], [])
+    assert.deepEqual([...phone.map.entries()], [['live-name', 'Mia']])
+
+    // Next week, on the same link.
+    live = app(device, tab)
+    live.goLive({ student: GROUP, room, position: at(2) })
+    await until('a lesson again', () => mia.view().phase === 'live' && mia.view().board?.start === ENDING, SOON)
+    assert.equal(mineOf(mia).who, null, 'nobody walks in without a tap')
+    assert.deepEqual(namesOf(live), [])
+    assert(mia.enter(mia.knownName()!))
+    await until('Mia is in', () => namesOf(live).join() === 'Mia', 2000)
+    live.end()
+  })
+
+  await t.test('another device takes over in the middle of a question; a lesson with a student ends the group’s', async () => {
+    const [room, other] = [newRoom(), newRoom()]
+    const ipad = app(storage())
+    ipad.goLive({ student: GROUP, room, position: at(1) })
+    const mia = childPage(room)
+    await until('there', () => mia.view().group !== null, SOON)
+    mia.enter('Mia')
+    await until('on the list', () => namesOf(ipad).length === 1, 2000)
+    ipad.ask()
+    await until('asked', () => mineOf(mia).round?.open === true, 1000)
+    mia.answer('Nf3')
+    await until('in', () => mineOf(mia).isIn, 2000)
+    const mac = app(storage())
+    mac.goLive({ student: GROUP, room, position: at(2) })
+    await until('the Mac is told of the iPad', () => is(mac, 'elsewhere'), SOON)
+    mac.takeOver()
+    await until('handed over, with the question and the move', () => is(mac, 'live') && is(ipad, 'elsewhere') && mac.view()?.group?.children[0]?.name === 'Mia' && Object.values(mac.view()?.group?.round?.answers ?? {})[0]?.moves[0] === 'Nf3', SOON)
+    assert.equal(mac.view()?.group?.round?.open, true)
+    assert.equal(mac.info()?.at, null)
+    mac.place(at(1))
+    assert.equal(mac.info()?.at?.key, 'p1')
+    // The coach's own choice of side for a position isn't put down while the board stands still.
+    assert.equal(mac.side('b'), false)
+    mac.stop()
+    mac.share(at(2))
+    mac.share(at(1))
+    assert.equal(mac.view()?.board.side, 'w')
+
+    mac.goLive({ student: JOJO, room: other, position: at(1) })
+    assert.deepEqual([mac.info()?.group, mac.view()?.group], [false, null])
+    await until('over for the group', () => mia.view().phase === 'ended', 2000)
+    mac.end()
+  })
+
+  await t.test('a copy that isn’t right counts as none; one from before the update opens as it was', () => {
+    const device = storage()
+    const live = app(device)
+    live.goLive({ student: GROUP, room: newRoom(), position: at(1) })
+    const good = JSON.parse(device.map.get('live-lesson')!) as { host: { group: object } } & Record<string, unknown>
+    live.end()
+    const open = (x: unknown) => {
+      device.map.set('live-lesson', JSON.stringify(x))
+      const next = app(device)
+      const running = next.running()
+      next.resume()
+      const group = next.info()?.group
+      next.end()
+      return [running, group]
+    }
+    assert.deepEqual(open(good), [true, true])
+    const group = good.host.group
+    for (const bad of [undefined, null, 7, {}, { ...group, children: 'x' }, { ...group, round: 3 }, { ...group, lesson: '' }]) assert.deepEqual(open({ ...good, host: { ...good.host, group: bad } }), [false, undefined], JSON.stringify(bad))
+    const { group: _, ...host } = good.host
+    assert.deepEqual(open({ ...good, v: 1, student: JOJO, host }), [true, false])
+    assert.deepEqual(open({ ...good, v: 3 }), [false, undefined])
+  })
+
+  await t.test('nothing can be kept on the child’s device: the lesson works all the same', async () => {
+    const none = () => {
+      throw new Error('storage is off')
+    }
+    const room = newRoom()
+    const live = app(storage())
+    live.goLive({ student: GROUP, room, position: at(1) })
+    const p = createVisit(null, room, false, { device: none, tab: none })
+    await until('there', () => p.view().group !== null, SOON)
+    assert.equal(p.knownName(), null)
+    assert(p.enter('Zoë'))
+    await until('on the list', () => namesOf(live).join() === 'Zoë', 2000)
+    live.end()
+  })
+
+  await t.test('what a page finds in its tab is checked', async () => {
+    const room = newRoom()
+    const [device, tab] = [storage(), storage()]
+    const live = app(storage())
+    live.goLive({ student: GROUP, room, position: at(1) })
+    const line = lines.length
+    const p = childPage(room, device, tab)
+    await until('there', () => p.view().group !== null, SOON)
+    p.enter('Ben')
+    const good = JSON.parse(tab.map.get('live-visit')!) as Record<string, unknown>
+    goneSince(line)
+    const again = (x: unknown, where = room) => {
+      const store = storage()
+      store.map.set('live-visit', typeof x === 'string' ? x : JSON.stringify(x))
+      const n = lines.length
+      const page = childPage(where, device, store)
+      goneSince(n)
+      return page.view().group?.who?.name
+    }
+    assert.equal(again(good), 'Ben')
+    assert.equal(again(good, newRoom()), undefined, 'another link')
+    for (const bad of ['{', 'null', '7', { ...good, heardAt: Date.now() - 2 * 3600_000 }, { ...good, heardAt: Date.now() + 60_000 }, { ...good, state: { v: 9 } }, { ...good, pending: 'x' }]) assert.equal(again(bad), undefined, JSON.stringify(bad).slice(0, 80))
+    for (const who of [null, 7, { lesson: 'x', name: '<b>' }, { lesson: '', name: 'Ben' }, { lesson: 'someotherlesson', name: 'Ben' }]) assert.equal(again({ ...good, who }), undefined, JSON.stringify(who))
+    device.map.set('live-name', '<img>')
+    assert.equal(childPage(newRoom(), device).knownName(), null)
+    live.end()
   })
 })
 

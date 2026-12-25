@@ -1118,6 +1118,31 @@ test('a page whose timers are asleep still counts as there', () => {
   together(coach, ...pages)
 })
 
+test('after the end the pages are silent, and back by themselves when there’s a lesson again', () => {
+  const { world, coach, host, pages } = lesson()
+  const count = (ms: number) => {
+    const before = world.sent
+    world.run(ms)
+    return world.sent - before
+  }
+  host.end()
+  world.run(5000)
+  assert.equal(count(30 * 60_000), 0)
+  // Ended by mistake: everyone's back as soon as the coach is live again.
+  coach.goLive(position(1), 'lesson2')
+  world.run(4500)
+  for (const p of pages) assert.deepEqual([p.view.phase, my(p).who, p.board.id], ['live', null, position(1).id])
+  // The coach's device gone for good: a word a minute, and the lesson goes on if it does come back.
+  coach.sleep()
+  world.run(20 * 60_000)
+  const alone = count(10 * 60_000) / 10 / pages.length
+  assert(alone <= 1.1, `${alone} a minute`)
+  assert.equal(pages[0].view.phase, 'idle')
+  coach.wake()
+  world.run(4000)
+  assert.deepEqual([pages[0].view.phase, coach.view.student], ['live', 'here'])
+})
+
 test('the pace: a group says little enough for the free plan', () => {
   // Supabase counts a message once when it's sent and once for everyone who gets it.
   const count = (run: () => void, world: World, ms: number) => {
@@ -1381,7 +1406,8 @@ function chaos(seed: number, devices: number) {
     p.guest.done()
   }
   world.run(3000)
-  const seated = kids.filter((p) => !my(p).full)
+  // (A row that has just come free is on the coach's list a moment before the child's page knows.)
+  const seated = kids.filter((p) => coach.view.group?.children.some((c) => c.seat === my(p).who?.seat))
   assert.deepEqual([coach.view.group?.sent, coach.view.group?.of], [new Set(seated.map((p) => my(p).who?.seat)).size, coach.view.group?.of])
   assert(h.stop())
   for (;;) {

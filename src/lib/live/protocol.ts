@@ -314,7 +314,7 @@ function parseSaid(x: unknown): Said | null {
   return moves?.length ? { round: x.round, k: x.k, moves, sent: x.sent, why: cleanWhy(x.why.slice(0, 1000)) } : null
 }
 
-function parseChild(x: unknown): ChildPart | null {
+export function parseChild(x: unknown): ChildPart | null {
   if (!isObj(x) || !isId(x.lesson) || !isName(x.name)) return null
   const answer = maybe(x.answer, parseSaid)
   return answer === undefined ? null : { lesson: x.lesson, name: x.name, answer }

@@ -8,6 +8,36 @@ How it works today is in the README; this is why it is the way it is.
 
 The live board the coach already has becomes a group's board: one link for every group lesson, and each child types a first name once. The coach presses “Ask for a move”; every child plays one move on a board of their own, taps a reason or writes a few words, and sends it, while only the coach sees who is thinking, who is in and what they played. The coach presses “Time’s up” and goes from child to child: that child's move comes up on everyone's board, and that child gets the pieces to show why. “Show the answer” plays it for all, with a star on the screens of those who found it, and the next question starts from there or from the next position. Points, a countdown and everyone's moves at once come later; one-to-one lessons stay exactly as they are, and nothing about a child is stored on a server.
 
+## What turned out differently
+
+Everything from the next heading on is the plan as it was agreed, before the building began. The app follows it, except for what's in this list; where the two differ, the list is right. (For the engine there's a list of its own at the end of “How the devices talk”.)
+
+On the coach's screen:
+
+- Once the answer has been shown, a tap on a name only hands over the pieces. That child's move doesn't come up again: the group has moved on.
+- No question is asked from “Just me”. The coach goes back to the group's board first, or sends what's there; otherwise the children would be asked about a board the coach isn't looking at.
+- One button is green at a time. When the other side's reply is next, it's that one (“Play 1… Kxf7 for the group”, on a phone just “Play 1… Kxf7”), and “Ask for a move” waits in white.
+- While a question is open, picking another level is the coach's own look too, like Next and the dots.
+- “1 of 5 is in”, “both are in”. The light at the top speaks of a child who has gone for a minute only; after that it's their row that says it. A page that was closed says “in another app”: that was its last word.
+- The words of the child at the board run on under the name, so all of them can be read. The tick is green in every theme, also in a red one.
+- “Everyone sees this” is never cut short. What doesn't fit beside it over the board is left out, or goes above it.
+
+On the children's screens:
+
+- “Keep Nxf7” is a button: after “Ask again” it sends the move once more, after “Change my move” it puts it back.
+- A reason that was tapped and words that were written go to the coach together.
+- “Send my move” turns into “✓ Sent”, and after Time's up into “Your move: Nxf7”, in the same place, so nothing moves under a finger. On a small screen the strip stays in sight while a child scrolls, and the page goes back to the top when it's their turn.
+- Names get their capital, and lose what can't be seen (an emoji leaves something behind). Written differently on two devices (“Zoë”, “zoe”), a name is shown as the last one wrote it. “Is that you on another screen?” is asked also when that child has gone meanwhile: the page can't tell.
+- Once the coach has played on from the question's position it says “Watch the board.”, also when they step back to it.
+- The coach's own look can go on without a name: “just look on”.
+- A page left open after the lesson falls silent instead of hanging up, and is there again by itself when the next lesson starts. (After three hours with nobody there it does hang up, as in a one-to-one lesson, until someone looks at it.)
+
+Known limits, besides the one at the end of the rules:
+
+- Someone who has the link and knows how to write messages by hand could upset a lesson, as in a one-to-one lesson. So the link is only for the groups.
+- One child on two devices, one of whose clocks runs ahead: a move made on the other one may not count as the later. The coach sees which move they have.
+- A lesson ended on one device can still be on another that was closed in the middle of it, for up to three hours. End, there too.
+
 ## A lesson, from start to end
 
 Example: Mia, Leo, Zoe, Ben and Ava, each on a device of their own. The lesson is in a Teach folder, White is to move, the recorded answer is 1. Nxf7. The coach has Lesson Desk beside Zoom on an iPad.
@@ -342,6 +372,19 @@ Clicker forward: a move still ahead on the board → step; open → stop (second
 Counted Supabase's way (once sent, once per receiver), in the trial: one-to-one 2 a second, 7,200 an hour, as today. Six children at this pace 14 a second at rest, about 55,000 in an hour with 18 questions' worth of traffic (today's pace would be 24.5 a second, 88,000). Eight: 23 a second, 83,000. Busiest single seconds with six: all send at once 56, coach reloads 84, take-over 113; over five seconds never above 47 a second. Supabase's documentation gives the free plan 100 a second and 2 million a month for the whole project, and says connections are dropped above the rate; which plan this project is on I didn't look up. Four group hours a week are about 950,000 a month. A state is about 1 KB.
 Tried in memory on the project's own host.ts, guest.ts and protocol.ts (last at commit 6872de4), changed as they loaded, nothing written: 1,400 random one-to-one lessons, 360,000 messages, all the same as without the change; some 19,000 random group lessons with 3 to 8 children, lost, doubled and late messages, reloads, sleep, second screens, take-overs, changed names. The faults that turned up are put right above; the last 2,500 lessons, with these rules, all ended right. One earlier lesson ended on both coach devices because Take over, End and Go live came within a second on a slow line: that is today's rule for two devices, not the group's, and Go live again works.
 Not tried: `first` in point 4, the kept copies, hanging up, every screen, the real Supabase, real phones.
+
+16. AS BUILT, where it differs from the points above
+Messages. The group part has `seats` for `here`, and `full`. A round also has `go` (1, one more with every “Ask again”); an answer's `sent` is the go it was sent in, 0 for not yet. The hello's part is nested as `child`. Ids and answer numbers from more than two years ahead are refused, as a claim's are.
+Rows. For 12 s after the coach's device has started, taken over or come back from a break nobody's row is given away: it can't tell yet who has gone. The spelling of a name follows the last hello.
+Take-over. `held` is what the device before had, by number: said again after the answer is out, it's no late move. The move that's up comes from the state.
+Late. After the answer is out a move that only then arrives counts as no move, on whichever device.
+Pace. A page doesn't hang up sooner than today: after the end it says nothing; with no sign of the coach for a quarter of an hour (an hour, if they were behind Zoom) it says one hello a minute. While the coach's device doesn't answer it repeats its answer every 4 s instead of every second.
+Store. goLive({ student: GROUP, room, position }); HostStart.group and HostSave.group are the whole Group.
+Screens. MoveBoard has `noDrawing`. The big button goes through useGuardedPress: a press that began less than 700 ms after the button changed does nothing.
+
+17. MEASURED OVER THE REAL SERVER, December 25, 2026 (browsers on one computer, the app as built)
+Six children, 22 questions in a quarter of an hour: 16.5 messages a second, 59,000 an hour, 49 in the busiest second, every board the same all the way through, no connection lost. Eight children and a second coach's device: 21 a second at rest; everybody's move sent at once on the card after half a second; a press of the coach's on a child's screen after 0.15 s; the coach's page loaded again with the question and all moves at once, and everyone back “here” after 1.3 s; taken over by the other device in 0.2 s; a child back by themselves after nine seconds without internet. The busiest second was the coach's reload with 164; over five seconds never more than 62 a second. The limit is an average over up to a minute (Supabase's source, rate_counter.ex).
+Not tried: real iPhones and iPads, Apple's own Safari (its engine, WebKit, was), Zoom.
 ```
 
 ## Why this way

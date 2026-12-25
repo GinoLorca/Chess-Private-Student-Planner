@@ -127,7 +127,10 @@ function Door({
         )}
         {asking === 'name' && (
           <form onSubmit={submit}>
-            <Title id="first-name">Hi! What’s your first name?</Title>
+            {/* (Room for two lines from the start: with its own font, which comes a moment later, it may need them, and the box would slip down under a finger.) */}
+            <Title id="first-name" className="flex min-h-[2.4em] items-end">
+              Hi! What’s your first name?
+            </Title>
             <input
               ref={box}
               aria-labelledby="first-name"
@@ -181,8 +184,8 @@ function Door({
   )
 }
 
-const Title = ({ id, children }: { id?: string; children: ReactNode }) => (
-  <h1 id={id} className="font-display text-[26px] leading-[1.2] font-bold break-words text-ink">
+const Title = ({ id, className, children }: { id?: string; className?: string; children: ReactNode }) => (
+  <h1 id={id} className={clsx('font-display text-[26px] leading-[1.2] font-bold break-words text-ink', className)}>
     {children}
   </h1>
 )

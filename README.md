@@ -48,6 +48,10 @@ and highlights, a quiz prompt, the answer line and the coach's explanation.
   student opens it (no account, nothing to install) and you're both at the same chessboard:
   either of you moves the pieces and draws, and the other sees it at once. The answer and your
   notes stay on your device. See *Live lessons over Zoom* below.
+- **Group lesson (Zoom)** — the same board for up to eight children, on one link. *Ask for a move*,
+  and each of them plays one on a board of their own, with a reason if they like; only you see the
+  moves come in. Then you go from child to child: their move comes up on every board, and they get
+  the pieces to explain it. See *Group lessons over Zoom* below.
 - **Present** — the student's side: quiz first, answer on reveal.
 - **Learn** — solve it yourself: the board is live and nothing is given away. A right move is
   accepted and the other side replies; a wrong one bounces back. Solved (or *Show me the
@@ -272,14 +276,14 @@ live* asks who with.
 **Two boards.** The tab above the board says which one you're looking at, and **Shared / Just me**
 in the top bar switches between them.
 
-- *Mia sees this* (green; *Mia's board* while she isn't looking) is the shared board. Either of you plays any legal move, for either side.
+- *Mia sees this* (green; *Mia's board* while they aren't looking) is the shared board. Either of you plays any legal move, for either side.
   The card with it steps back and forward, goes to any move played (tap it), and plays the answer's
   next move when you say so (*Play 2. Ke5 for Mia*). *Undo* takes back whatever was done last, *Start
   over* clears the board. **Next** and **Previous** take Mia along.
 - *Only you see this* (amber) is your own, for looking at the answer: tapping one of its moves or a
   move named in the explanation, the Capture Calculator and Analyze all bring you here, while Mia
   keeps the shared board. *Back to Mia's board* goes back; *Show Mia up to 2. Ke5* or *Send #5 to
-  Mia* puts what you're looking at on hers.
+  Mia* puts what you're looking at on theirs.
 
 **Drawing.** Yours come in your own colours, Mia's in blue, and each of you clears only your own.
 They belong to the move they were drawn on, so stepping back brings them back. With a mouse the right
@@ -287,16 +291,16 @@ button draws; with a finger press **Draw arrows** first (or rest on a square, th
 drawing* to move pieces again. *Show my prepared arrows* puts up the ones from the editor.
 
 **More**, above the board, has Mia's link, the theme (it changes on both screens), which colour Mia
-plays (her board turns to face it), your own board's flip, the Capture Calculator, Analyze, Send to
+plays (their board turns to face it), your own board's flip, the Capture Calculator, Analyze, Send to
 Teach and De-Construct. You can go anywhere else in the app during a lesson: a strip across the top
 leads back to the board. If you edit the position meanwhile, Mia keeps it as it was until you press
 *Send it to Mia*.
 
 **When something drops.** Your device holds the board and keeps sending the whole of it, so a reload,
 a sleeping phone or lost Wi-Fi on either side puts itself right. The light says what's going on:
-*Mia's in another app*, *Lost Mia*, *Reconnecting…*, *You're offline*. Moves Mia plays while her
-connection is down, or while you're in Zoom, arrive when it's back, even if her phone shut the page
-down in between: opened again, it has the board as she left it. Both screens stay on. The lesson runs on one of your
+*Mia's in another app*, *Lost Mia*, *Reconnecting…*, *You're offline*. Moves Mia plays while their
+connection is down, or while you're in Zoom, arrive when it's back, even if their phone shut the page
+down in between: opened again, it has the board as they left it. Both screens stay on. The lesson runs on one of your
 devices at a time; another one offers **Take over**, and Mia keeps the same link and board. A new
 version of the app waits until the lesson is over, on both sides.
 
@@ -309,6 +313,69 @@ In the code: `src/lib/live` (`host.ts` and `guest.ts` are the two sides, `protoc
 `wire.ts` the connection, `session.ts` the coach's lesson, `visit.ts` the student's page),
 `src/components/live`, `src/pages/LiveStudentPage.tsx`. `npm test` plays hundreds of random lessons
 over a connection that loses, delays and repeats messages (`RUNS=1000 npm test` for more).
+
+## Group lessons over Zoom
+
+The same shared board for up to eight children, on one link. It starts from a lesson in a Teach
+folder: **Go live**, then *A group (one link for everyone)*, then **Copy the group's link**, and paste
+it in the Zoom chat. Each child types a first name once; the next time their device knows it, and one
+tap is enough. The sheet with the link stays open while they come in (*Here so far: Mia, Leo, Zoe*);
+**To the board** when you're ready. It's the same link for every group lesson, and it only works while
+you're live.
+
+**Teaching** goes as in a lesson with one student: what you play and draw is on every board at once.
+The children only watch, until you ask for a move or tap a name on the group's card. That child then
+has the pieces, for everyone to see, until you tap the name again or go on.
+
+**A question** goes by the big button on the group's card. It's always the next step:
+
+1. **Ask for a move.** The shared board stands still, and each child plays one move on a board of
+   their own, taps a reason or writes a few words, and presses *Send my move*. Only you see them come
+   in, one line for each child, with a ✓ on the recorded answer. They can change their move until
+   time is up. An arrow you draw meanwhile is a hint for everyone.
+2. **Time's up · 3 of 5 are in.** What counts is the move on a child's board, sent or not.
+3. **Leo's move: Qf3**, then the next child's, and so on. Their move is played on every board, and
+   they have the pieces to show why. For another order tap a name, also that of a child without a
+   move: they get the position and the pieces. Each question starts with another child.
+4. **Show the answer: 1. Nxf7.** It's played for everyone, with a star for those who found it. No
+   page says who had it, or how many.
+
+*Ask again* is the same question once more, with everyone's move still there to keep or change; *Ask
+from here* is a new one from the board as it stands. The clicker and the arrow keys end the question
+(pressed twice while someone is missing) and go from child to child. They never ask a question or
+show the answer: those two are a tap on the screen.
+
+While a question is open you can look at the answer or another position: **Just me**, Next, Previous
+and the dots are then your own look, and the question goes on. *Send #5 to the group* ends it.
+
+**When something drops.** A child who loses the connection, reloads the page or goes to Zoom comes back
+to the same line, with their move still there and nothing to type. Nobody waits for them: after a
+minute at most they aren't counted any more. A move played without internet arrives when it's back. Your own
+device can reload in the middle of a question, or another one can **take over**: the moves come in
+again by themselves. Someone who joins late needs the link again: tap the light, copy, paste.
+
+**What is sent and kept.** Names, moves and words are on your device until you press End, and nowhere
+on a server. Each child's own first name stays on their device for the next lesson. The other children
+read a first name and a move only when you go to that child, never what they wrote and never who is
+missing.
+
+**Good to know.**
+
+- What a child sends also reaches the other children's devices, because everyone is on the same line.
+  Their pages throw it away unseen, but someone who knows a browser's developer tools could look.
+- Whoever has the link can join while you're live, a child from another group too. You see the name
+  they type. Give it only to your groups, and don't put it anywhere public.
+- Don't share your screen in Zoom as well: yours shows the answer and everyone's moves.
+- Supabase's free plan allows two million messages a month. An hour with six children takes up to
+  60,000 of them, with eight up to 80,000. So four hours a week come to about half of the two million
+  with six children, and to 70 percent with eight.
+- To try it by yourself, open the link in your own browser and type a name. Each tab, or each window
+  beside the app's, is a child.
+
+In the code: on top of what a lesson with one student has, `group.ts` has the rules of a question,
+`words.ts` and `coachWords.ts` what each side reads, `GroupCard.tsx` the coach's card and
+`GroupLesson.tsx` the child's page. Why it is the way it is:
+`docs/2026-12-25-group-lessons-plan.md`. To rehearse it: `docs/2026-12-25-group-rehearsal.md`.
 
 ## Stack
 

@@ -40,11 +40,40 @@ export function applySkin(id: string) {
   const root = document.documentElement
   if (id === FOLDER_SKIN || !isSkinId(id)) root.removeAttribute('data-skin')
   else root.setAttribute('data-skin', id)
+  bringInGlass()
   try {
     localStorage.setItem(SKIN_STORAGE_KEY, id)
   } catch {
     // remembered only for this launch
   }
+}
+
+let glassFor: string | null = null
+
+/**
+ * A see-through board (Grand Theft's glass) shows plain squares until its own picture is in, on a slow
+ * connection or a student's first look: the scene behind it, alone, would hide them. Called for the skin
+ * on <html>, at launch too, so the glass is there with the first board.
+ */
+export function bringInGlass(tries = 0) {
+  const root = document.documentElement
+  const id = root.getAttribute('data-skin')
+  if (glassFor === id && !tries) return // in already, or on its way
+  glassFor = id
+  if (root.getAttribute('data-glass') !== id) root.removeAttribute('data-glass')
+  const pictures = ARCADE_THEMES.find((t) => t.id === id)?.glass
+  if (!id || !pictures) return
+  const still = () => root.getAttribute('data-skin') === id
+  Promise.all(
+    pictures.map((src) => {
+      const picture = new Image()
+      picture.src = src
+      return picture.decode()
+    }),
+  ).then(
+    () => still() && root.setAttribute('data-glass', id),
+    () => setTimeout(() => still() && bringInGlass(tries + 1), Math.min(60_000, 4000 * 2 ** tries)), // no connection: try again
+  )
 }
 
 const fetched = new Set<string>()

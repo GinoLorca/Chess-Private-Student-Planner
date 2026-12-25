@@ -715,6 +715,12 @@ ${tokenBlock(dark, cfg.darkTokens ?? {})}
   background: ${board.picture};
   -webkit-backdrop-filter: ${frost}; backdrop-filter: ${frost};
 }`)
+    // The scene behind a see-through board, without the board's own picture, hides the squares: both
+    // wait until that picture is in (data-glass, src/lib/skins.ts).
+    if (cfg.boardBacking) {
+      const waiting = `:root[data-skin="${id}"]:not([data-glass="${id}"]) :is(.board-frame:not([data-bare]), .rl-analysis[data-rl-skin='${id}'] .board-frame)`
+      css_.push(`${waiting} { background: ${squares}; background-origin: padding-box; background-clip: padding-box; }\n${waiting}::before { content: none; }`)
+    }
   }
   if (bordered) {
     // The board sets its border inline as a shorthand, which resets border-image: hence !important.
@@ -758,6 +764,13 @@ ${declBlock(pick(found.frame, ['border-image', 'border-image-source', 'border-im
     boardLight: t['--board-light'], boardDark: t['--board-dark'],
     pieceLight: t['--pw-white-fill'] ?? '#ffffff', pieceDark: t['--pw-black-fill'] ?? '#000000',
   })
+  // A see-through board's own pictures, which it can't be read without.
+  const glass = []
+  if (cfg.boardBacking) {
+    for (const [, name] of board.picture.matchAll(/var\((--[\w-]+)/g))
+      for (const t of [light, dark]) for (const [, url] of String(t[name] ?? '').matchAll(/url\(["']?(\/skins\/[^"')]+)/g)) if (!glass.includes(url)) glass.push(url)
+    if (!glass.length) throw new Error(`${id}: its board is see-through (boardBacking), but it has no picture of its own.`)
+  }
   themes.push({
     id,
     label,
@@ -766,6 +779,7 @@ ${declBlock(pick(found.frame, ['border-image', 'border-image-source', 'border-im
     dark: cfg.dark ?? luminance(hex(light0['--bg']) ?? [1, 1, 1]) < 0.05,
     art: Boolean(art),
     pictures: [...outputs.keys()].filter((rel) => rel.startsWith(`public/skins/${id}/`) || rel.startsWith(`public/skins/${id}-bg.`)).map((rel) => rel.slice('public'.length)).sort(),
+    ...(glass.length ? { glass } : {}),
     sounds,
     ...(soundAliases ? { soundAliases } : {}),
     ...(CHECK_ALONE.includes(id) ? { checkAlone: true } : {}),
@@ -794,6 +808,8 @@ export interface ArcadeTheme {
   art: boolean
   /** Every picture it uses (its artwork, walls, boards): fetched when it's put on, so it's whole with no connection. */
   pictures: string[]
+  /** A see-through board's own pictures: until they're in, it shows plain squares (src/lib/skins.ts). */
+  glass?: string[]
   /** The events it has its own sound for (public/sounds/themes/<id>/<event>.mp3). */
   sounds: string[]
   /** Events that play another of its sounds, as Arcade shares them (event -> the sound it plays). */

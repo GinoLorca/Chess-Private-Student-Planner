@@ -157,6 +157,10 @@
   --radius-2xl: 1rem;
   --radius-3xl: 1.5rem;
 }
+:root[data-theme='dark'] .skin-surface {
+  --sticky: #6e6229;
+  --sticky-ink: #fff6c8;
+}
 .skin-surface[data-skin='folder'] {
   --font-display: 'Fraunces', Georgia, 'Times New Roman', serif;
 }

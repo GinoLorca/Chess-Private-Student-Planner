@@ -73,7 +73,9 @@ is Arcade's default, `:root` / `:root:not([data-skin])`) become this app's:
 - `.sq.light` / `.sq.dark` → `.board-sq`; `.sq.last-move` → `.board-last`
 - a board drawn as one picture (`.board:not(…)`) → the board frame's background,
   its squares clear over it and plain squares under it for when the picture
-  hasn't loaded; thumbnails keep the plain colours
+  hasn't loaded (a see-through board shows only those until its own picture is
+  in: `glass` in the generated file, `data-glass` on the page); thumbnails keep
+  the plain colours
 - `.board-frame` border-image → the frame, as it is; a frame drawn with insets,
   rings and studs → one small SVG border picture (`--frame-art`). Full-size
   boards only, never the analysis board

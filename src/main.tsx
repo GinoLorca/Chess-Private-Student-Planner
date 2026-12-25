@@ -5,6 +5,7 @@ import App from './App.tsx'
 import { live } from './lib/live'
 import { liveRoom } from './lib/live/room'
 import { restoreOnLaunch } from './lib/resume'
+import { bringInGlass } from './lib/skins'
 import { holdUpdates, startUpdates } from './lib/updates'
 
 /** What a student's link opens (App.tsx), apart from the coach's app. */
@@ -19,6 +20,9 @@ if (!link) {
   // And on with the live lesson that was going on: the student is waiting for the board.
   live.resume()
 }
+
+// The theme index.html put on: its board's picture, for the first board drawn.
+bringInGlass()
 
 // The service worker keeps the whole app on the device for offline use, and
 // brings new versions of it: never in the middle of a live lesson, which any

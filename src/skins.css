@@ -111,10 +111,6 @@
 [data-skin="drivethru"] .board-frame:not([data-bare], .rl-analysis *) { border-width: max(3px, 1.3cqw) !important; }
 /* Chess Book: a printed diagram, a thin ink rule round it. */
 [data-skin="chessbook"] .board-frame:not(.rl-analysis *, :where(.skin-surface:not([data-skin="chessbook"]) *)) { border-width: 1.5px !important; box-shadow: none; }
-/* Court Cards: a small board leaves off the weave and the suit marks, too small to see there and slow to draw by the dozen (Library). */
-[data-skin="cards"] .board-frame[data-bare] .board-sq:not(:where(.skin-surface:not([data-skin="cards"]) *)) { background-image: none !important; }
-.board-frame[data-bare] [data-pset="courtCards"][data-pset][data-pset] { filter: none; }
-.board-frame[data-bare] [data-pset="courtCards"][data-pset][data-pset]:is(::before, ::after) { content: none !important; }
 
 /* ---- The Folder design in each theme's materials. ---- */
 /* Drive-Thru: the menu-board stripe along the top of the cards. */

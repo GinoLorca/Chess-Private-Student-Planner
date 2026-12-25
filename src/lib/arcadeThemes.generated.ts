@@ -14,6 +14,8 @@ export interface ArcadeTheme {
   art: boolean
   /** Every picture it uses (its artwork, walls, boards): fetched when it's put on, so it's whole with no connection. */
   pictures: string[]
+  /** A see-through board's own pictures: until they're in, it shows plain squares (src/lib/skins.ts). */
+  glass?: string[]
   /** The events it has its own sound for (public/sounds/themes/<id>/<event>.mp3). */
   sounds: string[]
   /** Events that play another of its sounds, as Arcade shares them (event -> the sound it plays). */
@@ -492,6 +494,9 @@ export const ARCADE_THEMES: ArcadeTheme[] = [
       "/skins/neon/nn-board.webp",
       "/skins/neon/nn-photo-m.webp",
       "/skins/neon/nn-photo-n.webp"
+    ],
+    "glass": [
+      "/skins/neon/nn-board.webp"
     ],
     "sounds": [
       "move",

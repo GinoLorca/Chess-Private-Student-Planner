@@ -653,8 +653,8 @@ function refuseSlot(id: string) {
 }
 /** Marks the error so the save bar says what happened (code P0001: not tried again). */
 export const REFUSED_AFTER = 'RefusedAfterReshape'
-/** A paid tick taken away: the lesson's key, and the tick's own row when the device has it. */
-export type UnpaidVars = string | { lesson_key: string; id?: string }
+/** A paid tick taken away: the lesson's key, the tick's own row when the device has it, and when it was tapped. */
+export type UnpaidVars = string | { lesson_key: string; id?: string; at?: string }
 function notRefused(slotId: string | null | undefined) {
   if (!slotId || !refusedSlots().includes(slotId)) return
   const e = new Error("It was for a regular lesson whose change didn't go through (it had been changed on another device first), so it wasn't saved either.")
@@ -750,12 +750,13 @@ function mutationFns(qc: QueryClient) {
       schedulePaidExport()
     },
     // The tick's own row when the device knows it: it stays the same row wherever a change on
-    // another device moved it, and a retry after it went finds nothing more to take away.
+    // another device moved it, and a retry after it went finds nothing more to take away. Gone,
+    // because another device took it away and ticked the lesson again before this tap: that one.
     // (A key alone: queued by an older copy of the app, or ticked offline and not synced yet.)
     unpaid: async (v: UnpaidVars) => {
-      const { lesson_key, id } = typeof v === 'string' ? { lesson_key: v, id: undefined } : v
+      const { lesson_key, id, at } = typeof v === 'string' ? { lesson_key: v, id: undefined, at: undefined } : v
       notRefused(keySlot(lesson_key))
-      await api.markUnpaid(lesson_key, id && !isPending(id) ? id : undefined)
+      await api.markUnpaid(lesson_key, id && !isPending(id) ? { id, at } : undefined)
       schedulePaidExport()
     },
   }

@@ -32,6 +32,44 @@ create policy "schedule_slots: remove own" on public.schedule_slots
 -- what it did alongside, instead of being told it worked. What the database does by itself
 -- goes through: deleting a student (or the account) takes their lessons, and deleting the lesson
 -- that took over clears next_slot_id.
+-- The id an older copy of the app gives the one-off it keeps of a lesson: its stableId(seed), a
+-- 128-bit hash of 'keep:<regular lesson id>:<the lesson's own date>' written as a uuid.
+create or replace function public.schedule_mul32(a bigint, b bigint)
+returns bigint
+language sql
+immutable
+set search_path = ''
+as $$ select ((a * (b & 65535)) + (((a * (b >> 16)) & 65535) << 16)) & 4294967295 $$;
+
+create or replace function public.schedule_keep_id(seed text)
+returns uuid
+language plpgsql
+immutable
+set search_path = ''
+as $$
+declare
+  h bigint;
+  i integer;
+  hex text := '';
+  v text;
+begin
+  foreach h in array array[2166136261, 16777619, 2654435769, 2246822507]::bigint[] loop
+    for i in 1..length(seed) loop
+      h := public.schedule_mul32(h # ascii(substr(seed, i, 1)), 16777619);
+    end loop;
+    h := public.schedule_mul32(h # (h >> 15), 739982445);
+    h := public.schedule_mul32(h # (h >> 13), 695872825) # (h >> 16);
+    hex := hex || lpad(to_hex(h), 8, '0');
+  end loop;
+  v := to_hex(((strpos('0123456789abcdef', substr(hex, 17, 1)) - 1) & 3) | 8);
+  return (substr(hex, 1, 8) || '-' || substr(hex, 9, 4) || '-4' || substr(hex, 14, 3) || '-' || v || substr(hex, 18, 3) || '-' || substr(hex, 21, 12))::uuid;
+end;
+$$;
+revoke execute on function public.schedule_mul32(bigint, bigint) from public, anon;
+revoke execute on function public.schedule_keep_id(text) from public, anon;
+grant execute on function public.schedule_mul32(bigint, bigint) to authenticated, service_role;
+grant execute on function public.schedule_keep_id(text) to authenticated, service_role;
+
 create or replace function public.schedule_slots_keep_ended()
 returns trigger
 language plpgsql
@@ -40,6 +78,24 @@ set search_path = ''
 as $$
 begin
   if old.ends_on is not null and pg_trigger_depth() <= 1 then
+    if tg_op = 'DELETE' then
+      -- An older copy of the app removing it has just kept its unpaid lessons as one-offs. They're
+      -- still on this lesson, so a copy would count them twice: the copies go, and the lesson stays.
+      delete from public.schedule_changes x
+      where x.user_id = old.user_id and x.student_id = old.student_id and x.slot_id is null and x.kind = 'extra'
+        and x.new_date is not null
+        and x.note = 'From the regular ' || (array['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'])[old.weekday + 1] || ' lesson'
+        and x.id in (
+          select public.schedule_keep_id('keep:' || old.id::text || ':' || to_char(d.day, 'YYYY-MM-DD'))
+          from (
+            select x.new_date + k as day from generate_series(-56, 56) as k
+            union
+            select m.original_date from public.schedule_changes m
+            where m.slot_id = old.id and m.kind = 'moved' and m.new_date = x.new_date and m.original_date is not null
+          ) d
+        );
+      return null;
+    end if;
     raise exception using errcode = 'P0001', message = 'slot_changed_elsewhere',
       detail = format('This regular lesson ended on %s and stays as it was.', old.ends_on);
   end if;
@@ -267,27 +323,6 @@ declare
   n public.schedule_slots%rowtype;
   hops integer := 0;
 begin
-  -- An older copy of the app keeps a regular lesson's unpaid lessons as one-offs before it removes
-  -- the lesson. If the lesson has ended here instead (changed or removed on another device), those
-  -- lessons are still on it and a copy would count them twice: it's refused, as the removal is.
-  if tg_op = 'INSERT' and new.kind = 'extra' and new.slot_id is null and new.new_date is not null
-     and new.note like 'From the regular % lesson'
-     and exists (
-       select 1 from public.schedule_slots e
-       where e.user_id = new.user_id and e.student_id = new.student_id and e.ends_on is not null
-         and (
-           (new.new_date < e.ends_on and (e.starts_on is null or new.new_date >= e.starts_on)
-             and extract(dow from new.new_date)::integer = e.weekday and new.new_time = e.start_time)
-           or exists (
-             select 1 from public.schedule_changes m
-             where m.slot_id = e.id and m.kind = 'moved' and m.new_date = new.new_date
-               and coalesce(m.new_time, e.start_time) = new.new_time
-           )
-         )
-     ) then
-    raise exception using errcode = 'P0001', message = 'slot_changed_elsewhere',
-      detail = 'This regular lesson ended on another device; its lessons stay on it.';
-  end if;
   if new.slot_id is null or new.original_date is null or new.kind = 'extra' then
     return new;
   end if;

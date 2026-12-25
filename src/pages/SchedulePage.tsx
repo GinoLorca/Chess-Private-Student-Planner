@@ -431,10 +431,10 @@ export function SchedulePage() {
     const moved = followed.filter((x) => x.to.original_date !== x.from.original_date)
     // The open reminders of what's set ahead, written again for where each change is now: on the new
     // lesson or on this one changed in place (the new time), or kept on this one as it ends ("Just this
-    // lesson"). Only those that read differently. A reminder made offline is found by its change once
-    // it has synced (lib/queries), so where the change ends up goes along.
+    // lesson"). Only those whose words change (a new day or time is in the title): the alert time is set
+    // afresh only then, since one that has already gone off would read as a change. A reminder made
+    // offline is found by its change once it has synced (lib/queries), so where the change ends up goes along.
     const endsOn = out?.slots.find((s) => s.id === slot.id)?.ends_on ?? null
-    const sameTime = (a: string | null, b: string | null) => (a ? Date.parse(a) : null) === (b ? Date.parse(b) : null)
     const rewrites: NonNullable<ReshapeVars['reminders']> = out
       ? mine.flatMap((c) => {
           const to = after.get(c.id)
@@ -446,7 +446,7 @@ export function SchedulePage() {
             if (r.change_id !== c.id || r.done) return []
             const fresh = reminderFor(to, nameOf(to.student_id), on, at)
             const patch = { title: fresh.title, notes: fresh.notes, due_at: fresh.due_at }
-            return patch.title === r.title && patch.notes === r.notes && sameTime(patch.due_at, r.due_at)
+            return patch.title === r.title && patch.notes === r.notes
               ? []
               : [{ id: r.id, patch, change: where }]
           })
@@ -653,13 +653,13 @@ export function SchedulePage() {
   const togglePaid = (o: Occurrence) => {
     const key = payKey(o)
     if (!key) return
-    if (payments.has(key)) pay.unpaid.mutate({ lesson_key: key, id: payRow.get(key) })
+    if (payments.has(key)) pay.unpaid.mutate({ lesson_key: key, id: payRow.get(key), at: new Date().toISOString() })
     else pay.paid.mutate({ student_id: o.studentId, lesson_key: key, lesson_date: o.date, amount: lessonFee(o, rates.get(o.studentId)), paid_on: todayIso() })
   }
   /** One owed lesson marked paid (or, ticked by mistake, back to owed). */
   const toggleOwed = (l: OwedLesson) => {
     if (payments.has(l.key)) {
-      pay.unpaid.mutate({ lesson_key: l.key, id: payRow.get(l.key) })
+      pay.unpaid.mutate({ lesson_key: l.key, id: payRow.get(l.key), at: new Date().toISOString() })
       return
     }
     setTicked((t) => new Map(t).set(l.key, l))

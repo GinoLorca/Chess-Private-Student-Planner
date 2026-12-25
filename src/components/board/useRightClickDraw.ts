@@ -7,7 +7,7 @@ import {
   type RefObject,
 } from 'react'
 import type { BoardArrow, BoardHighlight } from '../../types/domain'
-import { DEFAULT_PEN, HIGHLIGHT_ALPHA, PENS, currentPen, heldPen } from '../../lib/pens'
+import { DEFAULT_PEN, HIGHLIGHT_ALPHA, PENS, currentPen, heldPen, type Pen } from '../../lib/pens'
 import { nextSeq, recolor, useArrowProfile } from '../../lib/arrowProfiles'
 import { DRAG_THRESHOLD, isSecondaryButton, squareAtPoint } from './pointer'
 
@@ -68,6 +68,18 @@ interface Options {
    */
   fixedArrows?: BoardArrow[]
   fixedHighlights?: BoardHighlight[]
+  /** Which of them go over the marks drawn here instead of under. */
+  fixedOver?: { arrows: boolean; highlights: boolean }
+  /**
+   * The colour drawn in here with no pen key held (a live lesson's student
+   * has their own). The device's arrow colours don't apply then, and drawing
+   * a mark again just takes it off.
+   */
+  pen?: Pen
+  /** A finger (or the left button) draws at once, with no resting first: everything on the board is a drawing. */
+  drawAtOnce?: boolean
+  /** A finger resting on this square may start a drawing; anywhere, unless told otherwise. */
+  restsOn?: (square: string) => boolean
   enabled?: boolean
   /** The position the marks are on, for the Strategic arrow colours; the resetKey (every board's FEN) when not given. */
   fen?: string
@@ -103,11 +115,16 @@ export function useRightClickDraw({
   clearOnClick,
   fixedArrows = NONE_ARROWS,
   fixedHighlights = NONE_HIGHLIGHTS,
+  fixedOver,
+  pen: ownPen,
+  drawAtOnce = false,
+  restsOn,
   enabled = true,
   fen,
 }: Options): RightClickDraw {
   // Settings → Arrow colors, on this device: what colours a mark drawn with no pen key.
-  const profile = useArrowProfile()
+  const deviceProfile = useArrowProfile()
+  const profile = ownPen ? 'default' : deviceProfile
   const position = fen ?? resetKey
   const [preview, setPreview] = useState<BoardArrow | null>(null)
   const [from, setFrom] = useState<string | null>(null)
@@ -168,7 +185,7 @@ export function useRightClickDraw({
   function drawnBy(): { color: string; auto: BoardArrow['auto'] } {
     const held = heldPen()
     if (held) return { color: held.value, auto: false }
-    return { color: DEFAULT_PEN.value, auto: profile === 'default' ? false : profile }
+    return { color: (ownPen ?? DEFAULT_PEN).value, auto: profile === 'default' ? false : profile }
   }
 
   /** The arrow being dragged out, in the colour it will take. */
@@ -225,8 +242,8 @@ export function useRightClickDraw({
   }
 
   function cycleHighlight(square: string) {
-    // With a profile on there's no pen to step through: drawing again takes it off.
-    if (profile !== 'default') return toggleHighlight(square, DEFAULT_PEN.value)
+    // With a profile on (or a colour of its own) there's no pen to step through: drawing again takes it off.
+    if (profile !== 'default' || ownPen) return toggleHighlight(square, drawnBy().color)
     const existing = marks.highlights.find((h) => h.square === square)
     const pen = nextPen(existing?.color)
     if (!pen) setHighlights(marks.highlights.filter((h) => h.square !== square))
@@ -234,7 +251,7 @@ export function useRightClickDraw({
   }
 
   function cycleArrow(start: string, end: string) {
-    if (profile !== 'default') return toggleArrow(start, end, DEFAULT_PEN.value)
+    if (profile !== 'default' || ownPen) return toggleArrow(start, end, drawnBy().color)
     const existing = marks.arrows.find((a) => a.startSquare === start && a.endSquare === end)
     const pen = nextPen(existing?.color)
     if (!pen) setArrows(marks.arrows.filter((a) => a !== existing))
@@ -264,7 +281,7 @@ export function useRightClickDraw({
 
   function onTouchDown(e: ReactPointerEvent<HTMLDivElement>): boolean {
     const start = squareAtPoint(e.clientX, e.clientY, boardRef.current)
-    if (!start) return false
+    if (!start || (!drawAtOnce && restsOn && !restsOn(start))) return false
     const target = e.currentTarget
     const id = e.pointerId
     const startX = e.clientX
@@ -273,7 +290,7 @@ export function useRightClickDraw({
     let dragging = false
     let last = start
 
-    const timer = window.setTimeout(() => {
+    const begin = () => {
       holdingRef.current = true
       claimedRef.current = true
       setDrawing(true)
@@ -284,7 +301,9 @@ export function useRightClickDraw({
       } catch {
         // the finger already lifted
       }
-    }, HOLD_MS)
+    }
+    const timer = drawAtOnce ? 0 : window.setTimeout(begin, HOLD_MS)
+    if (drawAtOnce) begin()
 
     const stop = () => {
       window.clearTimeout(timer)
@@ -337,14 +356,14 @@ export function useRightClickDraw({
     target.addEventListener('pointermove', onMove)
     target.addEventListener('pointerup', onUp)
     target.addEventListener('pointercancel', onUp)
-    return false
+    return drawAtOnce
   }
 
   function onPointerDown(e: ReactPointerEvent<HTMLDivElement>): boolean {
     claimedRef.current = false
     if (!enabled) return false
     if (e.pointerType !== 'mouse') return e.isPrimary ? onTouchDown(e) : false
-    if (e.button === 0) {
+    if (e.button === 0 && !drawAtOnce) {
       // A plain left click on marks it may wipe wipes them and does nothing
       // else; with none, it's the board's own click as usual.
       if (!wipeable()) return false
@@ -353,7 +372,7 @@ export function useRightClickDraw({
       swallowNextClick()
       return true
     }
-    if (!isSecondaryButton(e)) return false
+    if (e.button !== 0 && !isSecondaryButton(e)) return false
     const start = squareAtPoint(e.clientX, e.clientY, boardRef.current)
     if (!start) return false
     e.preventDefault()
@@ -394,8 +413,9 @@ export function useRightClickDraw({
     return true
   }
 
-  const shownArrows = [...fixedArrows, ...(local ? [...arrows, ...own.arrows] : arrows)]
-  const shownHighlights = [...fixedHighlights, ...(local ? [...highlights, ...own.highlights] : highlights)]
+  const layers = <T,>(fixed: T[], drawnHere: T[], over = false) => (over ? [...drawnHere, ...fixed] : [...fixed, ...drawnHere])
+  const shownArrows = layers(fixedArrows, local ? [...arrows, ...own.arrows] : arrows, fixedOver?.arrows)
+  const shownHighlights = layers(fixedHighlights, local ? [...highlights, ...own.highlights] : highlights, fixedOver?.highlights)
   return {
     onPointerDown,
     onContextMenu: (e) => e.preventDefault(),

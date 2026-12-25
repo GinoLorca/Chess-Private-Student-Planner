@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { onlineManager, type QueryClient } from '@tanstack/react-query'
 import * as api from './data'
 import { MUTATION_KEYS, keys } from './queries'
+import { live } from './live'
 import { quietBackground } from './speedCheck'
 import { FOLDER_KINDS, type Note } from '../types/domain'
 
@@ -98,15 +99,19 @@ async function prefetchSchedule(qc: QueryClient) {
   if (!venuesMissing) await qc.prefetchQuery({ queryKey: keys.venues, queryFn: api.listVenues, ...fresh })
 }
 
-/** Runs the prefetch once after sign-in, and again each time the connection comes back. */
+/** Runs the prefetch once after sign-in, and again each time the connection comes back; one that falls in a live lesson, after it. */
 export function usePrefetchAll(qc: QueryClient, enabled: boolean) {
   useEffect(() => {
     if (!enabled) return
     let cancelled = false
+    let later = false
     const run = () => {
-      if (!cancelled) prefetchAll(qc).catch((e) => console.warn('Prefetch stopped:', e))
+      if (cancelled) return
+      later = live.info() !== null
+      if (!later) prefetchAll(qc).catch((e) => console.warn('Prefetch stopped:', e))
     }
     const t = window.setTimeout(run, 1500)
+    const over = live.subscribe(() => later && !live.info() && run())
     const unsubscribe = onlineManager.subscribe((online) => {
       if (online) run()
     })
@@ -114,6 +119,7 @@ export function usePrefetchAll(qc: QueryClient, enabled: boolean) {
       cancelled = true
       window.clearTimeout(t)
       unsubscribe()
+      over()
     }
   }, [qc, enabled])
 }

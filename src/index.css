@@ -207,6 +207,24 @@ body {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+/* During a live lesson a strip runs across the top of every other screen
+   (LiveStrip). What sticks to the top there goes below it, and the boards
+   sized by the screen's height make room (--strip in their sums). */
+:root {
+  --strip: 0px;
+}
+html[data-live-strip] {
+  --strip: calc(3rem + env(safe-area-inset-top, 0px));
+}
+.live-strip {
+  height: var(--strip);
+  padding-top: env(safe-area-inset-top, 0px);
+}
+html[data-live-strip] .pt-safe.sticky {
+  top: var(--strip);
+  padding-top: 0;
+}
+
 /* Cards and text are the whole UI; keep type crisp at iPad viewing distance. */
 .text-balance {
   text-wrap: balance;

@@ -66,7 +66,8 @@ function read(): Snapshot | null {
     const raw = localStorage.getItem(KEY)
     if (!raw) return null
     const s = JSON.parse(raw) as Snapshot
-    return s && typeof s.route === 'string' && typeof s.at === 'number' ? s : null
+    // (A student's link opened in this browser used to be noted too: that's no screen of the app's.)
+    return s && typeof s.route === 'string' && typeof s.at === 'number' && !s.route.startsWith('/solve/') ? s : null
   } catch {
     return null
   }

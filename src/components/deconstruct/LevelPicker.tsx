@@ -20,6 +20,7 @@ export function LevelPicker({
   runTo,
   editTo,
   tone = 'paper',
+  onPick,
   className,
 }: {
   /** The position itself, with its levels. */
@@ -31,6 +32,8 @@ export function LevelPicker({
   editTo: string
   /** On a card (paper) or straight on the page's background. */
   tone?: 'paper' | 'page'
+  /** After a level is picked. */
+  onPick?: (key: LevelKey) => void
   className?: string
 }) {
   const [open, setOpen] = useState(false)
@@ -97,6 +100,7 @@ export function LevelPicker({
               onClick={() => {
                 setShownLevel(puzzle.id, l.key)
                 setOpen(false)
+                onPick?.(l.key)
               }}
             >
               <span className="w-4 shrink-0 text-accent">{l.key === value && <Check size={16} />}</span>

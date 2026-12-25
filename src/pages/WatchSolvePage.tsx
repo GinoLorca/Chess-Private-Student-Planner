@@ -82,7 +82,7 @@ export function WatchSolvePage() {
     <Page back={-1} title="Student link · live" width="full">
       {/* The board as big as the screen allows; the link, the moves and the answer beside it on a wide screen. */}
       <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-center">
-        <div className="mx-auto w-full max-w-[calc(100svh-140px)] lg:mx-0 lg:w-[min(calc(100svh-100px),calc(100vw-470px))] lg:max-w-none">
+        <div className="mx-auto w-full max-w-[calc(100svh-140px-var(--strip))] lg:mx-0 lg:w-[min(calc(100svh-100px-var(--strip)),calc(100vw-470px))] lg:max-w-none">
           <CoachBoard
             fen={state?.fen ?? share.fen}
             orientation={white ? 'white' : 'black'}

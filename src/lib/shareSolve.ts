@@ -104,17 +104,6 @@ export function roomFromCode(code: string): string | null {
   return m ? m[1] : null
 }
 
-/**
- * A page that doesn't know its link may be an older copy of the app kept on
- * the device: look for the new one now (the app reloads itself onto it).
- */
-export function checkForUpdate() {
-  navigator.serviceWorker
-    ?.getRegistration()
-    .then((r) => r?.update())
-    .catch(() => undefined)
-}
-
 /** The line as steps for the solve board. */
 export function shareSteps(share: SolveShare): LineStep[] {
   const steps: LineStep[] = [{ index: 0, fen: share.fen }]

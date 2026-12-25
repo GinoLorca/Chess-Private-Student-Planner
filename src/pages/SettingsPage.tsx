@@ -17,13 +17,13 @@ import { Page, Card, SectionLabel } from '../components/ui/Page'
 import { Button, IconButton } from '../components/ui/Button'
 import { Modal } from '../components/ui/Modal'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
+import { ThemeGrid } from '../components/ui/ThemeGrid'
 import { Board } from '../components/board/Board'
-import { StatusStamp } from '../components/lesson/Folder'
-import { FOLDER_COLORS } from '../lib/colors'
 import { describeTrigger, keyLabel, loadToggle, saveToggle, type Trigger } from '../lib/clicker'
 import { DEFAULT_SHORTCUT_NAME, loadShortcutName, saveShortcutName } from '../lib/schedule'
 import { setShowEarnings, useShowEarnings } from '../lib/earnings'
 import { setSpeedCheck, speedCheckOn } from '../lib/speedCheck'
+import { checkForUpdate } from '../lib/updates'
 import { playMoveSound, setSoundsOn, useSoundsOn } from '../analysis/sound'
 import { Check, Moon, Sun, Trash, Upload } from '../components/ui/Icons'
 
@@ -38,7 +38,7 @@ const PREVIEW_FEN = START_FEN
 export function SettingsPage() {
   const { signOut, session } = useAuth()
   const { appearance, setAppearance, resolved } = useAppearance()
-  const { pieceSetId, setPieceSetId, customSets, boardTheme, customBoard, setBoardTheme, skin, setSkin, settings, updateSettings } =
+  const { pieceSetId, setPieceSetId, customSets, boardTheme, customBoard, setBoardTheme, skin, settings, updateSettings } =
     usePieceSet()
   const { remove } = useCustomPieceSetMutations()
   const [importing, setImporting] = useState(false)
@@ -74,40 +74,7 @@ export function SettingsPage() {
         and, for most, sounds. Choosing one puts on the pieces that go with it. Pick any others under Chess pieces
         below, and they come back with that theme.
       </p>
-      <div className="mb-8 grid grid-cols-2 gap-3 sm:grid-cols-3">
-        {SKINS.map((sk) => {
-          const selected = skin === sk.id
-          return (
-            <button
-              key={sk.id}
-              onClick={() => setSkin(sk.id)}
-              aria-pressed={selected}
-              className={clsx(
-                'skin-surface relative overflow-hidden rounded-2xl border-2 p-3 text-left transition',
-                selected ? 'border-accent' : 'border-line hover:border-line-strong',
-              )}
-              data-skin={sk.id}
-              style={{ background: 'var(--surface)', color: 'var(--ink)', fontFamily: 'var(--font-sans)' }}
-            >
-              {/* Shown with the pieces it comes with; the one that's on, with the pieces that are. */}
-              <PieceSetOverrideContext.Provider value={selected ? null : PIECE_SETS[sk.suggestedPieceSet]}>
-                <SkinPreview />
-              </PieceSetOverrideContext.Provider>
-              <span className="mt-2.5 block truncate text-[15px] leading-tight font-bold" style={{ fontFamily: 'var(--font-display)' }}>
-                {sk.label}
-              </span>
-              <span className="mt-0.5 block text-[12px] leading-snug" style={{ color: 'var(--ink-2)' }}>
-                {sk.description}
-              </span>
-              {selected && (
-                <span className="absolute top-2 right-2 grid h-6 w-6 place-items-center rounded-full bg-accent text-accent-ink">
-                  <Check size={14} />
-                </span>
-              )}
-            </button>
-          )
-        })}
-      </div>
+      <ThemeGrid className="mb-8 sm:grid-cols-3" />
       {SKINS.find((sk) => sk.id === skin)?.art && <ArtSwitch skin={skin} label={SKINS.find((sk) => sk.id === skin)!.label} />}
 
       <SectionLabel tone="page">Sounds</SectionLabel>
@@ -265,41 +232,6 @@ export function SettingsPage() {
         }}
       />
     </Page>
-  )
-}
-
-/** A folder in miniature: tab, stamp, sticky note and a board on an index card, all in the card's skin. */
-function SkinPreview() {
-  const color = FOLDER_COLORS[0]
-  return (
-    <div className="pointer-events-none" aria-hidden>
-      <div className="pl-2">
-        <span
-          className="folder-tab flex h-5 w-fit items-center gap-1 rounded-t-lg px-2 text-[9px] font-bold tracking-[0.08em] text-black/60 uppercase"
-          style={{ background: color }}
-        >
-          <span className="block h-1.5 w-1.5 rounded-[1px] bg-black/35" />
-          Student
-        </span>
-      </div>
-      <div className="folder-body rounded-r-xl rounded-bl-xl p-2 shadow-[0_10px_22px_-16px_rgba(0,0,0,0.45)]" style={{ background: color }}>
-        <div className="flex items-start gap-2">
-          <div className="index-card w-[62px] shrink-0 rounded-md border border-line bg-surface p-1 shadow-[0_6px_14px_-10px_rgba(0,0,0,0.5)]">
-            <Board fen={PREVIEW_FEN} coordinates={false} className="rounded-[2px] shadow-none" />
-          </div>
-          <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5 pt-0.5">
-            <StatusStamp status="taught" size="sm" />
-            <div className="folder-sticky w-full rotate-[1.5deg]">
-              <div className="sticky-paper rounded-xs bg-sticky px-2 py-1.5 text-[9px] leading-snug font-semibold text-sticky-ink">
-                Agenda
-                <br />
-                Back rank
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
   )
 }
 
@@ -489,22 +421,10 @@ function ImportPieceSetSheet({ open, onClose }: { open: boolean; onClose: () => 
 
 /** Which build this is, and a way to fetch a newer one without reinstalling the app. */
 function AboutCard() {
-  const [state, setState] = useState<'idle' | 'checking' | 'current' | 'updated'>('idle')
+  const [state, setState] = useState<'idle' | 'checking' | Awaited<ReturnType<typeof checkForUpdate>>>('idle')
   async function check() {
     setState('checking')
-    try {
-      const reg = await navigator.serviceWorker?.getRegistration()
-      if (reg) {
-        await reg.update()
-        if (reg.waiting || reg.installing) {
-          setState('updated')
-          return
-        }
-      }
-      setState('current')
-    } catch {
-      setState('current')
-    }
+    setState(await checkForUpdate().catch(() => 'current' as const))
   }
   return (
     <Card className="p-4">
@@ -520,7 +440,8 @@ function AboutCard() {
           Reload
         </Button>
         {state === 'current' && <span className="text-[13px] text-ink-3">Nothing newer found. Reload to be sure.</span>}
-        {state === 'updated' && <span className="text-[13px] text-ink-3">A newer build is downloading. Reload in a moment.</span>}
+        {state === 'found' && <span className="text-[13px] text-ink-3">A newer build is downloading. Reload in a moment.</span>}
+        {state === 'held' && <span className="text-[13px] text-ink-3">You're in a live lesson. Updates wait until it's over.</span>}
       </div>
     </Card>
   )

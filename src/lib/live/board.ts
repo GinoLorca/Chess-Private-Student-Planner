@@ -158,6 +158,27 @@ export function playMove(board: LiveBoard, san: string): LiveBoard | null {
   }
 }
 
+/**
+ * `moves` played from the start, one after the other: as far as the board has
+ * the same ones, they and what was drawn on them stay. Null when they can't
+ * all be played.
+ */
+export function playAlong(board: LiveBoard, moves: string[]): LiveBoard | null {
+  let next: LiveBoard | null = stepTo(board, 0)
+  for (const san of moves) next = next && playMove(next, san)
+  return next
+}
+
+/** Whose move it is where the board stands, and whether the game is over there; `turn` is null for a position the rules can't load. */
+export function turnOf(board: LiveBoard): { turn: Side | null; over: 'checkmate' | 'stalemate' | null } {
+  try {
+    const game = new Chess(fenOf(board))
+    return { turn: game.turn(), over: game.isCheckmate() ? 'checkmate' : game.isStalemate() ? 'stalemate' : null }
+  } catch {
+    return { turn: null, over: null }
+  }
+}
+
 /** Forward or back along the moves already played; they all stay. */
 export function stepTo(board: LiveBoard, at: number): LiveBoard {
   const n = Math.max(0, Math.min(board.sans.length, Math.trunc(at) || 0))

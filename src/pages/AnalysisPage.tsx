@@ -5,6 +5,7 @@ import { Page } from '../components/ui/Page'
 import { useVisuals } from '../state/PieceSetContext'
 import { useAppearance } from '../app/providers'
 import { useResumeState } from '../lib/resume'
+import { useLiveInfo } from '../hooks/useLive'
 import { PENS, heldPen } from '../lib/pens'
 import { ArrowProfileLabel } from '../components/board/ArrowProfileLabel'
 import { SEQ_COLORS, STRATEGIC, haloFor, highlightAlpha, nextSeq, recolor, solid, useArrowProfile, type ProfileMeta } from '../lib/arrowProfiles'
@@ -185,7 +186,9 @@ function AnalysisBoard({
   const [pendingPromotion, setPendingPromotion] = useState<{ from: string; to: string; color: 'w' | 'b' } | null>(null)
   const [boardMenu, setBoardMenu] = useState(false)
   const engineRef = useRef<Engine | null>(null)
-  const { w: viewportWidth, h: viewportHeight } = useViewport()
+  const { w: viewportWidth, h: windowHeight } = useViewport()
+  // During a live lesson its strip takes 3rem off the top (LiveStrip).
+  const viewportHeight = windowHeight - (useLiveInfo() ? 48 : 0)
 
   const showEvalBar = settings.evalBar
   // E hides the suggested moves (lines and arrows); Stockfish and the bar keep going.

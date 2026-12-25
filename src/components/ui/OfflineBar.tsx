@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { onlineManager, useMutationState } from '@tanstack/react-query'
 import clsx from 'clsx'
+import { useLocation } from 'react-router-dom'
+import { useLiveInfo } from '../../hooks/useLive'
 
 /**
  * A thin strip under the status bar while there is no connection: the
@@ -12,6 +14,9 @@ export function OfflineBar() {
   const [online, setOnline] = useState(() => onlineManager.isOnline())
   const [justBack, setJustBack] = useState(false)
   const pending = useMutationState({ filters: { status: 'pending' } }).length
+  // On the board of a live lesson the light in the top bar says it, and the board mustn't jump down a line.
+  const { pathname } = useLocation()
+  const onLiveBoard = useLiveInfo() !== null && (pathname.endsWith('/coach') || pathname === '/live')
 
   useEffect(() => {
     let timer = 0
@@ -36,7 +41,7 @@ export function OfflineBar() {
     }
   }, [])
 
-  if (online && !justBack) return null
+  if ((online && !justBack) || onLiveBoard) return null
   return (
     <div
       role="status"

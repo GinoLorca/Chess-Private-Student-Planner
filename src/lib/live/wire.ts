@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { onTick } from './ticker.ts'
 
 // ---------------------------------------------------------------------------
 // The connection a live lesson runs over: a Supabase Realtime channel (no
@@ -22,7 +23,7 @@ export interface WireHandlers {
   /** Connected (true) or not (false); told only when it changes. */
   joined: (on: boolean) => void
   message: (raw: unknown) => void
-  /** In sight and on a network, yet not connected for half a minute, whatever was tried: perhaps the page itself needs a fresh start. Said again every second. */
+  /** In sight and on a network, yet not connected for half a minute, whatever was tried: perhaps the page itself needs a fresh start. Said again until it is. */
   stuck?: () => void
 }
 
@@ -192,7 +193,7 @@ function overRealtime(server: WireServer, topic: string, on: WireHandlers): Wire
 
   const seen = () => document.visibilityState === 'visible' && wake()
   const lost = () => subscribed && prove()
-  const timer = window.setInterval(check, 1000)
+  const rest = onTick(check)
   document.addEventListener('visibilitychange', seen)
   window.addEventListener('pageshow', wake)
   window.addEventListener('online', wake)
@@ -207,7 +208,7 @@ function overRealtime(server: WireServer, topic: string, on: WireHandlers): Wire
     close: () => {
       if (closed) return
       closed = true
-      window.clearInterval(timer)
+      rest()
       document.removeEventListener('visibilitychange', seen)
       window.removeEventListener('pageshow', wake)
       window.removeEventListener('online', wake)

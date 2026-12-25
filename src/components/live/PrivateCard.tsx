@@ -1,0 +1,75 @@
+import { live } from '../../lib/live'
+import { marksAt, type Marks } from '../../lib/live/board'
+import { livePosition, type LessonPlace } from '../../lib/live/positions'
+import type { Puzzle } from '../../types/domain'
+import { useLiveInfo } from '../../hooks/useLive'
+import { PaperCard } from '../lesson/Folder'
+import { Button } from '../ui/Button'
+import { ChevronLeft } from '../ui/Icons'
+import { firstName } from './LiveLight'
+
+/** Where the coach's own board stands: the moves that lead there from the position's start, the last one's name, and what they drew. */
+export interface OwnLook {
+  /** Null where the shared board can't follow (a threat in the text). */
+  moves: string[] | null
+  upTo: string
+  /** How many of them are the answer's (all but a side line's). */
+  step: number
+  drawn: Marks
+}
+
+/**
+ * During a live lesson, on a board only the coach sees: back to the shared one,
+ * or this position to the student. The first button never gives anything away;
+ * the answer, or a line from the notes, goes over only by its last move's name.
+ */
+export function PrivateCard({ puzzle, place, look, onBack, className }: { puzzle: Puzzle; place: LessonPlace; look: OwnLook; onBack: () => void; className?: string }) {
+  const info = useLiveInfo()
+  if (!info || info.phase === 'elsewhere') return null
+  const name = firstName(info.student.name)
+  const same = info.at?.key === puzzle.id
+  const send = (moves?: string[]) => {
+    const position = livePosition(place, puzzle)
+    const sent = live.share(position, moves) || live.share(livePosition(place, puzzle, look.step))
+    const board = live.view()?.board
+    // What the coach drew goes along, when the board stands where it was drawn.
+    if (!sent || !board || board.at !== (moves ? moves.length : 0) || (!moves && look.moves?.length !== 0)) return
+    const { arrows, highlights } = look.drawn
+    if (!arrows.length && !highlights.length) return
+    const mine = marksAt(board, 'coach')
+    live.marks({ arrows: [...mine.arrows, ...arrows], highlights: [...mine.highlights, ...highlights] })
+  }
+  const stepped = look.moves !== null && look.moves.length > 0
+  return (
+    <PaperCard className={className}>
+      <div className="space-y-2 p-3">
+        <p className="px-1 text-[14px] text-ink-2">
+          Only you see this. {name} has {same ? 'the shared board' : (info.at?.name ?? 'another position')}.
+        </p>
+        {same ? (
+          <Button variant="primary" size="lg" block icon={<ChevronLeft size={18} />} onClick={onBack}>
+            Back to {name}’s board
+          </Button>
+        ) : (
+          <Button variant="primary" size="lg" block onClick={() => send()}>
+            Send #{place.position} to {name}
+          </Button>
+        )}
+        <div className="flex flex-wrap gap-2">
+          {stepped && (
+            <Button className="min-w-0 flex-1" onClick={() => look.moves && send(look.moves)}>
+              <span className="truncate">
+                Show {name} up to {look.upTo}
+              </span>
+            </Button>
+          )}
+          {!same && (
+            <Button className="flex-1" icon={<ChevronLeft size={18} />} onClick={onBack}>
+              Back to {name}’s board
+            </Button>
+          )}
+        </div>
+      </div>
+    </PaperCard>
+  )
+}

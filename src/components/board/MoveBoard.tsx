@@ -1,11 +1,12 @@
 import clsx from 'clsx'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Chess, type Square } from 'chess.js'
 import { Board } from './Board'
 import { squareAtPoint, DRAG_THRESHOLD } from './pointer'
 import { useRightClickDraw } from './useRightClickDraw'
 import { usePieceSet } from '../../state/PieceSetContext'
 import { normalizeFen, squareToCell, type Orientation } from '../../lib/fen'
+import type { Pen } from '../../lib/pens'
 import type { BoardArrow, BoardHighlight, MoveGlyph } from '../../types/domain'
 import { Modal } from '../ui/Modal'
 import { markRendered } from '../../lib/speedCheck'
@@ -28,6 +29,18 @@ interface MoveBoardProps {
   clearOnClick?: 'all' | 'drawn' | false
   /** The piece picked up (tapped, or being dragged), or none: a student link sends it to the coach. */
   onSelect?: (square: string | null) => void
+  /** A live lesson's shared board: the other side's marks, shown but not changed here, and how this side draws (see useRightClickDraw). */
+  shared?: {
+    arrows: BoardArrow[]
+    highlights: BoardHighlight[]
+    over: { arrows: boolean; highlights: boolean }
+    pen?: Pen
+    drawAtOnce?: boolean
+    /** A slow press on a piece that can move is still a move, never the start of a drawing. */
+    movesFirst?: boolean
+    /** Drawn above the pieces, below the arrows. */
+    overlay?: ReactNode
+  }
 }
 
 /**
@@ -48,6 +61,7 @@ export function MoveBoard({
   glyph,
   clearOnClick,
   onSelect,
+  shared,
 }: MoveBoardProps) {
   const { pieces } = usePieceSet()
   const boardRef = useRef<HTMLDivElement>(null)
@@ -55,6 +69,18 @@ export function MoveBoard({
   const [selected, setSelected] = useState<string | null>(null)
   const [drag, setDrag] = useState<{ code: string; x: number; y: number; from: string; size: number } | null>(null)
   const [promotion, setPromotion] = useState<{ from: string; to: string } | null>(null)
+  // The position changed under a piece that was picked up (the other side of a live lesson played): it's put down.
+  const [shown, setShown] = useState(fen)
+  if (shown !== fen) {
+    setShown(fen)
+    setSelected(null)
+    setDrag(null)
+    setPromotion(null)
+  }
+  const fenNow = useRef(fen)
+  useLayoutEffect(() => {
+    fenNow.current = fen
+  }, [fen])
   // Drawing works on every move board: saved through the handlers when
   // given, otherwise a sketch that goes when the position moves on.
   const draw = useRightClickDraw({
@@ -65,6 +91,12 @@ export function MoveBoard({
     onHighlightsChange,
     resetKey: fen,
     clearOnClick,
+    fixedArrows: shared?.arrows,
+    fixedHighlights: shared?.highlights,
+    fixedOver: shared?.over,
+    pen: shared?.pen,
+    drawAtOnce: shared?.drawAtOnce,
+    restsOn: shared?.movesFirst ? (square) => !legal.has(square) : undefined,
     onHold: () => {
       setSelected(null)
       setDrag(null)
@@ -171,8 +203,8 @@ export function MoveBoard({
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onUp)
       setDrag(null)
-      // Pressed and let go in place: it's a selection, the piece drops back.
-      if (!moved || draw.claimed() || ev.type === 'pointercancel') return
+      // Pressed and let go in place: it's a selection, the piece drops back. (Nor is it a move once the position has changed.)
+      if (!moved || draw.claimed() || ev.type === 'pointercancel' || fenNow.current !== fen) return
       const to = squareAtPoint(ev.clientX, ev.clientY, boardRef.current)
       if (to && to !== square && tryMove(square, to)) return
       setSelected(square)
@@ -227,17 +259,20 @@ export function MoveBoard({
           // The selected piece and its moves, drawn on a layer of their own
           // that's always there: pressing a piece repaints only this, never
           // the squares and pieces beneath (dear with the textured skins).
-          <svg className="pointer-events-none absolute inset-0 h-full w-full will-change-transform" viewBox="0 0 8 8" aria-hidden>
-            {selected && <SelectRing square={selected} orientation={orientation} />}
-            {[...targets].map((sq) => {
-              const c = squareToCell(sq, orientation)
-              return chess?.get(sq as Square) ? (
-                <circle key={sq} cx={c.x + 0.5} cy={c.y + 0.5} r={0.405} fill="none" stroke="var(--board-select)" strokeWidth={0.07} />
-              ) : (
-                <circle key={sq} cx={c.x + 0.5} cy={c.y + 0.5} r={0.16} fill="var(--board-select)" />
-              )
-            })}
-          </svg>
+          <>
+            {shared?.overlay}
+            <svg className="pointer-events-none absolute inset-0 h-full w-full will-change-transform" viewBox="0 0 8 8" aria-hidden>
+              {selected && <SelectRing square={selected} orientation={orientation} />}
+              {[...targets].map((sq) => {
+                const c = squareToCell(sq, orientation)
+                return chess?.get(sq as Square) ? (
+                  <circle key={sq} cx={c.x + 0.5} cy={c.y + 0.5} r={0.405} fill="none" stroke="var(--board-select)" strokeWidth={0.07} />
+                ) : (
+                  <circle key={sq} cx={c.x + 0.5} cy={c.y + 0.5} r={0.16} fill="var(--board-select)" />
+                )
+              })}
+            </svg>
+          </>
         }
       />
       {/* The lifted piece's layer is always there, hidden, so lifting a

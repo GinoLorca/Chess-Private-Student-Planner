@@ -1,5 +1,5 @@
-import { useEffect } from 'react'
-import { isTextTarget } from '../lib/clicker'
+import { useEffect, useLayoutEffect, useRef } from 'react'
+import { dialogUp, isTextTarget } from '../lib/clicker'
 
 /**
  * Presentation-clicker keys, the same set the ICN Chess Club Planner uses:
@@ -38,6 +38,11 @@ export function useClicker({
   hold?: () => void
   holdMs?: number
 }) {
+  // The latest of each: a screen that redraws while a button is down (a move coming in) doesn't lose the press.
+  const on = useRef({ next, prev, exit, hold })
+  useLayoutEffect(() => {
+    on.current = { next, prev, exit, hold }
+  })
   useEffect(() => {
     // The forward button's press in progress, when `hold` is on.
     let press: { key: string; holdFired: boolean; holdTimer: number | null; releaseTimer: number | null } | null = null
@@ -50,15 +55,15 @@ export function useClicker({
       stop(press.releaseTimer)
       const fired = press.holdFired
       press = null
-      if (!fired) next()
+      if (!fired) on.current.next()
     }
     const onDown = (e: KeyboardEvent) => {
-      // Typing in a field must never turn the page.
-      if (isTextTarget(e.target)) return
+      // Typing in a field must never turn the page, nor a key pressed on a sheet over it.
+      if (isTextTarget(e.target) || dialogUp()) return
       if (CLICKER_NEXT.includes(e.key)) {
         e.preventDefault()
-        if (!hold) {
-          if (!e.repeat) next()
+        if (!on.current.hold) {
+          if (!e.repeat) on.current.next()
           return
         }
         if (press && press.key === e.key) {
@@ -74,13 +79,13 @@ export function useClicker({
           if (press !== started) return
           started.holdTimer = null
           started.holdFired = true
-          hold()
+          on.current.hold?.()
         }, holdMs)
       } else if (CLICKER_PREV.includes(e.key)) {
         e.preventDefault()
-        if (!e.repeat) prev()
-      } else if (e.key === 'Escape' && exit) {
-        exit()
+        if (!e.repeat) on.current.prev()
+      } else if (e.key === 'Escape') {
+        on.current.exit?.()
       }
     }
     const onUp = (e: KeyboardEvent) => {
@@ -100,5 +105,5 @@ export function useClicker({
       window.removeEventListener('keydown', onDown)
       window.removeEventListener('keyup', onUp)
     }
-  }, [next, prev, exit, hold, holdMs])
+  }, [holdMs])
 }

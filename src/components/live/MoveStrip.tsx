@@ -1,0 +1,72 @@
+import { useEffect, useRef } from 'react'
+import clsx from 'clsx'
+import { movesOf, type LiveBoard } from '../../lib/live/board'
+
+/**
+ * The moves played on the shared board, on one line that never changes height
+ * (the screen mustn't jump as moves come in), or wrapped where there's room.
+ * The one the board stands on stays in view. With `onGo` (the coach) a tap
+ * goes there.
+ */
+export function MoveStrip({
+  board,
+  onGo,
+  empty,
+  beside,
+  className,
+}: {
+  board: LiveBoard
+  onGo?: (at: number) => void
+  /** Shown before the first move. */
+  empty: string
+  /** On a screen on its side the strip is beside the board, with room for more lines. */
+  beside?: boolean
+  className?: string
+}) {
+  const strip = useRef<HTMLDivElement>(null)
+  const moves = movesOf(board)
+  useEffect(() => {
+    const box = strip.current
+    const chip = box?.querySelector<HTMLElement>('[aria-current="step"]')
+    if (!box) return
+    // The strip is the chips' offset parent: their offsets are within it. (Wrapped onto lines, it scrolls down instead.)
+    const { offsetLeft: x = 0, offsetTop: y = 0, offsetWidth: w = 0, offsetHeight: h = 0 } = chip ?? {}
+    const { scrollLeft, scrollTop, clientWidth, clientHeight } = box
+    const inView = x >= scrollLeft && x + w <= scrollLeft + clientWidth && y >= scrollTop && y + h <= scrollTop + clientHeight
+    if (!inView) box.scrollTo({ left: x - (clientWidth - w) / 2, top: y - (clientHeight - h) / 2, behavior: 'smooth' })
+  }, [board.at, moves.length])
+  const chip = 'shrink-0 rounded-lg px-2 py-1 font-mono text-[15px] font-semibold whitespace-nowrap transition'
+  return (
+    <div
+      ref={strip}
+      className={clsx(
+        'relative flex h-9 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]',
+        beside && 'landscape:h-auto landscape:max-h-[38svh] landscape:min-h-9 landscape:flex-wrap landscape:overflow-y-auto',
+        className,
+      )}
+    >
+      {moves.length === 0 && <span className={clsx('truncate px-1 text-[14px] text-ink-3', beside && 'landscape:whitespace-normal')}>{empty}</span>}
+      {moves.map((m, i) => {
+        // "1." before White's moves, "1..." before Black's only when it comes first.
+        const number = m.color === 'w' || i === 0 ? m.label.slice(0, m.label.length - m.san.length) : ''
+        const text = (
+          <>
+            {number && <span className="mr-0.5 text-[12px] font-normal opacity-70">{number.trim()}</span>}
+            {m.san}
+          </>
+        )
+        const here = i + 1 === board.at
+        const look = clsx(chip, here ? 'bg-accent text-accent-ink' : i + 1 > board.at ? 'text-ink-3' : 'text-ink')
+        return onGo ? (
+          <button key={i} type="button" aria-current={here ? 'step' : undefined} onClick={() => onGo(i + 1)} className={clsx(look, !here && 'hover:bg-surface-2')}>
+            {text}
+          </button>
+        ) : (
+          <span key={i} aria-current={here ? 'step' : undefined} className={look}>
+            {text}
+          </span>
+        )
+      })}
+    </div>
+  )
+}

@@ -57,6 +57,9 @@ export function isTextTarget(target: EventTarget | null): boolean {
   )
 }
 
+/** A sheet or dialog is open: the keys are for it, not for the board behind. */
+export const dialogUp = () => document.querySelector('[role="dialog"][aria-modal]') !== null
+
 export function isToggleKey(e: KeyboardEvent, custom: Trigger | null): boolean {
   if (custom?.kind === 'key' && (e.code === custom.code || (custom.key !== 'Unidentified' && e.key === custom.key))) return true
   return DEFAULT_TOGGLE_KEYS.includes(e.key.toLowerCase())

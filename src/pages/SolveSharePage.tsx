@@ -2,7 +2,8 @@ import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from 
 import { useParams } from 'react-router-dom'
 import { useSolve } from '../hooks/useSolve'
 import { SolveBoardView, SolveStatus } from '../components/board/SolveBoard'
-import { checkForUpdate, decodeSolve, openRoom, roomFromCode, shareSteps, type SolveMarks, type SolveShare, type SolveState } from '../lib/shareSolve'
+import { decodeSolve, openRoom, roomFromCode, shareSteps, type SolveMarks, type SolveShare, type SolveState } from '../lib/shareSolve'
+import { checkForUpdate } from '../lib/updates'
 import { PublicVisualsProvider } from '../state/PieceSetContext'
 import { FullscreenButton } from '../components/ui/FullscreenButton'
 
@@ -15,9 +16,9 @@ export function SolveSharePage() {
   const { code = '' } = useParams()
   const share = useMemo(() => decodeSolve(code), [code])
   const room = share ? null : roomFromCode(code)
-  // Not a link this copy knows: it may be an old copy kept on the device; look for the new one.
+  // Not a link this copy knows: it may be an old copy kept on the device; look for the new one (the page reloads itself onto it).
   useEffect(() => {
-    if (!share && !room) checkForUpdate()
+    if (!share && !room) checkForUpdate().catch(() => undefined)
   }, [share, room])
   // A short link: the puzzle comes from the coach's open Watch page.
   if (room) return <FromCoach room={room} />

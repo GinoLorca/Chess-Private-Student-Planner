@@ -308,3 +308,23 @@ export function useEventSound(happened: boolean, key: EventSound) {
     was.current = happened
   }, [happened, key])
 }
+
+/** In a live lesson, two soft notes: the student is here (rising), or gone (falling). */
+export function playArrival(here: boolean) {
+  if (!soundsOn()) return
+  withAudio((c) => {
+    ;(here ? [587.33, 880] : [587.33, 392]).forEach((freq, i) => {
+      const t = c.currentTime + i * 0.13
+      const osc = c.createOscillator()
+      osc.type = 'sine'
+      osc.frequency.setValueAtTime(freq, t)
+      const g = c.createGain()
+      g.gain.setValueAtTime(0.0001, t)
+      g.gain.exponentialRampToValueAtTime(0.18, t + 0.02)
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35)
+      osc.connect(g).connect(out())
+      osc.start(t)
+      osc.stop(t + 0.37)
+    })
+  })
+}

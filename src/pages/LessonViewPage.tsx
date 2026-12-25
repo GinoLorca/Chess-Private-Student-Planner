@@ -21,23 +21,37 @@ import { Button, IconButton } from '../components/ui/Button'
 import { LoadingPage, Page, SectionLabel } from '../components/ui/Page'
 import { PaperCard, StickyNote } from '../components/lesson/Folder'
 import { FOLDER_COLORS, onColor } from '../lib/colors'
-import { Check, ChevronLeft, ChevronRight, Close, Document, ExternalLink, Eye, EyeOff } from '../components/ui/Icons'
+import { Check, ChevronLeft, ChevronRight, Close, Document, ExternalLink, Eye, EyeOff, More } from '../components/ui/Icons'
 import { SendToTeachSheet } from '../components/teach/SendToTeachSheet'
 import { isTeach } from '../lib/teach'
-import { addedSquares, hasLevels, levelPuzzle, levelRun, type LevelKey } from '../lib/levels'
+import { addedSquares, hasLevels, isLevelPuzzleId, levelName, levelPuzzle, levelRun, type LevelKey } from '../lib/levels'
 import { levelShown, useShownLevels } from '../lib/shownLevel'
 import { LevelPicker } from '../components/deconstruct/LevelPicker'
 import { StudentLinkButton } from '../components/ui/StudentLink'
 import { CaptureCalcCard } from '../components/lesson/CaptureCalcCard'
 import { useCaptureCalc } from '../hooks/useCaptureCalc'
 import { LevelMarks } from '../components/deconstruct/LevelMarks'
+import { live } from '../lib/live'
+import { fenOf, movesOf } from '../lib/live/board'
+import { livePosition, positionId, showLevelOf, type LessonPlace } from '../lib/live/positions'
+import type { LiveInfo, LivePosition } from '../lib/live/session'
+import { useLiveInfo, useLiveView } from '../hooks/useLive'
+import { GoLiveButton, LiveRow } from '../components/live/LiveRow'
+import { LinkSheet } from '../components/live/LinkSheet'
+import { ThemeSheet } from '../components/live/ThemeSheet'
+import { SharedBoard } from '../components/live/SharedBoard'
+import { SharedCard, answerOn } from '../components/live/SharedCard'
+import { PrivateCard, type OwnLook } from '../components/live/PrivateCard'
+import { firstName } from '../components/live/LiveLight'
+import { ActionSheet } from '../components/ui/ActionSheet'
+import { dialogUp } from '../lib/clicker'
 import { ArrowProfileLabel } from '../components/board/ArrowProfileLabel'
 import { useHideToggle } from '../hooks/useHideToggle'
 import { useFlip } from '../hooks/useFlip'
 import { useResumeState } from '../lib/resume'
 import { MyNotes } from '../components/lesson/MyNotes'
 import { analysisHref } from '../lib/analysisLink'
-import { findMentions } from '../lib/moveMentions'
+import { findMentions, type MentionTarget } from '../lib/moveMentions'
 import { useMoveDemo } from '../hooks/useMoveDemo'
 import { LineBar, MoveText } from '../components/lesson/MoveText'
 import { playEventSound, useEventSound, useMoveSound } from '../analysis/sound'
@@ -53,9 +67,11 @@ type Mode = 'coach' | 'present' | 'learn'
  */
 export function LessonViewPage({ mode }: { mode: Mode }) {
   // A levels run is a list of its own: a fresh view going in and coming back out, so it starts where the
-  // link says (the run at Beginner; back out, at the position) and not at the other list's place.
+  // link says (the run at Beginner; back out, at the position) and not at the other list's place. So is
+  // another lesson (a live lesson's strip goes from one to the other).
+  const { lessonPlanId = '' } = useParams()
   const [params] = useSearchParams()
-  return <LessonView key={params.get('levels') ?? ''} mode={mode} />
+  return <LessonView key={`${lessonPlanId}:${params.get('levels') ?? ''}`} mode={mode} />
 }
 
 function LessonView({ mode }: { mode: Mode }) {
@@ -95,7 +111,18 @@ function LessonView({ mode }: { mode: Mode }) {
     return solo ? all.filter((it) => it.puzzle.id === startId) : all
   }, [lesson, solo, startId, levelsOf])
 
-  const [index, setIndex] = useState(() => Math.max(0, items.findIndex((i) => i.puzzle.id === startId)))
+  // Coach view in a live lesson: this screen shows the board the student has, or one of the coach's own.
+  const info = useLiveInfo()
+  const onAir = mode === 'coach' && !solo ? info : null
+  const running = onAir !== null && onAir.phase !== 'elsewhere'
+
+  // Where it is: the position turned to; until then the one the link says, else the live lesson's.
+  const [turned, setTurned] = useState<{ id: string; index: number } | null>(null)
+  const find = (id: string) => items.findIndex((it) => it.puzzle.id === id || it.puzzle.id === positionId(id))
+  const wanted = turned?.id ?? startId ?? onAir?.at?.key
+  const found = wanted ? find(wanted) : -1
+  // One that's gone from the lesson leaves its place to the next.
+  const index = found >= 0 ? found : Math.max(0, Math.min(turned?.index ?? 0, items.length - 1))
   const [direction, setDirection] = useState(1)
   // "Mark taught" (Coach view) is the position's own dot, turned green: saved and synced like a tap
   // on the dot. Taken back this visit, it goes back to the colour it had.
@@ -109,23 +136,84 @@ function LessonView({ mode }: { mode: Mode }) {
   // Each broken-down position at the level picked for it (the Level dropdown), remembered on the device.
   const shownLevels = useShownLevels()
 
-  // Once the lesson loads, land on the requested puzzle (deep link from a position page).
-  useEffect(() => {
-    if (!startId || items.length === 0) return
-    const i = items.findIndex((it) => it.puzzle.id === startId)
-    if (i >= 0) setIndex(i)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items.length])
+  /** A position as it's shown: at its picked level, unless this is a levels run already. */
+  const shownAt = (i: number, level?: LevelKey) => {
+    const { puzzle } = items[i]
+    const key: LevelKey = levelsOf ? 'advanced' : (level ?? levelShown(puzzle, shownLevels))
+    return { key, puzzle: levelPuzzle(puzzle, key) }
+  }
+  /** Where it stands in the lesson, for the live board. */
+  const placeOf = (i: number, level?: LevelKey): LessonPlace => {
+    const { puzzle, sectionTitle } = items[i]
+    const { key } = shownAt(i, level)
+    const all = lesson?.sections.flatMap((s) => lesson.puzzlesBySection[s.id] ?? []) ?? []
+    return {
+      studentId,
+      lessonPlanId,
+      lesson: lesson?.plan.number ?? 0,
+      position: all.findIndex((p) => p.id === positionId(puzzle.id)) + 1,
+      level: isLevelPuzzleId(puzzle.id) ? sectionTitle : key !== 'advanced' ? levelName(key) : undefined,
+    }
+  }
+  const liveAt = (i: number, level?: LevelKey) => livePosition(placeOf(i, level), shownAt(i, level).puzzle)
+  // The student sees what this screen shows: its position is the one on the shared board, and the coach hasn't stepped away.
+  const shared = running && !onAir.justMe && items.length > 0 && onAir.at?.key === shownAt(index).puzzle.id ? onAir.at : null
 
-  const go = useCallback(
-    (next: number) => {
-      if (next < 0 || next >= items.length) return
-      setDirection(next > index ? 1 : -1)
-      setIndex(next)
-      setParams({ p: items[next].puzzle.id, ...(levelsOf ? { levels: levelsOf } : {}) }, { replace: true })
-    },
-    [index, items, setParams, levelsOf],
-  )
+  const turnTo = (next: number) => {
+    setDirection(next > index ? 1 : -1)
+    setTurned({ id: items[next].puzzle.id, index: next })
+    setParams({ p: items[next].puzzle.id, ...(levelsOf ? { levels: levelsOf } : {}) }, { replace: true })
+  }
+  const go = (next: number) => {
+    if (next < 0 || next >= items.length) return
+    turnTo(next)
+    // On the shared board the student goes along; from the coach's own board it's a look around.
+    if (shared) live.share(liveAt(next))
+    else if (running) live.justMe(true)
+  }
+  // On the shared board a clicker or arrow key has to be pressed again to change the position: it changes for the student too.
+  const [asked, setAsked] = useState<{ to: number } | null>(null)
+  useEffect(() => {
+    if (!asked) return
+    const t = window.setTimeout(() => setAsked(null), 3000)
+    return () => window.clearTimeout(t)
+  }, [asked])
+  const again = shared && asked && asked.to !== index ? asked.to : null
+  const turnByKey = (dir: 1 | -1) => {
+    const to = index + dir
+    if (shared && again !== to) {
+      if (to >= 0 && to < items.length) setAsked({ to })
+      return
+    }
+    setAsked(null)
+    go(to)
+  }
+  /** Over to the shared board, wherever it is. */
+  const toShared = () => {
+    const at = onAir?.at
+    const i = at ? find(at.key) : -1
+    live.justMe(false)
+    if (at && i >= 0) {
+      if (!levelsOf) showLevelOf(at.key)
+      if (i !== index) turnTo(i)
+    } else {
+      // In another lesson; by itself when it isn't known here, or not in its lesson any more.
+      if (at) showLevelOf(at.key)
+      navigate(at && !at.href.startsWith(`${base}/`) ? at.href : '/live')
+    }
+  }
+  // Taken over from another device: on to what the student has.
+  const taking = onAir?.taking ?? false
+  const took = useRef(false)
+  useEffect(() => {
+    if (taking) took.current = true
+    else if (took.current) {
+      took.current = false
+      if (running) toShared()
+    }
+  })
+  const [sheet, setSheet] = useState<'link' | 'theme' | null>(null)
+  const closeSheet = useCallback(() => setSheet(null), [])
 
   const base = `/students/${studentId}/lessons/${lessonPlanId}`
   // Levels opened from a lesson go back to that position in it; from the position's page or the
@@ -140,8 +228,8 @@ function LessonView({ mode }: { mode: Mode }) {
           ? `${base}/puzzles/${levelsOf}`
           : `${base}/puzzles/${levelsOf}/deconstruct`
       : base
-  // A sideways swipe anywhere on the screen turns the page, as in Photos.
-  const swipe = useSwipeNav((dir) => go(index + dir))
+  // A sideways swipe anywhere on the screen turns the page, as in Photos. (Not the student's: a slip of the finger would.)
+  const swipe = useSwipeNav((dir) => !shared && go(index + dir))
 
   if (isLoading && !lesson) return <LoadingPage />
   if (!lesson || items.length === 0) {
@@ -152,10 +240,51 @@ function LessonView({ mode }: { mode: Mode }) {
     )
   }
 
-  const current = items[Math.min(index, items.length - 1)]
-  // The position as it's shown: at its picked level, unless this is a levels run already.
-  const atKey: LevelKey = levelsOf ? 'advanced' : levelShown(current.puzzle, shownLevels)
-  const at = { key: atKey, puzzle: levelPuzzle(current.puzzle, atKey) }
+  const current = items[index]
+  const at = shownAt(index)
+  const goLive = student && <GoLiveButton student={student} position={() => liveAt(index)} onLive={() => setSheet('link')} />
+  const liveRow = (className: string) => (
+    <LiveRow
+      seen={shared !== null}
+      onShared={toShared}
+      onLink={() => setSheet('link')}
+      goLive={student && !isTeach(student) && student.id !== onAir?.student.id ? goLive : undefined}
+      className={className}
+    />
+  )
+
+  const position = (
+    <PuzzleView
+      key={`${mode}-${at.puzzle.id}`}
+      puzzle={at.puzzle}
+      original={levelsOf ? undefined : current.puzzle}
+      levelKey={at.key}
+      sectionTitle={current.sectionTitle}
+      position={index + 1}
+      mode={mode}
+      color={student?.color ?? FOLDER_COLORS[0]}
+      teachFrom={student && !isTeach(student) && !levelsOf && at.key === 'advanced' ? student.name : undefined}
+      level={levelsOf ? { fresh: current.fresh ?? [] } : at.key !== 'advanced' ? { fresh: [] } : undefined}
+      onSwipe={(dir) => go(index + dir)}
+      onKeyTurn={turnByKey}
+      onExit={() => navigate(exitTo)}
+      onResult={(kind) => (kind === 'solved' ? solved.add : shown.add)(current.puzzle.id)}
+      notesHidden={notesHidden}
+      onToggleNotes={toggleNotes}
+      onAir={
+        onAir && running
+          ? {
+              info: onAir,
+              shared,
+              place: placeOf(index),
+              onShared: toShared,
+              onSheet: setSheet,
+              onLevel: (key) => shared && live.share(liveAt(index, key)),
+            }
+          : undefined
+      }
+    />
+  )
 
   return (
     <div className="flex min-h-svh touch-pan-y flex-col" {...swipe}>
@@ -164,7 +293,7 @@ function LessonView({ mode }: { mode: Mode }) {
           <IconButton label="Exit" onClick={() => navigate(exitTo)}>
             <Close />
           </IconButton>
-          <div className="min-w-0 flex-1">
+          <div className={clsx('min-w-0 flex-1', onAir && 'lg:max-w-[34%]')}>
             <p className="truncate text-[13px] font-semibold text-on-bg">
               {mode === 'coach' ? "Coach's view" : mode === 'learn' ? 'Learn' : 'Presenting'}
               {!solo && (
@@ -175,6 +304,7 @@ function LessonView({ mode }: { mode: Mode }) {
               )}
             </p>
           </div>
+          {onAir ? liveRow('hidden min-w-0 flex-1 pl-4 lg:flex') : mode === 'coach' && !solo && goLive}
           {mode === 'learn' && (
             <span className="hidden rounded-full bg-surface-2 px-2.5 py-0.5 text-[13px] font-semibold text-ink-2 tabular-nums sm:inline">
               {solved.set.size} solved · {shown.set.size} shown
@@ -196,6 +326,7 @@ function LessonView({ mode }: { mode: Mode }) {
             </Link>
           )}
         </div>
+        {onAir && liveRow('mx-auto flex max-w-7xl px-3 lg:hidden')}
         <div className={clsx('mx-auto flex max-w-7xl gap-1 px-3 pb-2', solo && 'hidden')}>
           {items.map((it, i) => (
             <button
@@ -218,35 +349,30 @@ function LessonView({ mode }: { mode: Mode }) {
       </header>
 
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 pt-3 pb-28">
-        <AnimatePresence mode="wait" initial={false} custom={direction}>
-          <motion.div
-            key={`${mode}-${at.puzzle.id}`}
-            custom={direction}
-            initial={{ opacity: 0, x: direction * 40 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: direction * -40 }}
-            transition={{ duration: 0.18 }}
-          >
-            <PuzzleView
+        {onAir ? (
+          // The board changes when the student's does, with nothing sliding by first.
+          position
+        ) : (
+          <AnimatePresence mode="wait" initial={false} custom={direction}>
+            <motion.div
               key={`${mode}-${at.puzzle.id}`}
-              puzzle={at.puzzle}
-              original={levelsOf ? undefined : current.puzzle}
-              levelKey={at.key}
-              sectionTitle={current.sectionTitle}
-              position={index + 1}
-              mode={mode}
-              color={student?.color ?? FOLDER_COLORS[0]}
-              teachFrom={student && !isTeach(student) && !levelsOf && at.key === 'advanced' ? student.name : undefined}
-              level={levelsOf ? { fresh: current.fresh ?? [] } : at.key !== 'advanced' ? { fresh: [] } : undefined}
-              onSwipe={(dir) => go(index + dir)}
-              onExit={() => navigate(exitTo)}
-              onResult={(kind) => (kind === 'solved' ? solved.add : shown.add)(current.puzzle.id)}
-              notesHidden={notesHidden}
-              onToggleNotes={toggleNotes}
-            />
-          </motion.div>
-        </AnimatePresence>
+              custom={direction}
+              initial={{ opacity: 0, x: direction * 40 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: direction * -40 }}
+              transition={{ duration: 0.18 }}
+            >
+              {position}
+            </motion.div>
+          </AnimatePresence>
+        )}
       </main>
+
+      {again !== null && (
+        <p role="status" className="pointer-events-none fixed inset-x-0 bottom-24 z-30 flex justify-center px-4">
+          <span className="rounded-full bg-ink px-4 py-2 text-[15px] font-semibold text-bg shadow-float">Press again for #{again + 1}</span>
+        </p>
+      )}
 
       <nav className={clsx('page-header pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-line bg-bg/90 backdrop-blur-md', solo && 'hidden')}>
         <div className="mx-auto flex max-w-7xl items-center gap-2 px-3 py-2">
@@ -279,8 +405,25 @@ function LessonView({ mode }: { mode: Mode }) {
           </Button>
         </div>
       </nav>
+      {mode === 'coach' && (
+        <>
+          <LinkSheet open={sheet === 'link'} onClose={closeSheet} />
+          <ThemeSheet open={sheet === 'theme'} onClose={closeSheet} />
+        </>
+      )}
     </div>
   )
+}
+
+/** Coach view in a live lesson. */
+interface OnAir {
+  info: LiveInfo
+  /** The position as it was put on the shared board, when that's the board on this screen; null on the coach's own. */
+  shared: LivePosition | null
+  place: LessonPlace
+  onShared: () => void
+  onSheet: (sheet: 'link' | 'theme') => void
+  onLevel: (key: LevelKey) => void
 }
 
 function PuzzleView({
@@ -292,12 +435,14 @@ function PuzzleView({
   teachFrom,
   level,
   onSwipe,
+  onKeyTurn,
   onExit,
   onResult,
   notesHidden,
   onToggleNotes,
   original,
   levelKey = 'advanced',
+  onAir,
 }: {
   puzzle: Puzzle
   /** The position itself, when it's shown at one of its levels or could be: for the Level dropdown. */
@@ -314,14 +459,18 @@ function PuzzleView({
   /** One of De-Construct's levels: shown, never saved to; `fresh`, the squares of the pieces it adds. */
   level?: { fresh: string[] }
   onSwipe: (dir: 1 | -1) => void
+  /** The same by the clicker or an arrow key. */
+  onKeyTurn: (dir: 1 | -1) => void
   onExit: () => void
   /** Learn view: the position was solved on the board, or given up. */
   onResult?: (kind: 'solved' | 'shown') => void
   notesHidden: boolean
   onToggleNotes: () => void
+  onAir?: OnAir
 }) {
   const { lessonPlanId = '', studentId = '' } = useParams()
   const location = useLocation()
+  const navigate = useNavigate()
   const [sendingToTeach, setSendingToTeach] = useState(false)
   // Coach and Present carry the position's red / yellow / green dot, to mark it as it's gone over.
   const { setPuzzleStatus } = useLessonContentMutations(lessonPlanId)
@@ -349,6 +498,26 @@ function PuzzleView({
   )
   const boardRef = useRef<HTMLDivElement>(null)
   const demo = useMoveDemo({ start: steps[0].fen, step, setStep, boardRef, reset: `${revealed}:${notesHidden}` })
+
+  // A live lesson, with this screen on the board the student has: the step is wherever that board stands in the
+  // answer. Nothing on this page moves the shared board except what says so: the answer and the notes are looked
+  // at on the coach's own board ("Just me").
+  const shared = onAir?.shared ?? null
+  const view = useLiveView()
+  const board = view?.board
+  const onBoard = shared && board ? answerOn(board, steps, shared.step) : null
+  if (onBoard && onBoard.at !== step) setStep(onBoard.at)
+  /** A move of the answer: on the shared board if it has been played there already, else on the coach's own. */
+  const goTo = (to: number) => {
+    if (shared && onBoard && to >= shared.step && to <= onBoard.known) live.step(to - shared.step)
+    else if (shared) live.justMe(true)
+    setStep(to)
+  }
+  const pick = (t: MentionTarget) => {
+    if (shared && t.kind !== 'main') live.justMe(true)
+    if (t.kind === 'main') goTo(t.step)
+    demo.pick(t)
+  }
   // The eye closed on a revealed position: the board goes live so the line can still be played.
   const hiddenNow = useRef(notesHidden)
   useEffect(() => {
@@ -359,7 +528,7 @@ function PuzzleView({
     setStep(at)
     if (hiddenNow.current) onToggleNotes()
   })
-  const liveHidden = notesHidden && !solving
+  const liveHidden = notesHidden && !solving && !shared
   const [outcome, setOutcome] = useState<'solved' | 'shown' | null>(null)
   const [wrong, setWrong] = useState<string | null>(null)
   const [misses, setMisses] = useState(0)
@@ -402,7 +571,8 @@ function PuzzleView({
       : !solving && notesHidden
         ? undefined
         : current.san
-  useMoveSound(shownFen, shownSan)
+  // (The shared board makes its own.)
+  useMoveSound(shownFen, shared ? undefined : shownSan)
   useEventSound(outcome === 'solved' || solve.solved, 'solved')
   useEventSound(outcome === 'shown', 'lose')
   // What's drawn while teaching is a sketch for where the board is (a move, a side line, the start),
@@ -471,6 +641,8 @@ function PuzzleView({
   // then the next position. The other button walks it back.
   const atEnd = step === steps.length - 1
   const forward = useCallback(() => {
+    // The shared board: along the moves played on it. Never the answer's next one.
+    if (shared && board) return board.at < board.sans.length ? void live.step(board.at + 1) : onKeyTurn(1)
     // A side line from the text walks first.
     if (demoUp && demoForward()) return
     if (solving) {
@@ -483,16 +655,22 @@ function PuzzleView({
     } else if (!revealed) setRevealed(true)
     else if (!atEnd) next()
     else onSwipe(1)
-  }, [demoUp, demoForward, solving, outcome, revealed, atEnd, next, onSwipe, setStep, setRevealed])
+  }, [shared, board, onKeyTurn, demoUp, demoForward, solving, outcome, revealed, atEnd, next, onSwipe, setStep, setRevealed])
   const backward = useCallback(() => {
+    if (shared && board) return board.at > 0 ? void live.step(board.at - 1) : onKeyTurn(-1)
     if (demoUp && demoBack()) return
     if (step > 0) prev()
     else onSwipe(-1)
-  }, [demoUp, demoBack, step, prev, onSwipe])
+  }, [shared, board, onKeyTurn, demoUp, demoBack, step, prev, onSwipe])
   // The Capture Calculator (V), Coach view and Present: turned on at whatever the board shows, it takes
   // the board over (both sides' moves, nothing saved), and the clicker and arrow keys step its moves.
   const cc = useCaptureCalc(() => {
     if (mode === 'learn') return { fen: steps[0].fen, label: null }
+    if (shared && board) {
+      // It counts on the coach's own board, from where the shared one stands.
+      live.justMe(true)
+      return { fen: fenOf(board), label: movesOf(board)[board.at - 1]?.label ?? null }
+    }
     if (liveHidden) {
       const at = solve.step
       return { fen: solve.current?.fen ?? steps[0].fen, label: at > 0 ? `${stepLabel(puzzle, at)} ${solve.current?.san ?? ''}` : null }
@@ -501,6 +679,9 @@ function PuzzleView({
     if (notesHidden || solving) return { fen: steps[0].fen, label: null }
     return { fen: current.fen, label: step > 0 ? `${stepLabel(puzzle, step)} ${current.san ?? ''}` : null }
   }, mode !== 'learn')
+  // Back on the shared board, what was up on the coach's own is put away.
+  if (shared && cc.on) cc.stop()
+  if (shared && demo.demo) demo.close()
   useClicker({
     next: cc.on ? cc.forward : forward,
     prev: cc.on ? cc.back : backward,
@@ -511,7 +692,7 @@ function PuzzleView({
   // Square brackets jump a whole position either way, whatever the step.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || dialogUp()) return
       if (e.key === ']') onSwipe(1)
       else if (e.key === '[') onSwipe(-1)
     }
@@ -519,43 +700,63 @@ function PuzzleView({
     return () => window.removeEventListener('keydown', onKey)
   }, [onSwipe])
 
+  // Where the coach's own board stands, for showing it to the student.
+  const ownLook = (): OwnLook => {
+    const drawn = { arrows: sketchArrows, highlights: sketchHighlights }
+    const upTo = (sans: string[], at: number) => ({ moves: sans, upTo: sans.length ? `${stepLabel(puzzle, sans.length)} ${sans[sans.length - 1]}` : '', step: at, drawn })
+    if (cc.on) return { moves: null, upTo: '', step, drawn }
+    if (d && showing) return d.kind === 'line' ? upTo(d.line.plies.slice(0, d.ply + 1).map((p) => p.san), Math.min(d.ply + 1, d.line.branch)) : { moves: null, upTo: '', step, drawn }
+    const at = liveHidden ? solve.step : step
+    return upTo(steps.slice(1, at + 1).map((s) => s.san ?? ''), at)
+  }
+  const analyze = analysisHref({
+    fen: shared && board ? fenOf(board) : normalizeFen(puzzle.starting_fen, puzzle.side_to_move),
+    orientation,
+    back: location.pathname + location.search,
+    title: puzzle.label,
+    line: shared ? undefined : puzzle.solution.map((m) => m.san),
+  })
+  const deconstruct = `/students/${studentId}/lessons/${lessonPlanId}/puzzles/${puzzle.id}/deconstruct`
+  const [menu, setMenu] = useState(false)
+  const student = onAir ? firstName(onAir.info.student.name) : ''
+
   return (
-    <div className="grid gap-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(320px,0.75fr)] lg:items-start pointer-fine:lg:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)]">
+    <div
+      className={clsx(
+        'grid gap-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(320px,0.75fr)] lg:items-start pointer-fine:lg:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)]',
+        // The live board's controls: under the board, or at the top of the right column.
+        onAir && 'lg:grid-rows-[auto_1fr]',
+      )}
+    >
       {/* Square board, so cap its width by the viewport height: on an iPad in
           landscape the whole board must fit above the nav. There the caption
           moves up beside the section tab, giving the board its height. A Mac
           (a mouse or trackpad) keeps the smaller board it had before. */}
       <div
-        className="mx-auto w-full min-w-0 [--board-max:736px] [--board-reserve:236px] lg:[--board-reserve:176px] pointer-fine:[--board-max:640px] pointer-fine:lg:[--board-reserve:236px]"
-        style={{ maxWidth: 'min(var(--board-max), calc(100svh - var(--board-reserve)))' }}
+        className="mx-auto w-full min-w-0 [--board-max:736px] [--board-reserve:236px] lg:row-span-2 lg:[--board-reserve:200px] pointer-fine:[--board-max:640px] pointer-fine:lg:[--board-reserve:236px]"
+        style={{ maxWidth: 'min(var(--board-max), calc(100svh - var(--board-reserve) - var(--strip)))' }}
       >
         <div className="flex items-end gap-3 pl-3">
-          {/* On a phone the tab keeps to half the row and Coach view's links wrap beside it. */}
+          {/* On a phone the tab keeps to half the row and Coach view's links wrap beside it. In a live lesson it says who sees this board. */}
           <p
-            className="folder-tab flex h-8 max-w-[42%] min-w-0 shrink-0 items-center gap-2 rounded-t-xl px-3.5 text-[12px] font-bold tracking-[0.08em] uppercase sm:max-w-none sm:shrink"
-            style={{ background: color, color: onColor(color).inkSoft }}
+            className={clsx(
+              'folder-tab flex h-8 min-w-0 shrink-0 items-center gap-2 rounded-t-xl px-3.5 text-[12px] font-bold tracking-[0.08em] uppercase sm:max-w-none sm:shrink',
+              !onAir && 'max-w-[42%]',
+            )}
+            style={onAir ? { background: shared ? '#2e7d46' : '#8a5a00', color: '#fff' } : { background: color, color: onColor(color).inkSoft }}
           >
-            <span className="block h-2 w-2 shrink-0 rounded-[2px]" style={{ background: onColor(color).dot }} />
-            <span className="truncate">{sectionTitle}</span>
+            <span className="block h-2 w-2 shrink-0 rounded-[2px]" style={{ background: onAir ? '#fff' : onColor(color).dot }} />
+            <span className="truncate">{onAir ? (shared ? `${student} sees this` : 'Only you see this') : sectionTitle}</span>
           </p>
           <div className="wall-plate ml-auto flex min-w-0 flex-wrap items-end justify-end gap-x-3">
           <Caption className="hidden pb-1 lg:flex" dot={dot} position={position} label={revealed && !notesHidden ? puzzle.label : ''} toMove={toMove} />
-          {mode === 'coach' && (
-            <Link
-              to={analysisHref({
-                fen: normalizeFen(puzzle.starting_fen, puzzle.side_to_move),
-                orientation,
-                back: location.pathname + location.search,
-                title: puzzle.label,
-                line: puzzle.solution.map((m) => m.san),
-              })}
-              className="shrink-0 pb-1.5 text-[13px] font-medium text-on-bg-2 hover:text-on-bg"
-            >
+          {mode === 'coach' && !onAir && (
+            <Link to={analyze} className="shrink-0 pb-1.5 text-[13px] font-medium text-on-bg-2 hover:text-on-bg">
               Analyze
             </Link>
           )}
-          {mode === 'coach' && !level?.fresh.length && <StudentLinkButton puzzle={puzzle} className="shrink-0 !h-auto pb-1.5 !text-on-bg-2 hover:!text-on-bg" />}
-          {mode === 'coach' && teachFrom !== undefined && (
+          {mode === 'coach' && !onAir && !level?.fresh.length && <StudentLinkButton puzzle={puzzle} className="shrink-0 !h-auto pb-1.5 !text-on-bg-2 hover:!text-on-bg" />}
+          {mode === 'coach' && !onAir && teachFrom !== undefined && (
             <button onClick={() => setSendingToTeach(true)} className="shrink-0 pb-1.5 text-[13px] font-medium text-on-bg-2 hover:text-on-bg" title="Send to Teach">
               Teach
             </button>
@@ -570,12 +771,14 @@ function PuzzleView({
               className="shrink-0 pb-0.5"
               runTo={`/students/${studentId}/lessons/${lessonPlanId}/${mode}?levels=${original.id}&from=${mode}`}
               editTo={`/students/${studentId}/lessons/${lessonPlanId}/puzzles/${original.id}/deconstruct`}
+              onPick={onAir?.onLevel}
             />
           ) : (
             mode === 'coach' &&
+            !onAir &&
             !level && (
               <Link
-                to={`/students/${studentId}/lessons/${lessonPlanId}/puzzles/${puzzle.id}/deconstruct`}
+                to={deconstruct}
                 className="shrink-0 pb-1.5 text-[13px] font-medium text-on-bg-2 hover:text-on-bg"
                 title="De-Construct: Beginner, Intermediate, Advanced"
               >
@@ -585,7 +788,7 @@ function PuzzleView({
           )}
           {/* What the drawn colours mean, while a profile is on; under the board on a phone. */}
           <ArrowProfileLabel className="hidden shrink-0 pb-1.5 sm:block" />
-          {mode !== 'learn' && (
+          {mode !== 'learn' && !onAir && (
             <button
               onClick={cc.toggle}
               aria-pressed={cc.on}
@@ -595,14 +798,22 @@ function PuzzleView({
               Capture Calculator
             </button>
           )}
-          <button onClick={flip} className="shrink-0 pb-1.5 text-[13px] font-medium text-on-bg-2 hover:text-on-bg">
-            Flip board
-          </button>
+          {onAir ? (
+            <button onClick={() => setMenu(true)} aria-haspopup="dialog" className="-my-2 flex h-11 shrink-0 items-center gap-1 text-[13px] font-semibold text-on-bg-2 hover:text-on-bg">
+              <More size={18} /> More
+            </button>
+          ) : (
+            <button onClick={flip} className="shrink-0 pb-1.5 text-[13px] font-medium text-on-bg-2 hover:text-on-bg">
+              Flip board
+            </button>
+          )}
           </div>
         </div>
-        <LevelMarks fresh={level?.fresh}>
+        <LevelMarks fresh={shared ? undefined : level?.fresh}>
         <div ref={boardRef}>
-        {cc.on && cc.fen ? (
+        {shared && board ? (
+          <SharedBoard board={board} who="coach" orientation={orientation} onPlay={live.play} onMarks={live.marks} picked={view?.studentPick} className="shadow-float" />
+        ) : cc.on && cc.fen ? (
           // The Capture Calculator's board: moves for both sides, a sketch of its own.
           <div data-swipe-own className="shadow-float">
             <MoveBoard fen={cc.fen} orientation={orientation} lastMove={cc.lastMove} onMove={(san) => cc.play(san)} />
@@ -661,6 +872,13 @@ function PuzzleView({
         <ArrowProfileLabel className="mt-1 block px-1 sm:hidden" />
       </div>
 
+      {onAir &&
+        (shared ? (
+          <SharedCard position={{ puzzle, steps, place: onAir.place, step: shared.step }} className="lg:mt-6" />
+        ) : (
+          <PrivateCard puzzle={puzzle} place={onAir.place} look={ownLook()} onBack={onAir.onShared} className="lg:mt-6" />
+        ))}
+
       <div className="space-y-3">
         {cc.on && (
           <CaptureCalcCard
@@ -673,10 +891,10 @@ function PuzzleView({
             onDone={cc.stop}
             engine={cc.engine}
             flipped={orientation === 'black'}
-            className="mt-5 lg:mt-6"
+            className={clsx(!onAir && 'mt-5 lg:mt-6')}
           />
         )}
-        {mode === 'coach' && (
+        {mode === 'coach' && !onAir && (
           <StickyNote className="mt-5 lg:mt-6">
             <p className="mb-1 text-[12px] font-bold tracking-[0.12em] uppercase opacity-70">Set up the board</p>
             <PieceLine label="White" pieces={list.white} />
@@ -758,11 +976,12 @@ function PuzzleView({
           <PaperCard className="p-4" tilt={0.4}>
             <div className="flex items-center justify-between">
               <SectionLabel className="mb-0">Answer</SectionLabel>
-              {step > 0 && (
+              {step > 0 && !shared && (
                 <button onClick={() => setStep(0)} className="text-[13px] font-medium text-ink-3 hover:text-ink">
                   Reset
                 </button>
               )}
+              {shared && <span className="text-[12px] font-medium text-ink-3">Tap a move to look at it yourself</span>}
             </div>
             {steps.length === 1 ? (
               <p className="mt-2 text-[15px] text-ink-3">No answer recorded.</p>
@@ -774,11 +993,11 @@ function PuzzleView({
                       key={s.index}
                       onClick={() => {
                         demo.close()
-                        setStep(s.index)
+                        goTo(s.index)
                       }}
                       className={clsx(
                         'h-10 rounded-xl px-3 font-mono text-[16px] font-semibold transition',
-                        s.index === step
+                        s.index === step && onBoard?.on !== false
                           ? 'bg-accent text-accent-ink'
                           : s.index < step
                             ? 'bg-surface-2 text-ink-3'
@@ -793,10 +1012,10 @@ function PuzzleView({
                 </div>
                 {current.comment && !notesHidden && (
                   <p className="mt-3 text-[15px] leading-relaxed text-ink">
-                    <MoveText text={current.comment} mentions={mentions[step] ?? []} demo={demo} />
+                    <MoveText text={current.comment} mentions={mentions[step] ?? []} demo={{ ...demo, pick }} />
                   </p>
                 )}
-                <div className="mt-3 flex gap-2">
+                <div className={clsx('mt-3 flex gap-2', shared && 'hidden')}>
                   <Button
                     variant="secondary"
                     size="md"
@@ -840,7 +1059,7 @@ function PuzzleView({
               <p className="text-[14px] text-ink-3">Hidden.</p>
             ) : (
               <p className="mt-1 text-[16px] leading-[28px] whitespace-pre-wrap text-ink">
-                <MoveText text={puzzle.summary} mentions={mentions[0] ?? []} demo={demo} />
+                <MoveText text={puzzle.summary} mentions={mentions[0] ?? []} demo={{ ...demo, pick }} />
               </p>
             )}
           </PaperCard>
@@ -867,6 +1086,23 @@ function PuzzleView({
       </div>
       {teachFrom !== undefined && (
         <SendToTeachSheet open={sendingToTeach} onClose={() => setSendingToTeach(false)} studentName={teachFrom} items={[{ puzzle, sectionTitle }]} />
+      )}
+      {onAir && (
+        <ActionSheet
+          open={menu}
+          onClose={() => setMenu(false)}
+          title={`Live with ${student}`}
+          items={[
+            { label: `${student}’s link`, onSelect: () => onAir.onSheet('link') },
+            { label: 'Theme', onSelect: () => onAir.onSheet('theme') },
+            { label: `${student} plays ${board?.side === 'b' ? 'White' : 'Black'} instead`, onSelect: () => live.side(board?.side === 'b' ? 'w' : 'b') },
+            { label: 'Flip my board', onSelect: flip },
+            { label: cc.on ? 'Close the Capture Calculator' : 'Capture Calculator (just me)', onSelect: cc.toggle },
+            { label: 'Analyze (just me)', onSelect: () => navigate(analyze) },
+            ...(teachFrom !== undefined ? [{ label: 'Send to Teach', onSelect: () => setSendingToTeach(true) }] : []),
+            ...(!level && !(original && hasLevels(original)) ? [{ label: 'De-Construct', onSelect: () => navigate(deconstruct) }] : []),
+          ]}
+        />
       )}
     </div>
   )

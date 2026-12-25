@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { animate, motion, useMotionValue, useTransform } from 'framer-motion'
 import { useQueryClient } from '@tanstack/react-query'
+import { live } from '../../lib/live'
+import { checkForUpdate } from '../../lib/updates'
 import { Refresh } from './Icons'
 
 /**
@@ -9,7 +11,8 @@ import { Refresh } from './Icons'
  * page back with a bounce while every query refetches and the service
  * worker checks for a newer build (which then installs and reloads on its
  * own). Works with a finger or a mouse; never starts on a board, the
- * Rolodex, a button or a field, since those own their own drags.
+ * Rolodex, a button or a field, since those own their own drags, nor during
+ * a live lesson.
  */
 const THRESHOLD = 72
 const MAX_PULL = 150
@@ -34,7 +37,7 @@ export function PullToRefresh({ children }: { children: ReactNode }) {
     let pulling = false
 
     const begin = (target: EventTarget | null, clientY: number): boolean => {
-      if (phaseRef.current === 'refreshing' || phaseRef.current === 'done') return false
+      if (phaseRef.current === 'refreshing' || phaseRef.current === 'done' || live.info()) return false
       // The board first: reading the scroll position makes Safari lay the
       // page out there and then, and a press on a piece has just changed it.
       if (target instanceof Element && target.closest(OWN_DRAG)) return false
@@ -148,13 +151,4 @@ export function PullToRefresh({ children }: { children: ReactNode }) {
       <motion.div style={{ y }}>{children}</motion.div>
     </>
   )
-}
-
-/** Ask the service worker for a newer build; with auto-update on, a new one installs and reloads by itself. */
-async function checkForUpdate() {
-  if (!('serviceWorker' in navigator)) return
-  const reg = await navigator.serviceWorker.getRegistration()
-  if (!reg) return
-  await reg.update()
-  reg.waiting?.postMessage({ type: 'SKIP_WAITING' })
 }

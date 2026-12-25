@@ -1,13 +1,16 @@
-import { lazy, Suspense } from 'react'
-import { HashRouter, Route, Routes } from 'react-router-dom'
+import { lazy, Suspense, type ReactNode } from 'react'
+import { HashRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { AuthProvider } from './auth/AuthProvider'
 import { ProtectedRoute } from './auth/ProtectedRoute'
 import { PieceSetProvider, PublicVisualsProvider } from './state/PieceSetContext'
 import { AppearanceProvider, QueryProvider } from './app/providers'
 import { LoadingPage } from './components/ui/Page'
+import { ScreenBoundary } from './components/ui/ScreenBoundary'
+import { liveRoom } from './lib/live/room'
 import { decodeSolve } from './lib/shareSolve'
 import { OfflineBar } from './components/ui/OfflineBar'
 import { SaveErrorBar } from './components/ui/SaveErrorBar'
+import { LiveKeeper } from './app/LiveKeeper'
 import { Prefetcher } from './app/Prefetcher'
 import { ResumeTracker } from './app/ResumeTracker'
 import { PrivateFolderGate } from './app/PrivateFolderGate'
@@ -17,37 +20,69 @@ import { PullToRefresh } from './components/ui/PullToRefresh'
 
 // Each screen loads on demand so the first paint on an iPad only pulls the
 // student list, not the editor and its drag-and-drop machinery.
-const DashboardPage = lazy(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })))
-const StudentPage = lazy(() => import('./pages/StudentPage').then((m) => ({ default: m.StudentPage })))
-const NotesPage = lazy(() => import('./pages/NotesPage').then((m) => ({ default: m.NotesPage })))
-const LessonPlanListPage = lazy(() =>
+const loads: (() => Promise<unknown>)[] = []
+const screen: typeof lazy = (load) => {
+  loads.push(load)
+  return lazy(load)
+}
+/** All of them now, for a live lesson. One that can't be had is asked for again when it's opened. */
+const loadScreens = () => void Promise.allSettled(loads.map((load) => load()))
+
+const DashboardPage = screen(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })))
+const StudentPage = screen(() => import('./pages/StudentPage').then((m) => ({ default: m.StudentPage })))
+const NotesPage = screen(() => import('./pages/NotesPage').then((m) => ({ default: m.NotesPage })))
+const LessonPlanListPage = screen(() =>
   import('./pages/LessonPlanListPage').then((m) => ({ default: m.LessonPlanListPage })),
 )
-const LessonPlanDetailPage = lazy(() =>
+const LessonPlanDetailPage = screen(() =>
   import('./pages/LessonPlanDetailPage').then((m) => ({ default: m.LessonPlanDetailPage })),
 )
-const PuzzlePage = lazy(() => import('./pages/PuzzlePage').then((m) => ({ default: m.PuzzlePage })))
-const PuzzleEditorPage = lazy(() => import('./pages/PuzzleEditorPage').then((m) => ({ default: m.PuzzleEditorPage })))
-const AnnotatePage = lazy(() => import('./pages/AnnotatePage').then((m) => ({ default: m.AnnotatePage })))
-const LibraryPage = lazy(() => import('./pages/LibraryPage').then((m) => ({ default: m.LibraryPage })))
-const PuzzleLinkPage = lazy(() => import('./pages/PuzzleLinkPage').then((m) => ({ default: m.PuzzleLinkPage })))
-const LessonViewPage = lazy(() => import('./pages/LessonViewPage').then((m) => ({ default: m.LessonViewPage })))
-const LessonSheetPage = lazy(() => import('./pages/LessonSheetPage').then((m) => ({ default: m.LessonSheetPage })))
-const SchedulePage = lazy(() => import('./pages/SchedulePage').then((m) => ({ default: m.SchedulePage })))
-const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })))
-const TeachPage = lazy(() => import('./pages/TeachPage').then((m) => ({ default: m.TeachPage })))
-const DeconstructPage = lazy(() => import('./pages/DeconstructPage').then((m) => ({ default: m.DeconstructPage })))
-const AnalysisPage = lazy(() => import('./pages/AnalysisPage').then((m) => ({ default: m.AnalysisPage })))
+const PuzzlePage = screen(() => import('./pages/PuzzlePage').then((m) => ({ default: m.PuzzlePage })))
+const PuzzleEditorPage = screen(() => import('./pages/PuzzleEditorPage').then((m) => ({ default: m.PuzzleEditorPage })))
+const AnnotatePage = screen(() => import('./pages/AnnotatePage').then((m) => ({ default: m.AnnotatePage })))
+const LibraryPage = screen(() => import('./pages/LibraryPage').then((m) => ({ default: m.LibraryPage })))
+const PuzzleLinkPage = screen(() => import('./pages/PuzzleLinkPage').then((m) => ({ default: m.PuzzleLinkPage })))
+const LessonViewPage = screen(() => import('./pages/LessonViewPage').then((m) => ({ default: m.LessonViewPage })))
+const LessonSheetPage = screen(() => import('./pages/LessonSheetPage').then((m) => ({ default: m.LessonSheetPage })))
+const SchedulePage = screen(() => import('./pages/SchedulePage').then((m) => ({ default: m.SchedulePage })))
+const SettingsPage = screen(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })))
+const TeachPage = screen(() => import('./pages/TeachPage').then((m) => ({ default: m.TeachPage })))
+const DeconstructPage = screen(() => import('./pages/DeconstructPage').then((m) => ({ default: m.DeconstructPage })))
+const AnalysisPage = screen(() => import('./pages/AnalysisPage').then((m) => ({ default: m.AnalysisPage })))
 const SolveSharePage = lazy(() => import('./pages/SolveSharePage').then((m) => ({ default: m.SolveSharePage })))
-const WatchSolvePage = lazy(() => import('./pages/WatchSolvePage').then((m) => ({ default: m.WatchSolvePage })))
+const LiveStudentPage = lazy(() => import('./pages/LiveStudentPage').then((m) => ({ default: m.LiveStudentPage })))
+const LivePage = screen(() => import('./pages/LivePage').then((m) => ({ default: m.LivePage })))
+const WatchSolvePage = screen(() => import('./pages/WatchSolvePage').then((m) => ({ default: m.WatchSolvePage })))
 
 const lesson = '/students/:studentId/lessons/:lessonPlanId'
+
+/** One that breaks doesn't take the rest of the app with it. */
+function Screens({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation()
+  return (
+    <ScreenBoundary at={pathname}>
+      <Suspense fallback={<LoadingPage />}>{children}</Suspense>
+    </ScreenBoundary>
+  )
+}
 
 function App() {
   // A student link (#/solve/…) opens with no account: just that puzzle, on the default look.
   if (window.location.hash.startsWith('#/solve/')) {
+    const code = window.location.hash.slice('#/solve/'.length).split(/[?#/]/)[0]
+    // Or the board of their live lesson.
+    const room = liveRoom(code)
+    if (room) {
+      return (
+        <AppearanceProvider>
+          <Suspense fallback={<LoadingPage />}>
+            <LiveStudentPage room={room} />
+          </Suspense>
+        </AppearanceProvider>
+      )
+    }
     // In the coach's look, as the link carries it.
-    const look = decodeSolve(window.location.hash.slice('#/solve/'.length).split(/[?#/]/)[0])?.look
+    const look = decodeSolve(code)?.look
     return (
       <AppearanceProvider>
         <PublicVisualsProvider look={look}>
@@ -69,6 +104,9 @@ function App() {
           <ProtectedRoute>
             <PieceSetProvider>
               <HashRouter>
+                <ScreenBoundary fallback={null}>
+                  <LiveKeeper loadScreens={loadScreens} />
+                </ScreenBoundary>
                 <OfflineBar />
                 <SaveErrorBar />
                 <ResumeTracker />
@@ -77,7 +115,7 @@ function App() {
                 <ReminderSweep />
                 <SpeedCheckPanel />
                 <PullToRefresh>
-                <Suspense fallback={<LoadingPage />}>
+                <Screens>
                   <Routes>
                     <Route path="/" element={<DashboardPage />} />
                     <Route path="/settings" element={<SettingsPage />} />
@@ -87,6 +125,7 @@ function App() {
                     <Route path="/analysis" element={<AnalysisPage />} />
                     <Route path="/p/:puzzleId" element={<PuzzleLinkPage />} />
                     <Route path="/watch/:code" element={<WatchSolvePage />} />
+                    <Route path="/live" element={<LivePage />} />
                     <Route path="/students/:studentId" element={<StudentPage />} />
                     <Route path="/students/:studentId/notes/:folderKind" element={<NotesPage />} />
                     <Route path="/students/:studentId/lessons" element={<LessonPlanListPage />} />
@@ -101,7 +140,7 @@ function App() {
                     <Route path={`${lesson}/learn`} element={<LessonViewPage mode="learn" />} />
                     <Route path={`${lesson}/sheet`} element={<LessonSheetPage />} />
                   </Routes>
-                </Suspense>
+                </Screens>
                 </PullToRefresh>
               </HashRouter>
             </PieceSetProvider>

@@ -620,12 +620,14 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
       changed({ moved: true })
       return true
     },
-    /** Another position (or this one as given). */
+    /** Another position (or this one as given: moves that lose their place can be brought back). */
     show: (next: LiveBoard) => {
-      if (!canChange() || next === shown()) return false
+      const before = shown()
+      if (!canChange() || next === before) return false
       board = next
       aside = null
       undo = null
+      if (next.id === before.id) remember(before, next, 'coach')
       changed({ moved: true })
       return true
     },
@@ -670,6 +672,8 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
       if (phase === 'starting' && mine) claim()
       finish()
     },
+    /** The lesson's board, without moves only tried out here. */
+    lesson: () => board,
     /** The end has been told to whoever might have been asleep, or there's no one to tell: the connection can close. */
     finished: () => phase === 'ended' && repeats === 0 && (nothingToTell || (heard === null && pages.size === 0) || since(endedAt) > TELL_THE_END),
     view: () => view,

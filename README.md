@@ -104,15 +104,24 @@ and highlights, a quiz prompt, the answer line and the coach's explanation.
   regular lesson never before the day it was added (or the first of its lessons marked paid,
   if that's earlier); lessons are priced at the student's rate now. Past weeks keep the day,
   time, length and student a regular lesson had then, and the week, the ledger and Owed always
-  agree. Changing a regular lesson's day, time or length leaves the lessons already taught as
-  they were (each one not yet on record is kept as it was, quietly, with no reminder); the new
-  day starts this week if this week's lesson hasn't begun and the new time is still ahead,
-  otherwise next week, and a cancellation, move or paid tick set ahead for the old day goes to
-  the new day of its week. The form says which. Removing a regular lesson keeps any of its
-  lessons not yet paid, as one-offs, so nothing owed is lost (the confirm says how much);
-  giving it to another student starts a new regular lesson for them from its next time, and
-  the first student's unpaid lessons stay theirs. The card shows only the total (names are a
-  tap away), hides with the same eye, and works offline like the paid ticks.
+  agree: changing a regular lesson that has run (its day, time, length or student) ends it and
+  starts a new one from the week the change takes effect, so the lessons already taught keep
+  their day, time, length and student (needs `0016_slot_dates.sql`). The change takes effect
+  this week if this week's lesson hasn't begun (and wasn't cancelled or moved) and the new time
+  is still ahead, otherwise next week; a cancellation, move or paid tick set ahead goes to the
+  new day of its week, and its reminder is rewritten to match. The form says all this, with the
+  dates, as it's filled in. Removing a regular lesson ends it after its last week: its past
+  weeks stay on the schedule, in the ledger and on Owed (the confirm says how much is still
+  owed), and a lesson moved earlier and already taught stays too; giving it to another student
+  starts their regular lesson from that week, and the first student's lessons up to then stay
+  theirs, paid or owed. Either way, what was set for the weeks after goes, and a paid tick for
+  a lesson that won't happen is removed (the form names it, to settle with the family). A new
+  regular lesson starts with its first lesson still ahead, so nothing is owed for weeks before
+  it; the Regular week shows "from Mon, Dec 28" until then. An ended regular lesson is kept as
+  history (read-only, also on the server), and a device that hadn't heard of the change has its
+  late cancellations and paid ticks moved to the new lesson by the database. The card shows only
+  the total (names are a tap away), hides with the same eye, and works offline like the paid
+  ticks.
 - **Reminders** — cancelling or moving a lesson writes a reminder in the app (the Schedule's
   Reminders card, and a count on the calendar button). *Add to Reminders* sends it to Apple
   Reminders through the share sheet, or through a shortcut that fills in the due date too
@@ -287,6 +296,7 @@ browser's localStorage). The AI helpers return sample responses in demo mode.
    | `supabase/migrations/0013_coach_notes.sql` | your own notes on each position (My notes) |
    | `supabase/migrations/0014_teach_and_levels.sql` | the Teach folders, and De-Construct's Beginner / Intermediate levels |
    | `supabase/migrations/0015_venues.sql` | places and codes that belong to no student: the Schedule's *Other places* |
+   | `supabase/migrations/0016_slot_dates.sql` | a first and last week for each regular lesson, so changing or removing one keeps its past weeks as they were |
 
 3. In **Project Settings → API**, copy the **Project URL** and **anon public key** into
    `.env.local`:

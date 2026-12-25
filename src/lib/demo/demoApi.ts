@@ -22,6 +22,7 @@ import type {
   Venue,
 } from '../../types/domain'
 import { addDays, reminderFor, todayIso, weekStart } from '../schedule'
+import { applyReshape, type ReshapeVars } from '../reshape'
 
 /**
  * In-memory stand-in for the Supabase API, seeded with the real imported
@@ -658,10 +659,33 @@ export async function listScheduleSlots(): Promise<ScheduleSlot[]> {
 }
 
 export async function createScheduleSlot(input: SlotInput): Promise<ScheduleSlot> {
-  const slot: ScheduleSlot = { id: uid('slot'), user_id: 'demo', ...input, created_at: input.created_at ?? now() }
-  sched().slots.push(slot)
+  const store = sched()
+  // Sent again with the same id made on the device: the one already there is it.
+  const there = input.id ? store.slots.find((s) => s.id === input.id) : undefined
+  if (there) return there
+  const slot: ScheduleSlot = { user_id: 'demo', ...input, id: input.id ?? uid('slot'), created_at: input.created_at ?? now() }
+  store.slots.push(slot)
   save()
   return slot
+}
+
+export { SLOT_DATES_MIGRATION } from '../api'
+
+export async function slotDatesMissing(): Promise<boolean> {
+  return false
+}
+
+/** As the database's reshape_schedule_slot (0016): lib/reshape is the same rule, written for the device. */
+export async function reshapeScheduleSlot(v: ReshapeVars): Promise<void> {
+  const store = sched()
+  const out = applyReshape({ slots: store.slots, changes: store.changes, payments: store.payments ?? [] }, v)
+  // A change that goes takes its reminders with it, as the database's cascade does.
+  const kept = new Set(out.changes.map((c) => c.id))
+  store.reminders = store.reminders.filter((r) => !r.change_id || kept.has(r.change_id))
+  store.slots = out.slots
+  store.changes = out.changes
+  store.payments = out.payments
+  save()
 }
 
 export async function updateScheduleSlot(id: string, patch: Partial<SlotInput>) {

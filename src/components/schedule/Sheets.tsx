@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import type { Student, StudentPlace } from '../../types/domain'
-import { addMinutes, fmtDay, fmtTime, isOn, minutesOf, parseDate, shortName, weekStart, whereLabel, type Occurrence } from '../../lib/schedule'
+import { addDays, addMinutes, fmtDay, fmtTime, isOn, localDateTime, minutesOf, parseDate, shortName, weekStart, whereLabel, type Occurrence } from '../../lib/schedule'
+import { lastOwn } from '../../lib/reshape'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { Bell, Calendar, Check, Close, Folder, Pencil, Refresh, Trash, Warning } from '../ui/Icons'
@@ -189,7 +190,13 @@ function StatusLine({ o }: { o: Occurrence }) {
   else if (o.state === 'moved-here' && o.change?.original_date && o.slot)
     line = <Badge tone="accent">Moved from {whereLabel(o.change.original_date, o.slot.start_time, o.date)}, this week only</Badge>
   else if (o.state === 'extra') line = <Badge tone="accent">One-off lesson</Badge>
-  else if (o.slot) line = <span className="text-[13px] text-ink-3">Every {fmtDay(o.date, { weekday: 'long' }).split(',')[0]}</span>
+  else if (o.slot)
+    line = (
+      <span className="text-[13px] text-ink-3">
+        Every {fmtDay(o.date, { weekday: 'long' }).split(',')[0]}
+        {o.slot.ends_on && ` until ${fmtDay(lastOwn(o.slot))}`}
+      </span>
+    )
   return (
     <div className="mt-1 space-y-1">
       {line}
@@ -481,7 +488,6 @@ function SlotForm({
       <div>
         <GroupLabel>Student</GroupLabel>
         <StudentPicker students={students} value={v.studentId} onChange={(studentId) => setV({ ...v, studentId })} />
-        {note && <p className="mt-2 rounded-xl bg-surface-2 px-3.5 py-2.5 text-[13.5px] leading-snug text-ink-2">{note}</p>}
       </div>
       <div>
         <GroupLabel>Every</GroupLabel>
@@ -496,6 +502,11 @@ function SlotForm({
           <LengthPicker value={v.duration} onChange={(duration) => setV({ ...v, duration })} />
         </div>
       </div>
+      {note && (
+        <p role="status" className="rounded-xl bg-surface-2 px-3.5 py-2.5 text-[13.5px] leading-snug text-ink-2">
+          {note}
+        </p>
+      )}
       {error && <p className="text-[14px] text-danger">{error}</p>}
       <div className="flex items-center justify-between gap-2">
         {onDelete ? (
@@ -525,6 +536,14 @@ function SlotForm({
       </div>
     </form>
   )
+}
+
+/** The first lesson on or after `date`, weekly at `time`, that's still ahead: where a new regular lesson starts. */
+function firstAhead(date: string, time: string): string {
+  const now = Date.now()
+  let d = date
+  for (let i = 0; i < 520 && localDateTime(d, time).getTime() <= now; i++) d = addDays(d, 7)
+  return d
 }
 
 export interface DuplicateValues {
@@ -644,7 +663,7 @@ function DuplicateForm({
       )}
       {v.date && v.time && (
         <p className="rounded-xl bg-surface-2 px-3 py-2 text-[14px] text-ink-2">
-          {v.repeat === 'weekly' ? `Every ${weekday} from ${fmtDay(v.date)}` : fmtDay(v.date, { weekday: 'long' })} at {fmtTime(v.time)} –{' '}
+          {v.repeat === 'weekly' ? `Every ${weekday} from ${fmtDay(firstAhead(v.date, v.time))}` : fmtDay(v.date, { weekday: 'long' })} at {fmtTime(v.time)} –{' '}
           {fmtTime(addMinutes(v.time, v.duration))}
         </p>
       )}

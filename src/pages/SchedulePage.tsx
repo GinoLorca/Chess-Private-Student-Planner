@@ -6,7 +6,8 @@ import rateSql from '../../supabase/migrations/0010_student_rate.sql?raw'
 import paymentsSql from '../../supabase/migrations/0011_lesson_payments.sql?raw'
 import codesSql from '../../supabase/migrations/0012_codes_and_coverage.sql?raw'
 import venuesSql from '../../supabase/migrations/0015_venues.sql?raw'
-import type { Reminder, ScheduleSlot, Student, Venue } from '../types/domain'
+import slotDatesSql from '../../supabase/migrations/0016_slot_dates.sql?raw'
+import type { Reminder, ScheduleChange, ScheduleSlot, Student, Venue } from '../types/domain'
 import {
   useReminders,
   useScheduleChanges,
@@ -23,13 +24,12 @@ import {
   useVenueMutations,
   useVenues,
   useVenuesMissing,
+  useSlotDatesMissing,
   newId,
   isPending,
   keys,
-  pendingId,
-  stableId,
 } from '../lib/queries'
-import { CODES_MIGRATION, PAYMENTS_MIGRATION, RATE_MIGRATION, SCHEDULE_MIGRATION, VENUES_MIGRATION, listPayments, listScheduleChanges, paymentsTableMissing } from '../lib/data'
+import { CODES_MIGRATION, PAYMENTS_MIGRATION, RATE_MIGRATION, SCHEDULE_MIGRATION, SLOT_DATES_MIGRATION, VENUES_MIGRATION } from '../lib/data'
 import { MigrationNotice } from '../components/ui/MigrationNotice'
 import {
   WEEKDAYS,
@@ -41,7 +41,6 @@ import {
   fmtWeekRange,
   isOn,
   isoDate,
-  parseDate,
   shortName,
   todayIso,
   weekLabel,
@@ -50,6 +49,10 @@ import {
   weekdayOf,
   fmtDue,
   lessonReminder,
+  inWindow,
+  localDateTime,
+  parseDate,
+  reminderFor,
   type Occurrence,
 } from '../lib/schedule'
 import { copyText } from '../lib/links'
@@ -67,7 +70,8 @@ import { RemindersCard, ReminderToast } from '../components/schedule/Reminders'
 import { sendToReminders } from '../lib/sendReminder'
 import { OtherPlacesSection, PlaceModal, PlacesSection, VenueModal } from '../components/schedule/Places'
 import { OwedCard, OwedSheet } from '../components/schedule/Owed'
-import { groupOwed, owedLessons, owedMemory, owedSince, pastSchedule, planSlotEdit, rememberOwed, subscribeOwedMemory, type OwedLesson } from '../lib/owed'
+import { cutWeek, groupOwed, owedLessons, owedMemory, pastSchedule, ranBefore, rememberOwed, subscribeOwedMemory, type OwedLesson } from '../lib/owed'
+import { applyReshape, hasEnded, lastOwn, localNow, reshapeErrorText, type ReshapeState, type ReshapeVars } from '../lib/reshape'
 
 /**
  * The coach's week: who they see, on what day, at what time. The regular
@@ -100,6 +104,8 @@ export function SchedulePage() {
   // Places with codes that aren't a student's (0015): a café bathroom, a school office.
   const venuesMissing = useVenuesMissing(ready)
   const venuesQ = useVenues(ready && venuesMissing.data === false)
+  // A regular lesson's first and last weeks (0016), which changing one that has run needs.
+  const slotDatesMissing = useSlotDatesMissing(ready)
   const vm = useVenueMutations()
   // Read again whenever a lesson is opened, so what's past (earned, remindable) is current.
   const [now, setNow] = useState(() => new Date())
@@ -353,7 +359,10 @@ export function SchedulePage() {
    */
   async function saveDuplicate(o: Occurrence, v: DuplicateValues) {
     if (v.repeat === 'weekly') {
-      await commit(m.addSlot, { student_id: o.studentId, weekday: weekdayOf(v.date), start_time: v.time, duration_min: v.duration })
+      const weekday = weekdayOf(v.date)
+      const from = weekStart(v.date) > weekStart(today) ? weekStart(v.date) : weekStart(today)
+      const dates = slotDatesMissing.data === false ? { starts_on: firstWeek(weekday, v.time, from) } : {}
+      await commit(m.addSlot, { id: newId(), student_id: o.studentId, weekday, start_time: v.time, duration_min: v.duration, created_at: new Date().toISOString(), ...dates })
     } else {
       const done = await commit(m.change, {
         input: { slot_id: null, student_id: o.studentId, kind: 'extra', original_date: null, new_date: v.date, new_time: v.time, duration_min: v.duration, note: '' },
@@ -365,140 +374,150 @@ export function SchedulePage() {
     if (weekStart(v.date) !== start) setStart(weekStart(v.date))
   }
 
+  const needsDates = `Changing or removing a regular lesson that has run needs one database update first (${SLOT_DATES_MIGRATION}, on this page), so its past weeks stay as they were.`
+
   /**
-   * The lessons of a regular lesson that are over and not marked paid, so they can be kept before
-   * it goes: read again from the server when online (marks made on another device since count),
-   * from this device's copy offline. Refuses rather than guess when the marks can't be read.
+   * What a change to a regular lesson (v) or its removal (v null) does, worked out now by the rule
+   * the server runs (lib/owed cutWeek, lib/reshape): from which week, whether it has had a lesson
+   * before then (then it ends there and a new one starts, so the weeks before keep it as it was),
+   * and what that does to what's set ahead: moved to the new day, or gone.
    */
-  async function owedOn(slot: ScheduleSlot): Promise<OwedLesson[]> {
-    const cantRead = "The paid marks couldn't be read, so the lessons still owed on it can't be kept. Try again with a connection."
-    if (!slots.data || !changes.data) throw new Error("The schedule hasn't finished loading. Try again in a moment.")
-    let pays = paymentsQ.data
-    let chs = changes.data
-    // Not while this device's own changes are still going out: the server's copy would be missing them.
-    const settled = qc.isMutating({ mutationKey: ['payments'] }) === 0 && qc.isMutating({ mutationKey: ['schedule'] }) === 0
-    if (onlineManager.isOnline() && settled) {
-      const missingTable = await qc.fetchQuery({ queryKey: keys.paymentsMissing, queryFn: paymentsTableMissing }).catch(() => null)
-      if (missingTable === true) return []
-      if (missingTable === null) throw new Error(cantRead)
-      pays = await qc.fetchQuery({ queryKey: keys.payments, queryFn: listPayments, staleTime: 0 }).catch(() => undefined)
-      chs = (await qc.fetchQuery({ queryKey: keys.scheduleChanges, queryFn: listScheduleChanges, staleTime: 0 }).catch(() => undefined)) ?? chs
-    } else if (!pays && paymentsMissing.data === true) return []
-    if (!pays) throw new Error(cantRead)
-    const all = owedLessons({ slots: slots.data, changes: chs, payments: pays, rates, now: new Date(), visible: () => true, memory })
-    return all.lessons.filter((l) => l.o.slot?.id === slot.id)
-  }
-  /**
-   * Keep a regular lesson's unpaid lessons as one-offs, so they stay owed after it goes (its moves
-   * and paid marks go with it). Each keeps the same id however often it's kept, so a retry adds nothing.
-   */
-  async function keepOwed(slot: ScheduleSlot): Promise<string[]> {
-    const kept = (await owedOn(slot)).map((l) => ({
-      id: stableId(`keep:${l.key}`),
-      input: {
-        slot_id: null,
-        student_id: l.o.studentId,
-        kind: 'extra' as const,
-        original_date: null,
-        new_date: l.o.date,
-        new_time: l.o.time,
-        duration_min: l.o.duration,
-        note: `From the regular ${weekdayName(slot.weekday)} lesson`,
-      },
-    }))
-    await Promise.all(kept.map((k) => commit(m.quietChange, k)))
-    return kept.map((k) => k.id)
-  }
-  async function removeSlot(slot: ScheduleSlot) {
+  const planFor = (slot: ScheduleSlot, v: SlotValues | null) => {
+    const at = new Date()
+    const allSlots = slots.data ?? []
+    const chs = changes.data ?? []
+    const pays = paymentsQ.data
+    const weeks = pastSchedule({ slots: allSlots, changes: chs, payments: pays ?? [], today: isoDate(at), remembered: memory.starts })
+    const { cut, first } = cutWeek({ slot, next: v && { weekday: v.weekday, start_time: v.time }, past: weeks, now: at })
+    const ran = !isPending(slot.id) && ranBefore({ slot, cut, past: weeks, changes: chs, payments: pays ?? [], now: at })
+    // Given to a student who already has this very lesson: the first student's just ends.
+    const twin =
+      v !== null &&
+      v.studentId !== slot.student_id &&
+      allSlots.some(
+        (s) => !hasEnded(s) && s.id !== slot.id && s.student_id === v.studentId && s.weekday === v.weekday && s.start_time === v.time && s.duration_min === v.duration,
+      )
+    const vars = (id: string): ReshapeVars => ({
+      slot: slot.id,
+      cut,
+      now: localNow(at),
+      next:
+        v && !twin
+          ? { id, student_id: v.studentId, weekday: v.weekday, start_time: v.time, duration_min: v.duration, in_place: !ran, created_at: parseDate(cut).toISOString() }
+          : null,
+    })
+    let out: ReshapeState | null = null
     try {
-      const kept = await keepOwed(slot)
-      try {
-        await commit(m.removeSlot, slot.id)
-      } catch (e) {
-        // It stays, so its lessons are owed on it again: the one-offs would count them twice.
-        await Promise.all(kept.map((id) => commit(m.undo, { id, slot_id: null, original_date: null }))).catch(() => undefined)
-        throw e
+      out = applyReshape({ slots: allSlots, changes: chs, payments: pays }, vars('next'))
+    } catch {
+      out = null
+    }
+    const after = new Map((out?.changes ?? chs).map((c) => [c.id, c]))
+    // Still to come: what's set ahead that the coach and the family would care about.
+    const ahead = (c: ScheduleChange) =>
+      c.kind === 'cancelled' ? (c.original_date ?? '') >= isoDate(at) : localDateTime(c.new_date!, c.new_time ?? slot.start_time).getTime() > at.getTime()
+    const mine = chs.filter((c) => c.slot_id === slot.id && c.kind !== 'extra' && ahead(c))
+    const gone = mine.filter((c) => !after.has(c.id))
+    const moved = mine.flatMap((c) => {
+      const to = after.get(c.id)
+      return to && to.original_date !== c.original_date ? [{ from: c, to }] : []
+    })
+    const left = new Set((out?.payments ?? []).map((x) => x.id))
+    const marksGone = out?.payments ? (pays ?? []).filter((x) => x.lesson_key.startsWith(`${slot.id}:`) && !left.has(x.id)) : []
+    // The old regular lesson's last lesson before the cut, as the weeks show it.
+    const last =
+      [addDays(cut, -14), addDays(cut, -7)]
+        .flatMap((w) => weeks.week(w))
+        .filter((o) => o.slot?.id === slot.id && (o.state === 'regular' || o.state === 'moved-here'))
+        .map((o) => o.date)
+        .sort()
+        .pop() ?? null
+    return { cut, first, ran, twin, vars, gone, moved, marksGone, last }
+  }
+  type Plan = ReturnType<typeof planFor>
+
+  /** The live regular lesson that took over from an ended one, for the same student. */
+  const successorOf = (slot: ScheduleSlot): ScheduleSlot | undefined => {
+    const all = slots.data ?? []
+    let s: ScheduleSlot | undefined = slot
+    for (let i = 0; s && hasEnded(s) && i < 20; i++) {
+      const from: ScheduleSlot = s
+      s = from.next_slot_id
+        ? all.find((x) => x.id === from.next_slot_id)
+        : all.find((x) => !hasEnded(x) && x.student_id === from.student_id && x.starts_on === from.ends_on)
+    }
+    return s && !hasEnded(s) && s.student_id === slot.student_id ? s : undefined
+  }
+
+  /** The Monday of the first week whose lesson on that day and time is still ahead: a new regular lesson starts there. */
+  const firstWeek = (weekday: number, time: string, from = weekStart(isoDate(new Date()))) => {
+    const at = new Date()
+    for (let w = from; ; w = addDays(w, 7)) if (localDateTime(addDays(w, (weekday + 6) % 7), time).getTime() > at.getTime()) return w
+  }
+
+  /** The open reminders of what moved to the new day, written again for it (quietly: nothing new for the family). */
+  function rewriteReminders(p: Plan, v: SlotValues) {
+    for (const { to } of p.moved) {
+      for (const r of reminders.data ?? []) {
+        if (r.change_id !== to.id || r.done) continue
+        const fresh = reminderFor(to, nameOf(to.student_id), { start_time: v.time })
+        m.updateReminder.mutate({ id: r.id, patch: { title: fresh.title, notes: fresh.notes, due_at: fresh.due_at } })
       }
-    } catch (e) {
-      setNotice(`${e instanceof Error ? e.message : String(e)} The regular lesson wasn't removed.`)
     }
   }
-  /** The regular lesson ran before today, so its past weeks are on record (and a new student can't take them over). */
-  const hasPast = (slot: ScheduleSlot) => !isPending(slot.id) && (past.starts[slot.id] ?? today) < today
-  /** When a new regular lesson starts counting: now, or tomorrow if today's lesson at that time has already begun. */
-  const startsAt = (weekday: number, time: string, at = new Date()) => {
-    const day = isoDate(at)
-    return weekdayOf(day) === weekday && `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}` >= time
-      ? parseDate(addDays(day, 1)).toISOString()
-      : at.toISOString()
-  }
-  /** A new regular lesson's first day: today if its time today is still ahead, else its next day. */
-  const firstLesson = (weekday: number, time: string) => {
-    const from = isoDate(new Date(startsAt(weekday, time)))
-    return addDays(from, (weekday - weekdayOf(from) + 7) % 7)
-  }
-  /** What changing a regular lesson's day, time or length takes (lib/owed planSlotEdit), worked out now. */
-  const editPlan = (slot: ScheduleSlot, v: SlotValues) => {
-    const at = new Date()
-    const day = isoDate(at)
-    const chs = changes.data ?? []
-    const pays = paymentsMissing.data === false ? (paymentsQ.data ?? null) : null
-    const weeks = pastSchedule({ slots: slots.data ?? [], changes: chs, payments: pays ?? [], today: day, remembered: memory.starts })
-    return planSlotEdit({
-      slot,
-      next: { weekday: v.weekday, start_time: v.time, duration_min: v.duration },
-      past: weeks,
-      changes: chs,
-      payments: pays,
-      since: owedSince(pays ?? [], day, memory.since).since,
-      now: at,
-    })
+
+  async function removeSlot(slot: ScheduleSlot) {
+    try {
+      // Made offline by an earlier version and not sent yet: it has nothing to keep.
+      if (isPending(slot.id)) {
+        await commit(m.removeSlot, slot.id)
+        return
+      }
+      if (!slots.data || !changes.data) throw new Error("The schedule hasn't finished loading. Try again in a moment.")
+      const p = planFor(slot, null)
+      if (slotDatesMissing.data !== false) {
+        if (p.ran || slotDatesMissing.data === undefined) throw new Error(needsDates)
+        await commit(m.removeSlot, slot.id)
+        return
+      }
+      // Ended, never deleted: what it had (taught, paid or owed) stays in its weeks, even what this
+      // device doesn't know of; one that never had a lesson just has none to show.
+      await commit(m.reshapeSlot, p.vars(newId()))
+    } catch (e) {
+      setNotice(`${reshapeErrorText(e)} The regular lesson wasn't removed.`)
+    }
   }
 
   async function saveSlot(v: SlotValues) {
     const input = { student_id: v.studentId, weekday: v.weekday, start_time: v.time, duration_min: v.duration }
     const slot = slotEdit?.slot
     if (!slot) {
-      await commit(m.addSlot, { ...input, created_at: new Date().toISOString() })
+      // From its first lesson still ahead (never one already over today, which would show as owed).
+      const dates = slotDatesMissing.data === false ? { starts_on: firstWeek(v.weekday, v.time) } : {}
+      await commit(m.addSlot, { ...input, id: newId(), created_at: new Date().toISOString(), ...dates })
       return
     }
-    if (v.studentId !== slot.student_id && hasPast(slot)) {
-      // Another student takes the time: a new regular lesson for them from its next time, and the old
-      // one goes, keeping what's still owed on it, so nothing the first student owes lands on the second.
-      const kept = await keepOwed(slot)
-      // Saved again after a failure: the new one may be there already.
-      const twin = (slots.data ?? []).some(
-        (s) => s.id !== slot.id && s.student_id === v.studentId && s.weekday === v.weekday && s.start_time === v.time && s.duration_min === v.duration,
-      )
-      if (!twin) await commit(m.addSlot, { ...input, created_at: startsAt(v.weekday, v.time) })
-      try {
-        await commit(m.removeSlot, slot.id)
-      } catch (e) {
-        await Promise.all(kept.map((id) => commit(m.undo, { id, slot_id: null, original_date: null }))).catch(() => undefined)
-        throw e
-      }
+    if (hasEnded(slot)) throw new Error('This regular lesson has ended, so it stays as it was. Add a new one for the weeks to come.')
+    if (v.studentId === slot.student_id && v.weekday === slot.weekday && v.time === slot.start_time && v.duration === slot.duration_min) return
+    // Made offline by an earlier version and not sent yet: it has no past.
+    if (isPending(slot.id)) {
+      await commit(m.updateSlot, { id: slot.id, patch: input })
       return
     }
-    if (!isPending(slot.id) && (v.weekday !== slot.weekday || v.time !== slot.start_time || v.duration !== slot.duration_min)) {
-      // Its past stays as it was: lessons with no record kept on record, what's set ahead for the old day moved with it.
-      if (!changes.data) throw new Error("The schedule hasn't finished loading. Try again in a moment.")
-      const plan = editPlan(slot, v)
-      await Promise.all([
-        ...plan.keep.map((k) => commit(m.quietChange, { id: pendingId(), input: k })),
-        ...plan.follow.map(({ change: c, original_date }) =>
-          commit(m.quietChange, {
-            id: c.id,
-            from: c.original_date ?? undefined,
-            input: { slot_id: c.slot_id, student_id: c.student_id, kind: c.kind, original_date, new_date: c.new_date, new_time: c.new_time, duration_min: c.duration_min, note: c.note },
-          }),
-        ),
-        ...plan.marks.flatMap(({ from, lesson_key, lesson_date }) => [
-          commit(pay.unpaid, from.lesson_key),
-          commit(pay.paid, { student_id: from.student_id, lesson_key, lesson_date, amount: from.amount, paid_on: from.paid_on }),
-        ]),
-      ])
+    if (!slots.data || !changes.data) throw new Error("The schedule hasn't finished loading. Try again in a moment.")
+    const p = planFor(slot, v)
+    if (slotDatesMissing.data !== false) {
+      // Before 0016 only one that hasn't run can change, as it is.
+      if (p.ran || slotDatesMissing.data === undefined) throw new Error(needsDates)
+      await commit(m.updateSlot, { id: slot.id, patch: input })
+      return
     }
-    await commit(m.updateSlot, { id: slot.id, patch: input })
+    try {
+      await commit(m.reshapeSlot, p.vars(newId()))
+    } catch (e) {
+      throw new Error(reshapeErrorText(e))
+    }
+    rewriteReminders(p, v)
   }
 
   const moveInitial = (o: Occurrence): LessonTimeValues => ({
@@ -565,7 +584,12 @@ export function SchedulePage() {
         : { studentId: roster[0]?.id ?? '', weekday: 2, time: '16:00', duration: 60, ...preset },
     })
 
-  const slotList = (slots.data ?? []).filter((s) => students.has(s.student_id))
+  // A lesson moved from a day after its regular lesson ended (pulled forward, already taught) has no day to go back to.
+  const noWayBack = Boolean(undoing?.slot && undoing.change?.original_date && !inWindow(undoing.slot, undoing.change.original_date))
+  // The regular lessons as they are now: an ended one is history, shown only in its weeks.
+  const slotList = (slots.data ?? []).filter((s) => students.has(s.student_id) && !hasEnded(s))
+  // Any at all, ended ones too: their weeks still have lessons (the week, the ledger, Owed).
+  const anySlots = (slots.data ?? []).some((s) => students.has(s.student_id))
 
   // What the lessons come to, for the ledger and each lesson's fee.
   const rates = new Map((placesQ.data ?? []).map((p) => [p.student_id, p.hourly_rate ?? null]))
@@ -631,6 +655,71 @@ export function SchedulePage() {
   // What's still owed on the regular lesson about to be removed.
   const owedOnRemoved = deletingSlot && owed ? owed.lessons.filter((l) => l.o.slot?.id === deletingSlot.id) : []
   const owedOnRemovedAmount = owedOnRemoved.reduce((t, l) => t + (l.fee ?? 0), 0)
+  /** The rest a change or a removal does: what's set ahead moves or goes, paid ticks with it. */
+  const consequences = (p: Plan, was: string): string[] => {
+    const out: string[] = []
+    const what = (c: ScheduleChange) => `${c.kind === 'cancelled' ? 'cancellation' : 'move'} of ${fmtDay(c.original_date!)}`
+    if (p.moved.length) {
+      out.push(`Set ahead, the ${p.moved.map((x) => `${what(x.from)} moves to ${fmtDay(x.to.original_date!)}`).join(', the ')}.`)
+      if (p.moved.some((x) => (reminders.data ?? []).some((r) => r.change_id === x.from.id && !r.done))) out.push(`${p.moved.length === 1 ? 'Its reminder is' : 'Their reminders are'} updated to match.`)
+    }
+    if (p.gone.length === 1) out.push(`The ${what(p.gone[0])} is removed, with its reminder.`)
+    else if (p.gone.length > 1) out.push(`${p.gone.length} cancellations and moves set for later weeks are removed, with their reminders.`)
+    const sent = [...p.moved.map((x) => x.from), ...p.gone].filter((c) => (reminders.data ?? []).some((r) => r.change_id === c.id && r.shared_at && !r.done))
+    if (sent.length) out.push(`If you sent ${sent.length === 1 ? 'its reminder' : 'those reminders'} to Apple Reminders, change ${sent.length === 1 ? 'it' : 'them'} there too.`)
+    if (showEarnings && p.marksGone.length)
+      out.push(
+        `${was} had paid ahead for ${p.marksGone.map((x) => fmtDay(x.lesson_date)).join(', ')}: ${p.marksGone.length === 1 ? 'that tick is' : 'those ticks are'} removed, so settle it with the family.`,
+      )
+    return out
+  }
+
+  /** What changing a regular lesson does, said under the form as it's filled in. */
+  const slotNote = (slot: ScheduleSlot, v: SlotValues): string | null => {
+    if (isPending(slot.id) || hasEnded(slot) || !changes.data || !slots.data) return null
+    const newStudent = v.studentId !== slot.student_id
+    const newDay = v.weekday !== slot.weekday
+    if (!newStudent && !newDay && v.time === slot.start_time && v.duration === slot.duration_min) return null
+    const p = planFor(slot, v)
+    if (p.ran && slotDatesMissing.data !== false) return needsDates
+    const was = shortName(nameOf(slot.student_id))
+    const now = shortName(nameOf(v.studentId))
+    const first = fmtDay(p.first ?? p.cut)
+    const upTo = p.last ? `up to ${fmtDay(p.last)}` : 'up to now'
+    const span = (time: string, mins: number) => `${fmtTime(time)} – ${fmtTime(addMinutes(time, mins))}`
+    let lead: string
+    if (newStudent) {
+      if (p.twin)
+        lead = `${now} already has ${weekdayName(v.weekday)}s at ${fmtTime(v.time)}, so this just ends ${was}'s${p.last ? `: the last one ${p.last < today ? 'was' : 'is'} ${fmtDay(p.last)}` : ''}.`
+      else if (!p.ran) lead = `It's ${now}'s regular lesson from ${first}.`
+      else lead = `From ${first} this is ${now}'s lesson. ${was}'s lessons ${upTo} stay ${was}'s, paid or owed.`
+    } else if (!p.ran) lead = `The first lesson like this is ${first}.`
+    else if (newDay)
+      lead = `Lessons ${upTo} stay on ${weekdayName(slot.weekday)}s at ${fmtTime(slot.start_time)}; from ${first} it's ${weekdayName(v.weekday)}s at ${fmtTime(v.time)}.`
+    else lead = `Lessons ${upTo} stay at ${span(slot.start_time, slot.duration_min)}; ${span(v.time, v.duration)} starts ${first}.`
+    return [lead, ...consequences(p, was)].join(' ')
+  }
+
+  /** What removing a regular lesson does, for the dialog that asks. */
+  const removalNote = (slot: ScheduleSlot): string => {
+    const who = `${nameOf(slot.student_id)} on ${weekdayName(slot.weekday)}s at ${fmtTime(slot.start_time)}`
+    if (!changes.data || !slots.data) return `${who} stops repeating.`
+    const p = planFor(slot, null)
+    if (p.ran && slotDatesMissing.data !== false) return needsDates
+    const was = shortName(nameOf(slot.student_id))
+    if (!p.ran) return [`${who} is removed. It hasn't had a lesson yet.`, ...consequences(p, was)].join(' ')
+    const lead = p.last ? `${who} stops: the last lesson ${p.last < today ? 'was' : 'is'} ${fmtDay(p.last)}.` : `${who} stops repeating.`
+    const owes =
+      showEarnings && owedOnRemoved.length > 0
+        ? `${was} still owes ${owedOnRemovedAmount > 0 ? `${fmtMoney(owedOnRemovedAmount)} for ` : 'for '}${owedOnRemoved.length} lesson${owedOnRemoved.length === 1 ? '' : 's'}: ${owedOnRemoved.length === 1 ? 'it stays' : 'they stay'} on Owed until marked paid.`
+        : ''
+    // A lesson moved from before the end to after it still happens.
+    const later = changes.data.filter((c) => c.slot_id === slot.id && c.kind === 'moved' && c.original_date && c.original_date < p.cut && c.new_date && c.new_date >= p.cut)
+    const makeUp = later.length
+      ? `The lesson moved to ${later.map((c) => fmtDay(c.new_date!)).join(', ')} still happens; cancel it in its week if it's off.`
+      : ''
+    return [lead, 'The lessons up to then stay as they were.', owes, ...consequences(p, was), makeUp].filter(Boolean).join(' ')
+  }
   const missingMoney = [rateMissing.data && { file: RATE_MIGRATION, sql: rateSql }, paymentsMissing.data && { file: PAYMENTS_MIGRATION, sql: paymentsSql }].filter(
     (x): x is { file: string; sql: string } => Boolean(x),
   )
@@ -684,7 +773,7 @@ export function SchedulePage() {
       />
 
       {/* What's owed, this week's and earlier weeks': a tap shows who and when. */}
-      {owed && (slotList.length > 0 || owed.lessons.length > 0) && <OwedCard owed={owed} onOpen={openOwed} onHide={hideEarnings} />}
+      {owed && (anySlots || owed.lessons.length > 0) && <OwedCard owed={owed} onOpen={openOwed} onHide={hideEarnings} />}
 
       {/* The week */}
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -692,7 +781,7 @@ export function SchedulePage() {
           <h2 className="text-[20px] font-bold text-on-bg">{weekLabel(start, today)}</h2>
           <p className="text-[14px] text-on-bg-2">
             {fmtWeekRange(start)}
-            {slotList.length > 0 && ` · ${summary.join(' · ')}`}
+            {anySlots && ` · ${summary.join(' · ')}`}
           </p>
         </div>
         {start !== weekStart(today) && (
@@ -710,7 +799,7 @@ export function SchedulePage() {
         </div>
       </div>
 
-      {slotList.length === 0 && weekChanges.size === 0 ? (
+      {!anySlots && weekChanges.size === 0 ? (
         <EmptyState
           title="No regular lessons yet"
           body="Add each student's usual day and time once. Every week then fills itself in, and cancellations and moves change just that week."
@@ -741,7 +830,7 @@ export function SchedulePage() {
         />
       )}
 
-      {showEarnings && slotList.length + weekChanges.size > 0 && (
+      {showEarnings && (anySlots || weekChanges.size > 0) && (
         <LedgerCard
           week={weekTally}
           month={monthTally}
@@ -803,6 +892,16 @@ export function SchedulePage() {
           Regular lesson
         </Button>
       </div>
+      {slotDatesMissing.data && (
+        <div className="mb-3">
+          <MigrationNotice
+            file={SLOT_DATES_MIGRATION}
+            sql={slotDatesSql}
+            adds="a first and last week for each regular lesson, so changing or removing one that has run keeps its past weeks as they were"
+            onCheck={() => void slotDatesMissing.refetch()}
+          />
+        </div>
+      )}
       <Card className="divide-y divide-line px-4">
         {slotList.length === 0 ? (
           <p className="py-4 text-[14px] text-ink-3">Nothing yet. A regular lesson repeats every week on its day.</p>
@@ -815,17 +914,27 @@ export function SchedulePage() {
                   .filter((s) => s.weekday === d.value)
                   .map((s) => {
                     const st = students.get(s.student_id)!
+                    const first = s.starts_on ? addDays(s.starts_on, (s.weekday + 6) % 7) : null
+                    // The one it took over from still has a lesson to come (this week's).
+                    const before = s.starts_on ? (slots.data ?? []).find((x) => x.next_slot_id === s.id && x.student_id === s.student_id) : undefined
+                    const beforeLast = before?.ends_on ? lastOwn(before) : null
                     return (
                       <button
                         key={s.id}
                         onClick={() => openSlot(s)}
-                        className="flex h-10 items-center gap-2 rounded-full border border-line-strong bg-surface-2 px-3.5 text-[14px] transition active:scale-95"
+                        className="flex min-h-10 flex-wrap items-center gap-x-2 rounded-full border border-line-strong bg-surface-2 px-3.5 py-1.5 text-[14px] transition active:scale-95"
                       >
                         <span className="block h-3 w-3 rounded-full ring-1 ring-black/10" style={{ background: st.color }} />
                         <span className="font-semibold text-ink">{shortName(st.name)}</span>
                         <span className="text-ink-2 tabular-nums">
                           {fmtTime(s.start_time)} – {fmtTime(addMinutes(s.start_time, s.duration_min))}
                         </span>
+                        {first && first > today && (
+                          <span className="text-[12.5px] text-ink-3">
+                            from {fmtDay(first)}
+                            {before && beforeLast && beforeLast >= today && ` · ${weekdayName(before.weekday)}s until ${fmtDay(beforeLast)}`}
+                          </span>
+                        )}
                       </button>
                     )
                   })}
@@ -891,7 +1000,15 @@ export function SchedulePage() {
           onRemoveExtra: () => setUndoing(opened),
           onEditPlace: () => opened && setPlaceFor(students.get(opened.studentId) ?? null),
           onOpenFolder: () => opened && navigate(`/students/${opened.studentId}`),
-          onEditSlot: () => opened?.slot && openSlot(opened.slot),
+          // An ended regular lesson stays as it was: its successor, if it has one, is the one to change.
+          onEditSlot: () => {
+            const slot = opened?.slot
+            if (!slot) return
+            if (!hasEnded(slot)) return openSlot(slot)
+            const next = successorOf(slot)
+            if (next) openSlot(next)
+            else setNotice(`This regular lesson ended after the week of ${fmtDay(addDays(slot.ends_on!, -7))}, so it stays as it was. Add a new one for the weeks to come.`)
+          },
           onRemind: opened && canRemind(opened) ? () => void remindLesson(opened) : undefined,
         }}
         remindAt={opened && canRemind(opened) ? fmtDue(reminderOf(opened).due_at) : undefined}
@@ -903,10 +1020,17 @@ export function SchedulePage() {
         title={moving ? `${moving.state === 'extra' ? 'Move' : 'Reschedule'} ${shortName(nameOf(moving.studentId))}'s lesson` : ''}
         intro={
           moving?.slot ? (
-            <>
-              This week only. The regular {weekdayName(moving.slot.weekday)} {fmtTime(moving.slot.start_time)} lesson stays as it is, and a
-              reminder is written.
-            </>
+            moving.slot.ends_on ? (
+              <>
+                Just this lesson. The {weekdayName(moving.slot.weekday)} {fmtTime(moving.slot.start_time)} lessons end after{' '}
+                {fmtDay(lastOwn(moving.slot))}. A reminder is written.
+              </>
+            ) : (
+              <>
+                This week only. The regular {weekdayName(moving.slot.weekday)} {fmtTime(moving.slot.start_time)} lesson stays as it is, and a
+                reminder is written.
+              </>
+            )
           ) : (
             'A reminder is written for the new time.'
           )
@@ -923,7 +1047,9 @@ export function SchedulePage() {
         title={cancelling ? `Cancel ${shortName(nameOf(cancelling.studentId))}'s lesson on ${fmtDay(cancelling.change?.original_date ?? cancelling.date)}?` : ''}
         body={
           cancelling?.slot
-            ? `Just this week. The regular ${weekdayName(cancelling.slot.weekday)} ${fmtTime(cancelling.slot.start_time)} lesson carries on after it, and a reminder is written.`
+            ? cancelling.slot.ends_on
+              ? `Just this lesson. The ${weekdayName(cancelling.slot.weekday)} ${fmtTime(cancelling.slot.start_time)} lessons end after ${fmtDay(lastOwn(cancelling.slot))}. A reminder is written.`
+              : `Just this week. The regular ${weekdayName(cancelling.slot.weekday)} ${fmtTime(cancelling.slot.start_time)} lesson carries on after it, and a reminder is written.`
             : undefined
         }
         onClose={() => setCancelling(null)}
@@ -959,49 +1085,33 @@ export function SchedulePage() {
         onClose={() => setSlotEdit(null)}
         onSubmit={saveSlot}
         onDelete={slotEdit?.slot ? () => setDeletingSlot(slotEdit.slot) : undefined}
-        noteFor={(v) => {
-          const slot = slotEdit?.slot
-          if (!slot || isPending(slot.id)) return null
-          if (v.studentId !== slot.student_id) {
-            if (!hasPast(slot)) return null
-            const was = shortName(nameOf(slot.student_id))
-            return `This starts a new regular lesson for ${shortName(nameOf(v.studentId))} from ${fmtDay(firstLesson(v.weekday, v.time))}. ${was}'s past weeks of it come off the schedule; any lesson ${was} hasn't paid for stays, as a one-off.`
-          }
-          const newDay = v.weekday !== slot.weekday
-          if (!newDay && v.time === slot.start_time && v.duration === slot.duration_min) return null
-          if (!hasPast(slot) || !changes.data) return null
-          const plan = editPlan(slot, v)
-          const first = newDay
-            ? `Lessons up to now stay on ${weekdayName(slot.weekday)}s; ${weekdayName(v.weekday)}s start ${fmtDay(plan.firstNew)}.`
-            : `Lessons up to now keep their time and length; the new ones start ${fmtDay(plan.firstNew)}.`
-          const ahead = [
-            ...plan.follow.map(({ change: c }) => `the ${c.kind === 'cancelled' ? 'cancellation' : 'move'} of ${fmtDay(c.original_date!)}`),
-            ...(showEarnings ? plan.marks.map(({ from }) => `the paid mark for ${fmtDay(from.lesson_date)}`) : []),
-          ]
-          return ahead.length
-            ? `${first} Set ahead, ${ahead.join(', ')} ${ahead.length === 1 ? 'moves' : 'move'} to the ${weekdayName(v.weekday)} of ${ahead.length === 1 ? 'its' : 'their'} week.`
-            : first
-        }}
+        noteFor={(v) => (slotEdit?.slot ? slotNote(slotEdit.slot, v) : null)}
       />
 
       <ConfirmDialog
         open={Boolean(deletingSlot)}
         title="Remove this regular lesson?"
-        body={
-          deletingSlot
-            ? `${nameOf(deletingSlot.student_id)} on ${weekdayName(deletingSlot.weekday)}s at ${fmtTime(deletingSlot.start_time)} stops repeating, and its cancellations and moves go with it.` +
-              (owedOnRemoved.length > 0
-                ? ` ${shortName(nameOf(deletingSlot.student_id))} still owes ${owedOnRemovedAmount > 0 ? `${fmtMoney(owedOnRemovedAmount)} for ` : 'for '}${owedOnRemoved.length} lesson${owedOnRemoved.length === 1 ? '' : 's'}: ${owedOnRemoved.length === 1 ? 'it stays' : 'they stay'} on Owed, as one-off lessons, until marked paid.`
-                : ' Any lesson not marked paid yet stays, as a one-off.')
-            : undefined
-        }
+        body={deletingSlot ? removalNote(deletingSlot) : undefined}
         confirmLabel="Remove"
         onConfirm={() => removeSlot(deletingSlot!)}
         onClose={() => setDeletingSlot(null)}
       />
 
       <ConfirmDialog
-        open={Boolean(undoing)}
+        open={Boolean(undoing) && noWayBack}
+        title="This lesson can't go back"
+        body={
+          undoing?.slot?.ends_on
+            ? `Its regular lesson ended after ${fmtDay(lastOwn(undoing.slot))}, so there's no regular day to put it back to. To call it off, cancel it instead.`
+            : undefined
+        }
+        confirmLabel="OK"
+        onConfirm={() => undefined}
+        onClose={() => setUndoing(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(undoing) && !noWayBack}
         title={undoing?.state === 'extra' ? 'Remove this one-off lesson?' : 'Put the lesson back to its regular time?'}
         body={
           undoing

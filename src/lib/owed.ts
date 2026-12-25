@@ -16,25 +16,23 @@
 //
 // Past weeks are taken as they were (pastSchedule), here and on the week and
 // the ledger alike, so all three agree:
-//   - a regular lesson doesn't run before it began: the day it was added, or
-//     its first own record if that's earlier (marks filled in for weeks
-//     before it was added);
-//   - a regular lesson whose day or student was later changed is rebuilt
-//     from its own records up to this week (its cancellations, moves and
-//     paid marks), so those weeks keep their day and student; the weeks to
-//     come are the lesson as it is now.
-// Changing a regular lesson's day or time (planSlotEdit) puts each of its
-// past lessons with no record on record as it was: a move to its own day
-// and time, which the week shows as the lesson itself. The new day starts
-// this week if this week's lesson hasn't begun and the new time is still
-// ahead, next week otherwise; what's set ahead for the old day (a
-// cancellation, a move, a paid mark) goes to the new day of its week.
+//   - a regular lesson runs in its own weeks (0016): from its first week
+//     (starts_on, set when it took over from another) or else the day it was
+//     added, or its first own record if that's earlier (marks filled in for
+//     weeks before it was added), up to its end (ends_on), if it has one;
+//   - changing a regular lesson that has run (its day, time, length or
+//     student) or removing it ends it from the week the change takes effect
+//     (cutWeek) and, for a change, starts a new one there (lib/reshape), so
+//     the weeks before keep it as it was, price included;
+//   - a regular lesson changed in place by an earlier version (before 0016)
+//     is rebuilt from its own records up to this week (its cancellations,
+//     moves and paid marks), so those weeks keep their day and student.
 // This device remembers where counting started (OwedMemory), so undoing the
 // first mark ever doesn't hide the lessons after it.
 // ---------------------------------------------------------------------------
 
 import type { LessonPayment, ScheduleChange, ScheduleSlot } from '../types/domain'
-import { KEPT_NOTE, addDays, isoDate, parseDate, weekOccurrences, weekStart, weekdayOf, type Occurrence } from './schedule'
+import { addDays, isoDate, localDateTime, parseDate, weekOccurrences, weekStart, weekdayOf, type Occurrence } from './schedule'
 import { lessonEnd, lessonFee, payKey, payable } from './earnings'
 
 /** Monday of the week Owed was added: it always counts from here at the latest, paid marks or not. */
@@ -159,6 +157,11 @@ export function pastSchedule(a: {
   const starts: Record<string, string> = {}
   const asOf = a.slots.map((s) => {
     const records = slotRecords(s, a.changes, a.payments, thisWeek)
+    // One that took over from another (0016) starts where it was set to.
+    if (s.starts_on) {
+      starts[s.id] = s.starts_on
+      return slotAsOf(s, records, thisWeek)
+    }
     const made = new Date(s.created_at)
     let start = Number.isNaN(made.getTime()) ? null : isoDate(made)
     if (records.length && (start === null || records[0].date < start)) start = records[0].date
@@ -186,83 +189,62 @@ export function pastSchedule(a: {
   }
 }
 
-/** A change as saved (api ChangeInput). */
-export type ChangeFields = Pick<ScheduleChange, 'slot_id' | 'student_id' | 'kind' | 'original_date' | 'new_date' | 'new_time' | 'duration_min' | 'note'>
+/** A lesson's start as it stands: a lesson moved elsewhere starts where it went. */
+const startOf = (o: Occurrence) =>
+  o.state === 'moved-away' && o.change?.new_date
+    ? localDateTime(o.change.new_date, o.change.new_time ?? o.time).getTime()
+    : localDateTime(o.date, o.time).getTime()
 
-/** What changing a regular lesson's day, time or length takes, so its past stays as it was. */
-export interface SlotEditPlan {
-  /** Past lessons with no record of their own, put on record as they were (a move to their own day and time). */
-  keep: ChangeFields[]
-  /** Changes set ahead for the old day, each going to the new day of its week. */
-  follow: { change: ScheduleChange; original_date: string }[]
-  /** Paid marks set ahead for the old day, the same way. */
-  marks: { from: LessonPayment; lesson_key: string; lesson_date: string }[]
-  /** The first lesson on the new day and time. */
-  firstNew: string
-}
+/** The date of the given weekday (0 = Sunday) in the week starting on Monday `w`. */
+const dayIn = (w: string, weekday: number) => addDays(w, (weekday + 6) % 7)
 
-const at = (date: string, time: string) => {
-  const d = parseDate(date)
-  const [h, m] = time.split(':').map(Number)
-  d.setHours(h || 0, m || 0, 0, 0)
-  return d.getTime()
+/**
+ * When a change to a regular lesson takes effect, as the Monday it's the new lesson from (`cut`),
+ * and the first lesson as it's to be (`first`, null for a removal). This week stays as it was
+ * once its lesson has begun, or been cancelled or moved (that week's plan is made); otherwise a
+ * change starts this week if its new time is still ahead, and a removal takes this week's lesson
+ * with it.
+ */
+export function cutWeek(a: { slot: ScheduleSlot; next: Pick<ScheduleSlot, 'weekday' | 'start_time'> | null; past: PastSchedule; now: Date }): { cut: string; first: string | null } {
+  const thisWeek = weekStart(isoDate(a.now))
+  const nextWeek = addDays(thisWeek, 7)
+  const own = a.past.week(thisWeek).find((o) => o.slot?.id === a.slot.id && o.state !== 'moved-here' && o.state !== 'extra')
+  const begun = own ? own.state === 'cancelled' || own.state === 'moved-away' || startOf(own) <= a.now.getTime() : false
+  if (!a.next) return { cut: begun ? nextWeek : thisWeek, first: null }
+  const newThisWeek = dayIn(thisWeek, a.next.weekday)
+  const stay = begun || localDateTime(newThisWeek, a.next.start_time).getTime() <= a.now.getTime()
+  const cut = stay ? nextWeek : thisWeek
+  // A regular lesson set to start later (one that took over from another) still starts then.
+  const from = a.slot.starts_on && a.slot.starts_on > cut ? a.slot.starts_on : cut
+  return { cut, first: dayIn(from, a.next.weekday) }
 }
 
 /**
- * Changing a regular lesson's day, time or length (same student): what to put on record first.
- * `payments` null when the marks aren't known on this device: every past lesson is then kept
- * on record, which does no harm to one that's paid (its mark still finds it).
+ * Whether a regular lesson has had a lesson before the week `cut`: then changing it ends it there and
+ * starts a new one (lib/reshape), so those weeks keep it as it was; if not, it's changed as it is.
  */
-export function planSlotEdit(a: {
+export function ranBefore(a: {
   slot: ScheduleSlot
-  next: Pick<ScheduleSlot, 'weekday' | 'start_time' | 'duration_min'>
+  cut: string
   past: PastSchedule
   changes: ScheduleChange[]
-  payments: LessonPayment[] | null
-  since: string
+  payments: Pick<LessonPayment, 'lesson_key'>[]
   now: Date
-}): SlotEditPlan {
-  const { slot, next } = a
-  const today = isoDate(a.now)
-  const thisWeek = weekStart(today)
-  const dayOf = (w: string, weekday: number) => addDays(w, (weekday + 6) % 7)
-  const newThisWeek = dayOf(thisWeek, next.weekday)
-  const plan: SlotEditPlan = { keep: [], follow: [], marks: [], firstNew: newThisWeek }
-  if (next.weekday === slot.weekday && next.start_time === slot.start_time && next.duration_min === slot.duration_min) return plan
-  const own = (o: Occurrence) => o.slot?.id === slot.id && o.state !== 'moved-here' && o.state !== 'extra'
-  // This week stays as it was once its lesson has begun, or when the new time has already gone by.
-  const current = a.past.week(thisWeek).find(own)
-  const begun = current ? at(current.date, current.time) <= a.now.getTime() : false
-  const stay = begun || at(newThisWeek, next.start_time) <= a.now.getTime()
-  if (stay) plan.firstNew = addDays(newThisWeek, 7)
-  const recorded = new Set<string>()
-  for (const c of a.changes) if (c.slot_id === slot.id && c.kind !== 'extra' && c.original_date) recorded.add(c.original_date)
+}): boolean {
+  const { slot, cut } = a
+  const start = a.past.starts[slot.id]
+  // No first day known (no date it was added, nothing on record): taken as having run, to be safe.
+  if (!start) return true
+  if (start >= cut) return false
+  const firstOwn = addDays(start, (slot.weekday - weekdayOf(start) + 7) % 7)
+  if (firstOwn < cut) return true
+  // Its first lesson on its day is from `cut` on, but one may have been moved to before it (or
+  // pulled forward and taught already), or marked.
+  const taught = (c: ScheduleChange) =>
+    c.kind === 'moved' && c.new_date !== null && localDateTime(c.new_date, c.new_time ?? slot.start_time).getTime() <= a.now.getTime()
+  if (a.changes.some((c) => c.slot_id === slot.id && c.kind !== 'extra' && ((c.original_date ?? cut) < cut || (c.new_date ?? cut) < cut || taught(c)))) return true
   const prefix = `${slot.id}:`
-  for (const p of a.payments ?? []) if (p.lesson_key.startsWith(prefix)) recorded.add(p.lesson_key.slice(prefix.length))
-  const last = stay ? thisWeek : addDays(thisWeek, -7)
-  for (let w = a.since; w <= last; w = addDays(w, 7)) {
-    for (const o of a.past.week(w)) {
-      if (!own(o) || o.state !== 'regular' || recorded.has(o.date)) continue
-      plan.keep.push({ slot_id: slot.id, student_id: o.studentId, kind: 'moved', original_date: o.date, new_date: o.date, new_time: o.time, duration_min: o.duration, note: KEPT_NOTE })
-    }
-  }
-  if (next.weekday === slot.weekday) return plan
-  // What's set ahead for the old day goes with it (this week's too, if the new day starts this week).
-  const ahead = (d: string) => weekdayOf(d) === slot.weekday && (weekStart(d) > thisWeek || (weekStart(d) === thisWeek && !stay))
-  const moved = (d: string) => dayOf(weekStart(d), next.weekday)
-  for (const c of a.changes) {
-    if (c.slot_id !== slot.id || c.kind === 'extra' || !c.original_date || !ahead(c.original_date)) continue
-    const to = moved(c.original_date)
-    if (!recorded.has(to)) plan.follow.push({ change: c, original_date: to })
-  }
-  for (const p of a.payments ?? []) {
-    if (!p.lesson_key.startsWith(prefix)) continue
-    const d = p.lesson_key.slice(prefix.length)
-    if (!DATE.test(d) || !ahead(d)) continue
-    const to = moved(d)
-    if (!recorded.has(to)) plan.marks.push({ from: p, lesson_key: `${prefix}${to}`, lesson_date: to })
-  }
-  return plan
+  return a.payments.some((p) => p.lesson_key.startsWith(prefix) && p.lesson_key.slice(prefix.length) < cut)
 }
 
 /** Owed lessons by student: priced students first, oldest debt first, then the larger amount; students with no rate last. */

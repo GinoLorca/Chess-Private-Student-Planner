@@ -58,6 +58,9 @@ export const listScheduleSlots = impl.listScheduleSlots
 export const createScheduleSlot = impl.createScheduleSlot
 export const updateScheduleSlot = impl.updateScheduleSlot
 export const deleteScheduleSlot = impl.deleteScheduleSlot
+export const reshapeScheduleSlot = impl.reshapeScheduleSlot
+export const slotDatesMissing = impl.slotDatesMissing
+export { SLOT_DATES_MIGRATION } from './api'
 export const listScheduleChanges = impl.listScheduleChanges
 export const saveScheduleChange = impl.saveScheduleChange
 export const deleteScheduleChange = impl.deleteScheduleChange

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { onlineManager, type QueryClient } from '@tanstack/react-query'
 import * as api from './data'
-import { keys } from './queries'
+import { MUTATION_KEYS, keys } from './queries'
 import { quietBackground } from './speedCheck'
 import { FOLDER_KINDS, type Note } from '../types/domain'
 
@@ -80,16 +80,19 @@ async function prefetchSchedule(qc: QueryClient) {
   const hour = { staleTime: 60 * 60_000 }
   const missing = await qc.fetchQuery({ queryKey: keys.scheduleMissing, queryFn: api.missingScheduleTables, ...hour }).catch(() => ['?'])
   if (missing.length > 0) return
+  // Not while a change to a regular lesson is still being sent: its settle reads them.
+  const reshaping = qc.isMutating({ mutationKey: MUTATION_KEYS.reshapeSlot }) > 0
   await Promise.all([
-    qc.prefetchQuery({ queryKey: keys.scheduleSlots, queryFn: api.listScheduleSlots, ...fresh }),
-    qc.prefetchQuery({ queryKey: keys.scheduleChanges, queryFn: api.listScheduleChanges, ...fresh }),
+    reshaping ? undefined : qc.prefetchQuery({ queryKey: keys.scheduleSlots, queryFn: api.listScheduleSlots, ...fresh }),
+    reshaping ? undefined : qc.prefetchQuery({ queryKey: keys.scheduleChanges, queryFn: api.listScheduleChanges, ...fresh }),
     qc.prefetchQuery({ queryKey: keys.reminders, queryFn: api.listReminders, ...fresh }),
     qc.prefetchQuery({ queryKey: keys.places, queryFn: api.listStudentPlaces, ...fresh }),
     qc.prefetchQuery({ queryKey: keys.rateMissing, queryFn: api.rateColumnMissing, ...hour }),
+    qc.prefetchQuery({ queryKey: keys.slotDatesMissing, queryFn: api.slotDatesMissing, ...hour }),
   ])
   const paymentsMissing = await qc.fetchQuery({ queryKey: keys.paymentsMissing, queryFn: api.paymentsTableMissing, ...hour }).catch(() => true)
   // Not while paid marks are still being sent (after a reconnect): the server's copy would lack them.
-  if (!paymentsMissing && qc.isMutating({ mutationKey: ['payments'] }) === 0) await qc.prefetchQuery({ queryKey: keys.payments, queryFn: api.listPayments, ...fresh })
+  if (!paymentsMissing && !reshaping && qc.isMutating({ mutationKey: ['payments'] }) === 0) await qc.prefetchQuery({ queryKey: keys.payments, queryFn: api.listPayments, ...fresh })
   // Places with codes that aren't a student's (0015), once their table is there.
   const venuesMissing = await qc.fetchQuery({ queryKey: keys.venuesMissing, queryFn: api.venuesTableMissing, ...hour }).catch(() => true)
   if (!venuesMissing) await qc.prefetchQuery({ queryKey: keys.venues, queryFn: api.listVenues, ...fresh })

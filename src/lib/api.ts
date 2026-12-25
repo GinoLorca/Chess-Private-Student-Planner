@@ -26,6 +26,7 @@ import type {
   Venue,
 } from '../types/domain'
 import { rankByUse } from './rank'
+import type { ReshapeVars } from './reshape'
 
 // ---------------------------------------------------------------------------
 // students
@@ -688,20 +689,63 @@ export async function missingScheduleTables(): Promise<string[]> {
 }
 
 export type SlotInput = Pick<ScheduleSlot, 'student_id' | 'weekday' | 'start_time' | 'duration_min'> & {
+  /** An id made on the device (lib/queries newId), so a retry adds nothing and later changes can name it before it syncs. */
+  id?: string
   /** When it starts counting: set on the device, so one added offline keeps the day it was added. */
   created_at?: string
+  /** Its first week (0016), the Monday of its first lesson still ahead when it was added. */
+  starts_on?: string
+}
+
+/** Every row of a table, page by page: the server hands back at most 1,000 at a time. */
+async function allRows<T>(table: string, order: string): Promise<T[]> {
+  const all: T[] = []
+  for (let from = 0, page = 0; page < 50; page++, from += 1000) {
+    const { data, error } = await supabase.from(table).select('*').order(order).range(from, from + 999)
+    if (error) throw error
+    const rows = (data ?? []) as T[]
+    all.push(...rows)
+    if (rows.length < 1000) break
+  }
+  return all
 }
 
 export async function listScheduleSlots(): Promise<ScheduleSlot[]> {
-  const { data, error } = await supabase.from('schedule_slots').select('*').order('weekday').order('start_time')
-  if (error) throw error
-  return data as ScheduleSlot[]
+  // Ended ones too (0016): their weeks still show them.
+  const rows = await allRows<ScheduleSlot>('schedule_slots', 'id')
+  return rows.sort((a, b) => a.weekday - b.weekday || a.start_time.localeCompare(b.start_time) || a.id.localeCompare(b.id))
 }
 
 export async function createScheduleSlot(input: SlotInput): Promise<ScheduleSlot> {
+  if (input.id) {
+    // Sent again (a retry, or the queue after a restart): the row already there is the one.
+    const { data, error } = await supabase.from('schedule_slots').upsert(input, { onConflict: 'id', ignoreDuplicates: true }).select()
+    if (error) throw error
+    if (data && data.length) return data[0] as ScheduleSlot
+    const again = await supabase.from('schedule_slots').select('*').eq('id', input.id).single()
+    if (again.error) throw again.error
+    return again.data as ScheduleSlot
+  }
   const { data, error } = await supabase.from('schedule_slots').insert(input).select().single()
   if (error) throw error
   return data as ScheduleSlot
+}
+
+export const SLOT_DATES_MIGRATION = '0016_slot_dates.sql'
+
+/** True when the database lacks 0016 (a regular lesson's first and last weeks, and the function that changes one). */
+export async function slotDatesMissing(): Promise<boolean> {
+  const { error } = await supabase.from('schedule_slots').select('starts_on, ends_on, next_slot_id').limit(1)
+  return Boolean(error && (error.code === '42703' || /starts_on|ends_on|next_slot_id/.test(error.message)))
+}
+
+/**
+ * Change or end a regular lesson from a week on, all at once on the server (0016's
+ * reshape_schedule_slot, as lib/reshape describes): the weeks before keep it as it was.
+ */
+export async function reshapeScheduleSlot(v: ReshapeVars): Promise<void> {
+  const { error } = await supabase.rpc('reshape_schedule_slot', { p_slot: v.slot, p_cut: v.cut, p_next: v.next, p_now: v.now ?? null })
+  if (error) throw error
 }
 
 export async function updateScheduleSlot(id: string, patch: Partial<SlotInput>) {
@@ -717,9 +761,9 @@ export async function deleteScheduleSlot(id: string) {
 export type ChangeInput = Pick<ScheduleChange, 'slot_id' | 'student_id' | 'kind' | 'original_date' | 'new_date' | 'new_time' | 'duration_min' | 'note'>
 
 export async function listScheduleChanges(): Promise<ScheduleChange[]> {
-  const { data, error } = await supabase.from('schedule_changes').select('*').order('created_at')
-  if (error) throw error
-  return data as ScheduleChange[]
+  // Every one: a change missing would bring its lesson back.
+  const rows = await allRows<ScheduleChange>('schedule_changes', 'id')
+  return rows.sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
 }
 
 /**
@@ -889,16 +933,8 @@ export async function paymentsTableMissing(): Promise<boolean> {
 export type PaymentInput = Pick<LessonPayment, 'student_id' | 'lesson_key' | 'lesson_date' | 'amount'> & { paid_on?: string }
 
 export async function listPayments(): Promise<LessonPayment[]> {
-  // Page by page: the server hands back at most 1,000 rows at a time, and every paid mark is needed
-  // (a mark missing would show its lesson as owed).
-  const all: LessonPayment[] = []
-  for (let from = 0, page = 0; page < 50; page++, from += 1000) {
-    const { data, error } = await supabase.from('lesson_payments').select('*').order('id').range(from, from + 999)
-    if (error) throw error
-    const rows = (data ?? []) as LessonPayment[]
-    all.push(...rows)
-    if (rows.length < 1000) break
-  }
+  // Every paid mark is needed: a mark missing would show its lesson as owed.
+  const all = await allRows<LessonPayment>('lesson_payments', 'id')
   return all.map((p) => ({ ...p, amount: p.amount == null ? null : Number(p.amount) }))
 }
 

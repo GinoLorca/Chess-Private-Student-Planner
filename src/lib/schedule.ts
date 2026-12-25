@@ -142,6 +142,14 @@ export const isOn = (o: Occurrence) => o.state === 'regular' || o.state === 'mov
  * A lesson kept on record as it was when its regular lesson's day or time changed (lib/owed):
  * a move to its own day under this note, told apart from a lesson moved to a later time that day.
  */
+/**
+ * Whether a regular lesson's own lesson on `date` falls within its weeks (0016): from its first
+ * week (starts_on) up to its end (ends_on, the Monday after its last week). Changing one that has
+ * run ends it and starts a new one, so past weeks keep it as it was.
+ */
+export const inWindow = (slot: Pick<ScheduleSlot, 'starts_on' | 'ends_on'>, date: string) =>
+  (!slot.starts_on || date >= slot.starts_on) && (!slot.ends_on || date < slot.ends_on)
+
 export const KEPT_NOTE = 'Kept as it was'
 export const isKept = (c: ScheduleChange) => c.kind === 'moved' && c.slot_id !== null && c.new_date === c.original_date && c.note === KEPT_NOTE
 
@@ -150,6 +158,8 @@ export function weekOccurrences(start: string, slots: ScheduleSlot[], changes: S
   const out: Occurrence[] = []
   for (const slot of slots) {
     const date = addDays(start, (slot.weekday + 6) % 7)
+    // Not in its weeks: before it began, or after it ended (changed or removed).
+    if (!inWindow(slot, date)) continue
     const found = changes.find((c) => c.slot_id === slot.id && c.original_date === date && c.kind !== 'extra') ?? null
     // A move to its own day: the lesson kept as it was when its regular lesson changed (lib/owed), so it's that lesson.
     const kept = found && isKept(found) ? found : null
@@ -169,9 +179,11 @@ export function weekOccurrences(start: string, slots: ScheduleSlot[], changes: S
     if (change.kind === 'cancelled' || !change.new_date || !days.has(change.new_date)) continue
     const slot = change.slot_id ? (slots.find((s) => s.id === change.slot_id) ?? null) : null
     // Shown above as the lesson itself, when the week has its regular lesson on that day.
-    if (isKept(change) && slot && addDays(start, (slot.weekday + 6) % 7) === change.original_date) continue
+    if (isKept(change) && slot && addDays(start, (slot.weekday + 6) % 7) === change.original_date && inWindow(slot, change.original_date)) continue
     // A move whose regular slot has since been deleted has nothing to move.
     if (change.kind === 'moved' && !slot) continue
+    // A move shows wherever its row is, inside its regular lesson's weeks or not: a lesson pulled
+    // forward from after the end and already taught stays (lib/reshape deletes or moves the rest).
     out.push({
       key: `${change.id}:new`,
       date: change.new_date,
@@ -275,7 +287,7 @@ export function lessonReminder(
 export function reminderFor(
   change: Pick<ScheduleChange, 'kind' | 'original_date' | 'new_date' | 'new_time' | 'note' | 'student_id'>,
   studentName: string,
-  slot: Pick<ScheduleSlot, 'start_time'> | null,
+  slot: (Pick<ScheduleSlot, 'start_time'> & Partial<Pick<ScheduleSlot, 'ends_on'>>) | null,
   now = new Date(),
 ): NewReminder {
   const nick = shortName(studentName)
@@ -299,7 +311,7 @@ export function reminderFor(
     return {
       student_id: change.student_id,
       title: `Rescheduled: ${nick}'s lesson, now ${when(date, time)}`,
-      notes: [from && `Moved from ${from}.`, note && `Reason: ${note}`, 'This week only; the regular time stays the same.'].filter(Boolean).join('\n'),
+      notes: [from && `Moved from ${from}.`, note && `Reason: ${note}`, slot?.ends_on ? 'Just this lesson.' : 'This week only; the regular time stays the same.'].filter(Boolean).join('\n'),
       due_at: firstAhead([nightBefore(date), hourBefore, start], now),
     }
   }

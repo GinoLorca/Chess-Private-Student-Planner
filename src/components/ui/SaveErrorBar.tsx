@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { reshapeErrorText } from '../../lib/reshape'
 
 /** The changes this bar speaks for: a position's dot, and its saves (arrows, notes, edits). */
 const WATCHED = new Set(['puzzle', 'puzzle-status'])
-/** And a place of its own: these sit among the schedule's changes, so only these of them. */
-const PLACE_CHANGES = new Set(['saveVenue', 'updateVenue', 'removeVenue'])
+/** And a place of its own, and a regular lesson changed: these sit among the schedule's changes, so only these of them. */
+const PLACE_CHANGES = new Set(['saveVenue', 'updateVenue', 'removeVenue', 'reshapeSlot', 'addSlot'])
 
 /** Which change a message is about, so the same change going through later clears it. */
 interface Shown {
@@ -41,8 +42,14 @@ export function SaveErrorBar() {
         if (event.action.type !== 'error') return
         const error = event.action.error
         const why = error instanceof Error ? error.message : typeof error === 'object' && error && 'message' in error ? String((error as { message: unknown }).message) : String(error)
+        if (sub === 'reshapeSlot') {
+          setShown({ key: k, kind: sub, text: `A change to a regular lesson didn’t go through. ${reshapeErrorText(error)}` })
+          return
+        }
         const what =
-          sub === 'removeVenue'
+          sub === 'addSlot'
+            ? 'A new regular lesson didn’t save.'
+            : sub === 'removeVenue'
             ? 'Deleting a place didn’t go through.'
             : place
               ? 'A place’s address and codes didn’t save.'

@@ -34,7 +34,7 @@ let recheck: number | undefined
  * A change that couldn't reach the server stays queued: the app counts
  * itself offline (which pauses the queue) and looks again in 20 seconds, or
  * as soon as the device reports the connection back. Anything the server
- * refused gets three tries, as before.
+ * refused gets three tries, as before, unless it was refused on purpose.
  */
 function retryChange(failures: number, error: unknown): boolean {
   if (isNetworkError(error)) {
@@ -43,6 +43,10 @@ function retryChange(failures: number, error: unknown): boolean {
     recheck = window.setTimeout(() => onlineManager.setOnline(navigator.onLine), 20_000)
     return true
   }
+  // A refusal the database made on purpose (a regular lesson changed on another device first) or a
+  // function it lacks: trying again gives the same answer.
+  const code = typeof error === 'object' && error && 'code' in error ? String((error as { code: unknown }).code) : ''
+  if (code === 'P0001' || code === 'PGRST202' || code === '22P02') return false
   return failures < 3
 }
 

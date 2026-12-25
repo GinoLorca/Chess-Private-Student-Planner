@@ -159,11 +159,25 @@ function supabaseDb(sb) {
     },
 
     async listSchedule() {
+      // Every change, a page of 1,000 at a time (the server sends no more in one go).
+      const allChanges = async () => {
+        const cols = 'id, slot_id, student_id, kind, original_date, new_date, new_time, duration_min, note'
+        /** @type {any[]} */
+        const rows = []
+        for (let from = 0; from < 50000; from += 1000) {
+          const res = await sb.from('schedule_changes').select(cols).order('id').range(from, from + 999)
+          if (res.error) return res
+          rows.push(...(res.data ?? []))
+          if ((res.data ?? []).length < 1000) break
+        }
+        return { data: rows, error: null }
+      }
       const placeCols = 'student_id, address, door_code, bathroom_code, bathroom_note, notes'
       const [students, slots, changes, firstPlaces] = await Promise.all([
         sb.from('students').select('id, name'),
-        sb.from('schedule_slots').select('id, student_id, weekday, start_time, duration_min'),
-        sb.from('schedule_changes').select('id, slot_id, student_id, kind, original_date, new_date, new_time, duration_min, note'),
+        // Every column, so a regular lesson's weeks (0016: starts_on, ends_on) come when there, and nothing fails before.
+        sb.from('schedule_slots').select('*'),
+        allChanges(),
         sb.from('student_places').select(`${placeCols}, extra_codes`),
       ])
       // Before migration 0012 there are no further codes to read.

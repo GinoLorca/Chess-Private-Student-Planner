@@ -231,6 +231,16 @@ export interface ScheduleSlot {
   start_time: string
   duration_min: number
   created_at: string
+  /**
+   * Its first and last weeks (0016): its lesson on a day d is on when d >= starts_on and
+   * d < ends_on (each a Monday, when set). Changing a regular lesson that has run ends it and
+   * starts a new one, so past weeks keep it as it was. Missing before 0016, and on rows cached
+   * before it: no limit.
+   */
+  starts_on?: string | null
+  ends_on?: string | null
+  /** The regular lesson that took over from this one when it ended (null when it was removed). */
+  next_slot_id?: string | null
 }
 
 export type ScheduleChangeKind = 'cancelled' | 'moved' | 'extra'

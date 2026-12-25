@@ -122,6 +122,7 @@ policies that already exist.
 | `0013_coach_notes.sql` | your own notes on each position (My notes) |
 | `0014_teach_and_levels.sql` | the Teach folders, and the Beginner / Intermediate levels De-Construct makes |
 | `0015_venues.sql` | places and codes that belong to no student (a café bathroom, a school office): the Schedule's *Other places* |
+| `0016_slot_dates.sql` | a first and last week for each regular lesson, so changing or removing one that has run keeps its past weeks (and what's owed for them) as they were |
 
 After `0014`, redeploy the AI helper once (`supabase functions deploy chess-ai`, as in the AI
 section above) so *Send to Teach* can rewrite a position's wording; until then the rewrite is

@@ -9,7 +9,7 @@
  *
  * Plain JavaScript on purpose: Vercel runs it as-is, with nothing to compile.
  *
- * @typedef {{ id: string, student_id: string, weekday: number, start_time: string, duration_min: number }} Slot
+ * @typedef {{ id: string, student_id: string, weekday: number, start_time: string, duration_min: number, starts_on?: string | null, ends_on?: string | null, next_slot_id?: string | null }} Slot
  * @typedef {{ id: string, slot_id: string | null, student_id: string, kind: 'cancelled' | 'moved' | 'extra',
  *   original_date: string | null, new_date: string | null, new_time: string | null, duration_min: number | null, note: string }} Change
  * @typedef {{ student_id: string, address: string, door_code: string, bathroom_code: string, bathroom_note: string, notes: string, extra_codes?: {label: string, code: string}[] }} Place
@@ -17,6 +17,22 @@
  */
 
 export const DEFAULT_TIMEZONE = 'America/New_York'
+
+/**
+ * Whether a regular lesson's own lesson on `date` falls within its weeks (0016): from starts_on,
+ * before ends_on. Changing one that has run ends it and starts a new one (as in the app).
+ *
+ * @param {Slot} slot
+ * @param {string} date
+ */
+export function inWindow(slot, date) {
+  return (!slot.starts_on || date >= slot.starts_on) && (!slot.ends_on || date < slot.ends_on)
+}
+
+/** A lesson kept as it was when its regular lesson changed (an earlier version of the app): the lesson itself. */
+const KEPT_NOTE = 'Kept as it was'
+/** @param {Change} c */
+const isKept = (c) => c.kind === 'moved' && c.slot_id !== null && c.new_date === c.original_date && c.note === KEPT_NOTE
 
 const pad = (/** @type {number} */ n) => String(n).padStart(2, '0')
 
@@ -206,13 +222,15 @@ export function lessonsBetween({ from, to, tz, now, slots, changes, places, stud
   for (let date = from; date <= to; date = addDays(date, 1)) {
     const wd = weekdayOf(date)
     for (const slot of slots) {
-      if (slot.weekday !== wd) continue
-      const change = changes.find((c) => c.slot_id === slot.id && c.original_date === date && c.kind !== 'extra') ?? null
+      if (slot.weekday !== wd || !inWindow(slot, date)) continue
+      const found = changes.find((c) => c.slot_id === slot.id && c.original_date === date && c.kind !== 'extra') ?? null
+      const kept = found && isKept(found) ? found : null
+      const change = kept ? null : found
       push({
         studentId: slot.student_id,
         date,
-        time: slot.start_time,
-        duration: slot.duration_min,
+        time: kept?.new_time ?? slot.start_time,
+        duration: kept?.duration_min ?? slot.duration_min,
         status: !change ? 'on' : change.kind === 'cancelled' ? 'cancelled' : 'moved_away',
         slot,
         change,
@@ -223,6 +241,10 @@ export function lessonsBetween({ from, to, tz, now, slots, changes, places, stud
     if (change.kind === 'cancelled' || !change.new_date || change.new_date < from || change.new_date > to) continue
     const slot = change.slot_id ? (slots.find((s) => s.id === change.slot_id) ?? null) : null
     if (change.kind === 'moved' && !slot) continue
+    // Shown above as the lesson itself, when the regular lesson is on that day.
+    if (isKept(change) && slot && slot.weekday === weekdayOf(change.new_date) && inWindow(slot, change.new_date)) continue
+    // A move shows wherever its row is: a lesson pulled forward from after its regular lesson ended,
+    // and already taught, stays (the app deletes or moves the rest when it ends one).
     push({
       studentId: change.student_id,
       date: change.new_date,

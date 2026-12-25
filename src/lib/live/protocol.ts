@@ -1,0 +1,256 @@
+import type { SolveLook } from '../shareSolve.ts'
+import type { BoardArrow, BoardHighlight } from '../../types/domain.ts'
+import { MAX_MARKS, MAX_MOVES, NO_MARKS, hasPlace, isAt, isFen, isPlayable, playMove, withMarks, type LiveBoard, type Marks, type MarksByMove, type Place, type Who } from './board.ts'
+
+// ---------------------------------------------------------------------------
+// What the coach's page and the student's page say to each other. Pure.
+//
+// The coach's page holds the board and always says all of it, never a change
+// to it: a lost message costs nothing, the next one has everything. The
+// student's page asks for changes ("this move, from this point of the board")
+// and keeps asking until the coach's page says it has dealt with them.
+//
+// Anyone with the link can send on it, so everything that arrives is checked
+// here first; what doesn't look right is as if it never came.
+// ---------------------------------------------------------------------------
+
+/** Goes up only when an older page couldn't understand a newer one. */
+export const VERSION = 1
+
+/**
+ * Which device's board counts. Each time a device takes the board on, `epoch`
+ * goes past every number heard so far; `over` lists the devices it took over
+ * from, so one that was asleep meanwhile knows it has been replaced.
+ */
+export interface Claim {
+  epoch: number
+  host: string
+  over: string[]
+}
+
+/** The coach's page: the whole board. `seq` goes up with every change; the same seq is the same content, said again. */
+export interface StateMsg extends Claim {
+  v: number
+  t: 'state'
+  seq: number
+  board: LiveBoard
+  /** The piece the coach has picked up. */
+  pick: string | null
+  look: SolveLook
+  /** For each of the student's pages, the last of its moves and drawings dealt with (played or turned down). */
+  acks: Record<string, number>
+  /** The coach ended the lesson. */
+  ended: boolean
+  /** The coach's page hears no one: whoever gets this answers at once. */
+  calling: boolean
+}
+
+/** The student's page: here I am, this is the board I have. */
+export interface HelloMsg extends Claim {
+  v: number
+  t: 'hello'
+  me: string
+  /** Goes up with every hello of this page, so a late one doesn't undo a newer. */
+  n: number
+  seq: number
+  /** This page isn't hearing the coach's: answer at once. */
+  calling: boolean
+  /** The page is out of sight (another app or tab in front). */
+  away: boolean
+  pick: string | null
+  /** Something went wrong on the page, for the coach to see. */
+  oops: string | null
+}
+
+/** One thing the student did, and exactly where on the board. Numbered, so it can be said twice and count once. */
+export type Act = { n: number; place: Place } & ({ kind: 'move'; san: string } | { kind: 'marks'; marks: Marks })
+
+/** The student's page: everything it did that the coach's page hasn't confirmed yet. */
+export interface ActsMsg {
+  v: number
+  t: 'acts'
+  me: string
+  list: Act[]
+}
+
+/** A coach's device starting up: is another one running this board? */
+export interface WhoMsg {
+  v: number
+  t: 'who'
+  host: string
+}
+
+/** The student's answer to `who`: the last board it was shown. */
+export interface HaveMsg {
+  v: number
+  t: 'have'
+  me: string
+  state: StateMsg
+}
+
+/** From a page newer than this one: it needs updating before it can take part. */
+export interface NewerMsg {
+  t: 'newer'
+}
+
+export type Msg = StateMsg | HelloMsg | ActsMsg | WhoMsg | HaveMsg
+export type Heard = Msg | NewerMsg
+
+/** Which of two claims counts: positive when `a` does. The highest epoch; the same one on two devices goes to the higher id. */
+export function compareClaims(a: Pick<Claim, 'epoch' | 'host'>, b: Pick<Claim, 'epoch' | 'host'>): number {
+  if (a.epoch !== b.epoch) return a.epoch - b.epoch
+  return a.host === b.host ? 0 : a.host > b.host ? 1 : -1
+}
+
+/** Which of two boards is the later: the claim that counts, then the later change. */
+export function compareStates(a: Pick<StateMsg, 'epoch' | 'host' | 'seq'>, b: Pick<StateMsg, 'epoch' | 'host' | 'seq'>): number {
+  return compareClaims(a, b) || a.seq - b.seq
+}
+
+/**
+ * Something the student did, done to a board: the coach's page and the
+ * student's (which doesn't wait for the answer) both do it here. It counts
+ * only where it was done: a move needs the board to stand exactly there, a
+ * drawing needs that move still to be part of the line.
+ */
+export function applyAct(board: LiveBoard, act: Act): LiveBoard {
+  if (act.kind === 'move') return isAt(board, act.place) ? (playMove(board, act.san) ?? board) : board
+  return hasPlace(board, act.place) ? withMarks(board, 'student', act.place.at, act.marks) : board
+}
+
+// ---------- Checking what arrives ----------
+
+/** The most a page may have waiting to be confirmed; it stops taking more long before. */
+export const MAX_ACTS = 100
+/** How many devices a claim remembers taking over from. */
+export const MAX_OVER = 24
+/** How many of the student's page loads the coach's page keeps count of. */
+export const MAX_PAGES = 30
+
+type Obj = Record<string, unknown>
+const isObj = (x: unknown): x is Obj => typeof x === 'object' && x !== null && !Array.isArray(x)
+const isId = (x: unknown): x is string => typeof x === 'string' && /^[a-z0-9-]{1,40}$/i.test(x)
+const isCount = (x: unknown): x is number => typeof x === 'number' && Number.isSafeInteger(x) && x >= 0
+const isSquare = (x: unknown): x is string => typeof x === 'string' && /^[a-h][1-8]$/.test(x)
+const isColor = (x: unknown): x is string => typeof x === 'string' && /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(x)
+const isSan = (x: unknown): x is string => typeof x === 'string' && /^[a-hKQRBNO1-8x=+#-]{2,10}$/.test(x)
+
+/** A list with every item checked, or null if any of them (or their number) isn't right. */
+function listOf<T>(x: unknown, max: number, one: (item: unknown) => T | null): T[] | null {
+  if (!Array.isArray(x) || x.length > max) return null
+  const out: T[] = []
+  for (const item of x) {
+    const ok = one(item)
+    if (ok === null) return null
+    out.push(ok)
+  }
+  return out
+}
+
+/** What a drawn mark carries for the arrow colour profiles, if it's there. */
+function drawnMeta(x: Obj): Pick<BoardArrow, 'auto' | 'seq'> {
+  const meta: Pick<BoardArrow, 'auto' | 'seq'> = {}
+  if (x.auto === false || x.auto === 'sequential' || x.auto === 'strategic') meta.auto = x.auto
+  if (isCount(x.seq)) meta.seq = x.seq
+  return meta
+}
+
+function parseMarks(x: unknown): Marks | null {
+  if (!isObj(x)) return null
+  const arrows = listOf<BoardArrow>(x.arrows, MAX_MARKS, (a) =>
+    isObj(a) && isSquare(a.startSquare) && isSquare(a.endSquare) && isColor(a.color) ? { startSquare: a.startSquare, endSquare: a.endSquare, color: a.color, ...drawnMeta(a) } : null,
+  )
+  const highlights = listOf<BoardHighlight>(x.highlights, MAX_MARKS, (h) => (isObj(h) && isSquare(h.square) && isColor(h.color) ? { square: h.square, color: h.color, ...drawnMeta(h) } : null))
+  return arrows && highlights ? { arrows, highlights } : null
+}
+
+function parseMarksByMove(x: unknown, moves: number): MarksByMove | null {
+  if (!isObj(x)) return null
+  const out: MarksByMove = {}
+  for (const [key, value] of Object.entries(x)) {
+    if (!/^\d{1,4}$/.test(key) || Number(key) > moves) return null
+    const marks = parseMarks(value)
+    if (!marks) return null
+    out[Number(key)] = marks
+  }
+  return out
+}
+
+export function parseBoard(x: unknown): LiveBoard | null {
+  if (!isObj(x) || !isId(x.id) || !isFen(x.start) || !isCount(x.at) || (x.side !== 'w' && x.side !== 'b') || !isObj(x.marks)) return null
+  const sans = listOf(x.sans, MAX_MOVES, (s) => (isSan(s) ? s : null))
+  if (!sans || x.at > sans.length) return null
+  const sides: Record<Who, MarksByMove | null> = { coach: parseMarksByMove(x.marks.coach, sans.length), student: parseMarksByMove(x.marks.student, sans.length) }
+  if (!sides.coach || !sides.student || !isPlayable(x.start, sans)) return null
+  return { id: x.id, start: x.start, sans, at: x.at, side: x.side, marks: { coach: sides.coach, student: sides.student } }
+}
+
+export function parseLook(x: unknown): SolveLook {
+  if (!isObj(x)) return {}
+  const name = (v: unknown) => (typeof v === 'string' && /^[\w:-]{1,60}$/.test(v) ? v : undefined)
+  const custom = isObj(x.custom) && isColor(x.custom.light) && isColor(x.custom.dark) ? { light: x.custom.light, dark: x.custom.dark } : undefined
+  const look: SolveLook = { skin: name(x.skin), board: name(x.board), custom, pieces: name(x.pieces) }
+  // Only what's there: the same look always reads the same.
+  return Object.fromEntries(Object.entries(look).filter(([, v]) => v !== undefined))
+}
+
+export function parseAcks(x: unknown): Record<string, number> | null {
+  if (!isObj(x)) return null
+  const entries = Object.entries(x)
+  if (entries.length > MAX_PAGES * 2 || !entries.every(([k, n]) => isId(k) && isCount(n))) return null
+  return Object.fromEntries(entries) as Record<string, number>
+}
+
+export function parseClaim(x: Obj): Claim | null {
+  const over = listOf(x.over, MAX_OVER, (h) => (isId(h) ? h : null))
+  // An epoch is a time (or a little past one): a number out of all proportion would leave no room to go past it.
+  return isCount(x.epoch) && x.epoch < 1e14 && typeof x.host === 'string' && /^[a-z0-9-]{0,40}$/i.test(x.host) && over ? { epoch: x.epoch, host: x.host, over } : null
+}
+
+function parseState(x: Obj): StateMsg | null {
+  const claim = parseClaim(x)
+  const board = parseBoard(x.board)
+  const acks = parseAcks(x.acks)
+  if (!claim || !claim.host || !board || !acks || !isCount(x.seq) || !(x.pick === null || isSquare(x.pick))) return null
+  return { v: VERSION, t: 'state', ...claim, seq: x.seq, board, pick: x.pick, look: parseLook(x.look), acks, ended: x.ended === true, calling: x.calling === true }
+}
+
+/**
+ * One thing the student did. A numbered one that makes no sense still counts
+ * as said (it fits nowhere, so it's turned down): left out, the student's
+ * page would go on repeating it, and everything after it, for good.
+ */
+function parseAct(x: unknown): Act | null {
+  if (!isObj(x) || !isCount(x.n)) return null
+  const nothing: Act = { n: x.n, place: { id: '-', at: 0, line: '' }, kind: 'marks', marks: NO_MARKS }
+  if (!isObj(x.place)) return nothing
+  const { id, at, line } = x.place
+  if (!isId(id) || !isCount(at) || at > MAX_MOVES || typeof line !== 'string' || line.length > MAX_MOVES * 11) return nothing
+  const place: Place = { id, at, line }
+  if (x.kind === 'move') return isSan(x.san) ? { n: x.n, place, kind: 'move', san: x.san } : nothing
+  const marks = x.kind === 'marks' ? parseMarks(x.marks) : null
+  return marks ? { n: x.n, place, kind: 'marks', marks } : nothing
+}
+
+/** A message as it should be, or null: only what's known, every part checked. */
+export function parse(raw: unknown): Heard | null {
+  if (!isObj(raw) || !isCount(raw.v)) return null
+  if (raw.v > VERSION) return { t: 'newer' }
+  if (raw.t === 'state') return parseState(raw)
+  if (raw.t === 'who') return isId(raw.host) ? { v: VERSION, t: 'who', host: raw.host } : null
+  if (!isId(raw.me)) return null
+  if (raw.t === 'hello') {
+    const claim = parseClaim(raw)
+    if (!claim || !isCount(raw.n) || !isCount(raw.seq) || !(raw.pick === null || isSquare(raw.pick))) return null
+    return { v: VERSION, t: 'hello', me: raw.me, n: raw.n, ...claim, seq: raw.seq, calling: raw.calling === true, away: raw.away === true, pick: raw.pick, oops: typeof raw.oops === 'string' ? raw.oops.slice(0, 300) : null }
+  }
+  if (raw.t === 'acts') {
+    const list = listOf(raw.list, MAX_ACTS, parseAct)
+    return list ? { v: VERSION, t: 'acts', me: raw.me, list } : null
+  }
+  if (raw.t === 'have') {
+    const state = isObj(raw.state) ? parseState(raw.state) : null
+    return state ? { v: VERSION, t: 'have', me: raw.me, state } : null
+  }
+  return null
+}

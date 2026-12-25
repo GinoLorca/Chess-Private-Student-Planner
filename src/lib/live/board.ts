@@ -1,0 +1,197 @@
+import { Chess } from 'chess.js'
+import { calcLine, sideToMove, type CalcLine } from '../captureCalc.ts'
+import { normalizeFen, parsePlacement, serializePlacement } from '../fen.ts'
+import type { BoardArrow, BoardHighlight } from '../../types/domain.ts'
+
+// ---------------------------------------------------------------------------
+// The shared board of a live lesson, and the rules for changing it. Pure: the
+// coach's page and the student's page both use these, so a move or an arrow
+// means exactly the same thing on both (tests/live.test.ts).
+//
+// A board is a starting position, the moves played from it, how far along
+// them it stands, and what each side has drawn at each move. It never carries
+// the position's name, question, answer or notes: only what is on the board.
+// ---------------------------------------------------------------------------
+
+export type Side = 'w' | 'b'
+export type Who = 'coach' | 'student'
+
+export interface Marks {
+  arrows: BoardArrow[]
+  highlights: BoardHighlight[]
+}
+/** What one side has drawn, by move: 0 is the start, 1 after the first move, and so on. */
+export type MarksByMove = Record<number, Marks>
+
+export interface LiveBoard {
+  /** Which position this is. The same position has the same id all lesson, on any of the coach's devices. */
+  id: string
+  /** The starting position (full FEN). */
+  start: string
+  /** The moves played from it. */
+  sans: string[]
+  /** How many of them are on the board now. */
+  at: number
+  /** The student's colour: their board faces it. */
+  side: Side
+  marks: Record<Who, MarksByMove>
+}
+
+/** A point on a board: which position, how many moves in, and by which moves. */
+export interface Place {
+  id: string
+  at: number
+  line: string
+}
+
+export const NO_MARKS: Marks = { arrows: [], highlights: [] }
+
+/** A lesson never gets near these; they keep a message a sensible size whatever happens. */
+export const MAX_MOVES = 300
+export const MAX_MARKS = 40
+
+/** A FEN with all its parts, the only kind the other side's page takes. */
+export const isFen = (x: unknown): x is string =>
+  typeof x === 'string' && x.length <= 100 && /^([pnbrqk1-8]{1,8}\/){7}[pnbrqk1-8]{1,8} [wb] (-|[KQkqA-Ha-h]{1,4}) (-|[a-h][36]) \d{1,4} \d{1,4}$/i.test(x)
+
+/**
+ * A position as it's shared: always a FEN the other side takes. One saved
+ * with a part missing or misspelt keeps its pieces and side to move.
+ */
+export function shareFen(fen: string, side: Side): string {
+  const full = normalizeFen(fen, side)
+  return isFen(full) ? full : `${serializePlacement(parsePlacement(full))} ${sideToMove(full)} - - 0 1`
+}
+
+export function newBoard(id: string, start: string, side: Side = sideToMove(start)): LiveBoard {
+  return { id, start, sans: [], at: 0, side, marks: { coach: {}, student: {} } }
+}
+
+// Lines already replayed, so stepping and redrawing don't work them out again.
+const lines = new Map<string, CalcLine | null>()
+function lineOf(start: string, sans: string[]): CalcLine | null {
+  const key = `${start}|${sans.join(' ')}`
+  const found = lines.get(key)
+  if (found !== undefined) return found
+  const line = calcLine(start, sans)
+  if (lines.size >= 60) lines.delete(lines.keys().next().value as string)
+  lines.set(key, line)
+  return line
+}
+
+/** The moves of a board, each with where it came from and its number ("3...Nf6"); none when the position can't be played from. */
+export function movesOf(board: LiveBoard) {
+  return lineOf(board.start, board.sans)?.moves ?? []
+}
+
+/** The position a board shows. One the rules can't load (a king missing) is shown as it is: it can be drawn on, not played. */
+export function fenOf(board: LiveBoard): string {
+  return lineOf(board.start, board.sans)?.fens[board.at] ?? board.start
+}
+
+/** Every move of a board can really be played from its start. */
+export function isPlayable(start: string, sans: string[]): boolean {
+  if (!sans.length) return true
+  return lineOf(start, sans)?.moves.length === sans.length
+}
+
+export function placeOf(board: LiveBoard): Place {
+  return { id: board.id, at: board.at, line: board.sans.slice(0, board.at).join(' ') }
+}
+
+/** The board stands exactly where `place` says. */
+export function isAt(board: LiveBoard, place: Place): boolean {
+  return board.at === place.at && hasPlace(board, place)
+}
+
+/** `place` is a point of this board's moves, wherever the board stands now. */
+export function hasPlace(board: LiveBoard, place: Place): boolean {
+  return board.id === place.id && place.at <= board.sans.length && board.sans.slice(0, place.at).join(' ') === place.line
+}
+
+const upTo = (marks: MarksByMove, at: number): MarksByMove =>
+  Object.fromEntries(Object.entries(marks).filter(([ply]) => Number(ply) <= at)) as unknown as MarksByMove
+
+/**
+ * A move played where the board stands: the next move of the line if it's the
+ * same one, otherwise it takes the place of the rest (and of what was drawn
+ * on it). Null when it can't be played there.
+ */
+export function playMove(board: LiveBoard, san: string): LiveBoard | null {
+  let played: string
+  try {
+    played = new Chess(fenOf(board)).move(san).san
+  } catch {
+    return null
+  }
+  if (board.sans[board.at] === played) return { ...board, at: board.at + 1 }
+  if (board.at >= MAX_MOVES) return null
+  return {
+    ...board,
+    sans: [...board.sans.slice(0, board.at), played],
+    at: board.at + 1,
+    marks: { coach: upTo(board.marks.coach, board.at), student: upTo(board.marks.student, board.at) },
+  }
+}
+
+/** Forward or back along the moves already played; they all stay. */
+export function stepTo(board: LiveBoard, at: number): LiveBoard {
+  const n = Math.max(0, Math.min(board.sans.length, Math.trunc(at) || 0))
+  return n === board.at ? board : { ...board, at: n }
+}
+
+/** Back to the start, the moves and the drawings gone. */
+export function resetBoard(board: LiveBoard): LiveBoard {
+  return newBoard(board.id, board.start, board.side)
+}
+
+export function marksAt(board: LiveBoard, who: Who, at = board.at): Marks {
+  return board.marks[who][at] ?? NO_MARKS
+}
+
+/** One side's drawings at a move, changed (either list, or both). The other side's are never touched. */
+export function withMarks(board: LiveBoard, who: Who, at: number, patch: Partial<Marks>): LiveBoard {
+  const next: Marks = { ...marksAt(board, who, at), ...patch }
+  const mine = { ...board.marks[who] }
+  if (next.arrows.length || next.highlights.length) mine[at] = { arrows: next.arrows.slice(-MAX_MARKS), highlights: next.highlights.slice(-MAX_MARKS) }
+  else delete mine[at]
+  return { ...board, marks: { ...board.marks, [who]: mine } }
+}
+
+/** Nothing has been played or drawn on it yet. */
+export function isUntouched(board: LiveBoard): boolean {
+  return board.sans.length === 0 && Object.keys(board.marks.coach).length === 0 && Object.keys(board.marks.student).length === 0
+}
+
+/**
+ * How far the answer has been played on the board: the number of its moves
+ * the board's own agree with, from the start up to where it stands. `on` is
+ * false once the board has gone another way.
+ */
+export function followsAnswer(board: LiveBoard, answer: string[]): { on: boolean; played: number } {
+  let n = 0
+  while (n < board.at && n < answer.length && sameSan(board.sans[n], answer[n])) n++
+  return { on: n === board.at, played: n }
+}
+
+const bare = (san: string) => san.replace(/[+#!?=\s]/g, '').replace(/0/g, 'O')
+/** The same move, written with or without its check sign or symbol. */
+export const sameSan = (a: string | undefined, b: string | undefined) => a !== undefined && b !== undefined && bare(a) === bare(b)
+
+/**
+ * A short id for a position within a room: the same on every device of the
+ * coach's, and meaningless to anyone else (cyrb53, not a secret).
+ */
+export function boardId(room: string, position: string, start: string): string {
+  const text = `${room}|${position}|${start}`
+  let h1 = 0xdeadbeef
+  let h2 = 0x41c6ce57
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i)
+    h1 = Math.imul(h1 ^ c, 2654435761)
+    h2 = Math.imul(h2 ^ c, 1597334677)
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)
+}

@@ -65,7 +65,7 @@ export function AnnotatePage() {
   const color = student?.color ?? FOLDER_COLORS[0]
 
   return (
-    <div className="flex min-h-svh flex-col bg-bg">
+    <div className="flex min-h-svh flex-col">
       <header className="page-header pt-safe sticky top-0 z-30 border-b border-line bg-bg/85 backdrop-blur-md">
         <div className="mx-auto flex h-12 max-w-7xl items-center gap-2 px-2">
           <IconButton label="Back to the lesson" onClick={() => navigate(base)}>

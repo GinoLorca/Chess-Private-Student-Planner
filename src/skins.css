@@ -23,6 +23,21 @@
   background-attachment: scroll !important;
   will-change: transform;
 }
+/* Where a skin's wall is a picture (a rose window, a street, doodles) it sets
+   --wall-plate. Words that sit straight on the page get a soft halo of it, and
+   a row of small tools (.wall-plate) a plate of it, so they read on any of it. */
+:root[data-skin] :is(.text-on-bg, .text-on-bg-2, .text-accent-on-bg, .rl-analysis .draw-hint) {
+  text-shadow: 0 0 2px var(--wall-plate, transparent), 0 0 4px var(--wall-plate, transparent), 0 0 8px var(--wall-plate, transparent);
+}
+:root[data-skin] .wall-plate { position: relative; }
+:root[data-skin] .wall-plate::before {
+  content: '';
+  position: absolute;
+  inset: -5px -6px 0 -10px;
+  border-radius: 8px 8px 0 0;
+  background: var(--wall-plate, transparent);
+}
+:root[data-skin] .wall-plate > * { position: relative; text-shadow: none; }
 /* Previews are small cards: no fixed attachment there either. */
 .skin-surface[data-skin] { background-attachment: scroll; }
 
@@ -33,54 +48,55 @@
 /* ---------------------------------------------------------------------------
    The Folder design under each skin. The layout is the same everywhere; what
    changes is the material: paper, rules, shadows, the stamp, the sticky note.
-   Each rule also matches .skin-surface so the Settings previews show it.
+   Each rule matches the page the skin is on and the skin's own preview in
+   Settings (.skin-surface), and leaves the other skins' previews alone.
    --------------------------------------------------------------------------- */
 
 /* Tournament Felt: cream card stock, brass stamp, a brass clip. */
-:is(:root[data-skin="felt"], .skin-surface[data-skin="felt"]) .index-card { border-color: #d9c99b; }
+:is(:root[data-skin="felt"] :not(.skin-surface *), .skin-surface[data-skin="felt"] *).index-card { border-color: #d9c99b; }
 
 /* Hustler: stone paper, a taxi-yellow stamp, hard-edged cards. */
-:is(:root[data-skin="hustler"], .skin-surface[data-skin="hustler"]) .index-card { border-color: #a5a196; }
-:is(:root[data-skin="hustler"], .skin-surface[data-skin="hustler"]) .divider-paper { border-left-width: 6px; }
+:is(:root[data-skin="hustler"] :not(.skin-surface *), .skin-surface[data-skin="hustler"] *).index-card { border-color: #a5a196; }
+:is(:root[data-skin="hustler"] :not(.skin-surface *), .skin-surface[data-skin="hustler"] *).divider-paper { border-left-width: 6px; }
 
 /* Bauhaus: flat primaries, 2px black rules, offset shadows, no corners at all.
    Links and buttons take the cobalt; the yellow stays for the note and the
    stamp keeps the red, so all three primaries are on the page. */
-:is(:root[data-skin="bauhaus"], .skin-surface[data-skin="bauhaus"]) .folder-body,
-:is(:root[data-skin="bauhaus"], .skin-surface[data-skin="bauhaus"]) .folder-tab,
-:is(:root[data-skin="bauhaus"], .skin-surface[data-skin="bauhaus"]) .divider-tab,
-:is(:root[data-skin="bauhaus"], .skin-surface[data-skin="bauhaus"]) .sticky-paper,
-:is(:root[data-skin="bauhaus"], .skin-surface[data-skin="bauhaus"]) .index-card {
+:is(:root[data-skin="bauhaus"] :not(.skin-surface *), .skin-surface[data-skin="bauhaus"] *).folder-body,
+:is(:root[data-skin="bauhaus"] :not(.skin-surface *), .skin-surface[data-skin="bauhaus"] *).folder-tab,
+:is(:root[data-skin="bauhaus"] :not(.skin-surface *), .skin-surface[data-skin="bauhaus"] *).divider-tab,
+:is(:root[data-skin="bauhaus"] :not(.skin-surface *), .skin-surface[data-skin="bauhaus"] *).sticky-paper,
+:is(:root[data-skin="bauhaus"] :not(.skin-surface *), .skin-surface[data-skin="bauhaus"] *).index-card {
   border: 2px solid #141414;
   box-shadow: none;
 }
-:is(:root[data-skin="bauhaus"], .skin-surface[data-skin="bauhaus"]) .folder-tab { border-bottom: 0; }
-:is(:root[data-skin="bauhaus"], .skin-surface[data-skin="bauhaus"]) .divider-tab { border-bottom: 0; filter: none; }
-:is(:root[data-skin="bauhaus"], .skin-surface[data-skin="bauhaus"]) .divider-tab.add { border-style: dashed; }
-:is(:root[data-skin="bauhaus"], .skin-surface[data-skin="bauhaus"]) .divider-paper { border-left: 10px solid; box-shadow: inset 0 2px 0 #141414; }
-:is(:root[data-skin="bauhaus"], .skin-surface[data-skin="bauhaus"]) .index-card,
-:is(:root[data-skin="bauhaus"], .skin-surface[data-skin="bauhaus"]) .sticky-paper,
-:is(:root[data-skin="bauhaus"], .skin-surface[data-skin="bauhaus"]) .folder-stamp { box-shadow: 3px 3px 0 #141414; }
-:is(:root[data-skin="bauhaus"], .skin-surface[data-skin="bauhaus"]) .index-card { transform: none !important; }
-:is(:root[data-skin="bauhaus"], .skin-surface[data-skin="bauhaus"]) .folder-stamp { background: #faf7f0; border-width: 2px; --font-stamp: var(--font-display); letter-spacing: 0.1em; }
-:is(:root[data-skin="bauhaus"], .skin-surface[data-skin="bauhaus"]) .add-slot { border: 2px dashed #141414; }
+:is(:root[data-skin="bauhaus"] :not(.skin-surface *), .skin-surface[data-skin="bauhaus"] *).folder-tab { border-bottom: 0; }
+:is(:root[data-skin="bauhaus"] :not(.skin-surface *), .skin-surface[data-skin="bauhaus"] *).divider-tab { border-bottom: 0; filter: none; }
+:is(:root[data-skin="bauhaus"] :not(.skin-surface *), .skin-surface[data-skin="bauhaus"] *).divider-tab.add { border-style: dashed; }
+:is(:root[data-skin="bauhaus"] :not(.skin-surface *), .skin-surface[data-skin="bauhaus"] *).divider-paper { border-left: 10px solid; box-shadow: inset 0 2px 0 #141414; }
+:is(:root[data-skin="bauhaus"] :not(.skin-surface *), .skin-surface[data-skin="bauhaus"] *).index-card,
+:is(:root[data-skin="bauhaus"] :not(.skin-surface *), .skin-surface[data-skin="bauhaus"] *).sticky-paper,
+:is(:root[data-skin="bauhaus"] :not(.skin-surface *), .skin-surface[data-skin="bauhaus"] *).folder-stamp { box-shadow: 3px 3px 0 #141414; }
+:is(:root[data-skin="bauhaus"] :not(.skin-surface *), .skin-surface[data-skin="bauhaus"] *).index-card { transform: none !important; }
+:is(:root[data-skin="bauhaus"] :not(.skin-surface *), .skin-surface[data-skin="bauhaus"] *).folder-stamp { background: #faf7f0; border-width: 2px; --font-stamp: var(--font-display); letter-spacing: 0.1em; }
+:is(:root[data-skin="bauhaus"] :not(.skin-surface *), .skin-surface[data-skin="bauhaus"] *).add-slot { border: 2px dashed #141414; }
 
 /* Game Boy: LCD paper, pixel-font stamp in magenta, dot-matrix ruling. */
-:is(:root[data-skin="gameboy"], .skin-surface[data-skin="gameboy"]) .folder-stamp { font-size: 8px; letter-spacing: 0.06em; height: 30px; }
-:is(:root[data-skin="gameboy"], .skin-surface[data-skin="gameboy"]) .folder-number { font-size: 40px; line-height: 1.1; }
-@media (min-width: 640px) { :is(:root[data-skin="gameboy"], .skin-surface[data-skin="gameboy"]) .folder-number { font-size: 48px; } }
-:is(:root[data-skin="gameboy"], .skin-surface[data-skin="gameboy"]) .index-card .font-display { font-size: 15px; line-height: 1.3; }
-:is(:root[data-skin="gameboy"], .skin-surface[data-skin="gameboy"]) .index-card { background-image: radial-gradient(circle at 50% 50%, rgba(15,56,15,.08) 0 1px, transparent 1.2px) !important; background-size: 4px 4px !important; }
+:is(:root[data-skin="gameboy"] :not(.skin-surface *), .skin-surface[data-skin="gameboy"] *).folder-stamp { font-size: 8px; letter-spacing: 0.06em; height: 30px; }
+:is(:root[data-skin="gameboy"] :not(.skin-surface *), .skin-surface[data-skin="gameboy"] *).folder-number { font-size: 40px; line-height: 1.1; }
+@media (min-width: 640px) { :is(:root[data-skin="gameboy"] :not(.skin-surface *), .skin-surface[data-skin="gameboy"] *).folder-number { font-size: 48px; } }
+:is(:root[data-skin="gameboy"] :not(.skin-surface *), .skin-surface[data-skin="gameboy"] *):is(.index-card .font-display) { font-size: 15px; line-height: 1.3; }
+:is(:root[data-skin="gameboy"] :not(.skin-surface *), .skin-surface[data-skin="gameboy"] *).index-card { background-image: radial-gradient(circle at 50% 50%, rgba(15,56,15,.08) 0 1px, transparent 1.2px) !important; background-size: 4px 4px !important; }
 
 /* Outer Space: dark paper, a phosphor stamp, the note as a HUD card. */
-:is(:root[data-skin="outerspace"], .skin-surface[data-skin="outerspace"]) .folder-stamp { font-size: 14px; letter-spacing: 0.12em; }
-:is(:root[data-skin="outerspace"], .skin-surface[data-skin="outerspace"]) .sticky-paper { border: 1px solid rgba(79, 214, 196, 0.35); box-shadow: 0 0 0 1px rgba(0,0,0,.4), 0 0 18px -6px rgba(79,214,196,.5); }
-:is(:root[data-skin="outerspace"], .skin-surface[data-skin="outerspace"]) .index-card { border-color: #323a4d; box-shadow: 0 0 22px -12px rgba(255,90,54,.5); }
-:is(:root[data-skin="outerspace"], .skin-surface[data-skin="outerspace"]) .folder-number { font-size: 84px; letter-spacing: 0; }
+:is(:root[data-skin="outerspace"] :not(.skin-surface *), .skin-surface[data-skin="outerspace"] *).folder-stamp { font-size: 14px; letter-spacing: 0.12em; }
+:is(:root[data-skin="outerspace"] :not(.skin-surface *), .skin-surface[data-skin="outerspace"] *).sticky-paper { border: 1px solid rgba(79, 214, 196, 0.35); box-shadow: 0 0 0 1px rgba(0,0,0,.4), 0 0 18px -6px rgba(79,214,196,.5); }
+:is(:root[data-skin="outerspace"] :not(.skin-surface *), .skin-surface[data-skin="outerspace"] *).index-card { border-color: #323a4d; box-shadow: 0 0 22px -12px rgba(255,90,54,.5); }
+:is(:root[data-skin="outerspace"] :not(.skin-surface *), .skin-surface[data-skin="outerspace"] *).folder-number { font-size: 84px; letter-spacing: 0; }
 
 /* Felt and Hustler: the display face is condensed and tall, so the number can sit larger. */
-:is(:root[data-skin="felt"], .skin-surface[data-skin="felt"]) .folder-number,
-:is(:root[data-skin="hustler"], .skin-surface[data-skin="hustler"]) .folder-number { font-size: 84px; letter-spacing: 0; }
+:is(:root[data-skin="felt"] :not(.skin-surface *), .skin-surface[data-skin="felt"] *).folder-number,
+:is(:root[data-skin="hustler"] :not(.skin-surface *), .skin-surface[data-skin="hustler"] *).folder-number { font-size: 84px; letter-spacing: 0; }
 
 
 /* ---- Board frames. ---- */
@@ -91,18 +107,31 @@
 
 /* ---- The Folder design in each theme's materials. ---- */
 /* Drive-Thru: the menu-board stripe along the top of the cards. */
-:is(:root[data-skin="drivethru"], .skin-surface[data-skin="drivethru"]) .index-card { border-color: var(--line); box-shadow: inset 0 6px 0 var(--brass), var(--shadow); }
-:is(:root[data-skin="drivethru"], .skin-surface[data-skin="drivethru"]) .folder-stamp { --font-stamp: var(--font-display); letter-spacing: 0.04em; }
+:is(:root[data-skin="drivethru"] :not(.skin-surface *), .skin-surface[data-skin="drivethru"] *).index-card { border-color: var(--line); box-shadow: inset 0 6px 0 var(--brass), var(--shadow); }
+:is(:root[data-skin="drivethru"] :not(.skin-surface *), .skin-surface[data-skin="drivethru"] *).folder-stamp { --font-stamp: var(--font-display); letter-spacing: 0.04em; }
 /* Rose: rose-gold hairlines, Bodoni on the stamp. */
-:is(:root[data-skin="rose"], .skin-surface[data-skin="rose"]) .index-card { border-color: color-mix(in srgb, var(--brass) 22%, var(--line)); }
-:is(:root[data-skin="rose"], .skin-surface[data-skin="rose"]) .folder-stamp { --font-stamp: var(--font-display); font-style: italic; letter-spacing: 0.06em; }
+:is(:root[data-skin="rose"] :not(.skin-surface *), .skin-surface[data-skin="rose"] *).index-card { border-color: color-mix(in srgb, var(--brass) 22%, var(--line)); }
+:is(:root[data-skin="rose"] :not(.skin-surface *), .skin-surface[data-skin="rose"] *).folder-stamp { --font-stamp: var(--font-display); font-style: italic; letter-spacing: 0.06em; }
 /* Chess Book: flat print, a hairline round the cards, small caps on the stamp. */
-:is(:root[data-skin="chessbook"], .skin-surface[data-skin="chessbook"]) .index-card { border-color: var(--line); box-shadow: none; }
-:is(:root[data-skin="chessbook"], .skin-surface[data-skin="chessbook"]) .sticky-paper { border: 1px solid var(--line); }
-:is(:root[data-skin="chessbook"], .skin-surface[data-skin="chessbook"]) .folder-stamp { --font-stamp: var(--font-display); font-variant: small-caps; letter-spacing: 0.06em; }
+:is(:root[data-skin="chessbook"] :not(.skin-surface *), .skin-surface[data-skin="chessbook"] *).index-card { border-color: var(--line); box-shadow: none; }
+:is(:root[data-skin="chessbook"] :not(.skin-surface *), .skin-surface[data-skin="chessbook"] *).sticky-paper { border: 1px solid var(--line); }
+:is(:root[data-skin="chessbook"] :not(.skin-surface *), .skin-surface[data-skin="chessbook"] *).folder-stamp { --font-stamp: var(--font-display); font-variant: small-caps; letter-spacing: 0.06em; }
 /* Uptown Express: a station sign's band on the cards, Helvetica on the stamp. */
-:is(:root[data-skin="uptown"], .skin-surface[data-skin="uptown"]) .index-card { border-color: var(--line); box-shadow: var(--ux-band), var(--shadow); }
-:is(:root[data-skin="uptown"], .skin-surface[data-skin="uptown"]) .folder-stamp { --font-stamp: var(--font-display); letter-spacing: 0.02em; }
+:is(:root[data-skin="uptown"] :not(.skin-surface *), .skin-surface[data-skin="uptown"] *).index-card { border-color: var(--line); box-shadow: var(--ux-band), var(--shadow); }
+:is(:root[data-skin="uptown"] :not(.skin-surface *), .skin-surface[data-skin="uptown"] *).folder-stamp { --font-stamp: var(--font-display); letter-spacing: 0.02em; }
+/* Court Cards: a fine red rule just inside the edge, as on a court card. */
+:is(:root[data-skin="cards"] :not(.skin-surface *), .skin-surface[data-skin="cards"] *).index-card { border-color: var(--cc-edge); box-shadow: inset 0 0 0 3px var(--surface), inset 0 0 0 4px color-mix(in srgb, var(--cc-rule) 45%, var(--surface)), var(--shadow); }
+:is(:root[data-skin="cards"] :not(.skin-surface *), .skin-surface[data-skin="cards"] *).folder-stamp { --font-stamp: var(--font-display); letter-spacing: 0.08em; }
+/* Stained Glass: a leaded edge with a line of ruby inside it. */
+:is(:root[data-skin="glass"] :not(.skin-surface *), .skin-surface[data-skin="glass"] *).index-card { border-color: var(--sg-lead); box-shadow: inset 0 0 0 2px var(--sg-ruby), inset 0 0 0 3px var(--sg-lead), var(--shadow); }
+:is(:root[data-skin="glass"] :not(.skin-surface *), .skin-surface[data-skin="glass"] *).folder-stamp { --font-stamp: var(--font-display); letter-spacing: 0.04em; }
+/* Grand Theft: neon round the cards. */
+:is(:root[data-skin="neon"] :not(.skin-surface *), .skin-surface[data-skin="neon"] *).index-card { border-color: var(--brass); box-shadow: 0 0 16px -5px var(--brass), var(--shadow); }
+:is(:root[data-skin="neon"] :not(.skin-surface *), .skin-surface[data-skin="neon"] *).folder-stamp { --font-stamp: var(--font-display); letter-spacing: 0.04em; }
+/* Dino Land: stitched on, like the board's frame. */
+:is(:root[data-skin="dino"] :not(.skin-surface *), .skin-surface[data-skin="dino"] *).index-card,
+:is(:root[data-skin="dino"] :not(.skin-surface *), .skin-surface[data-skin="dino"] *).sticky-paper { outline: 1.5px dashed color-mix(in srgb, var(--ink) 32%, transparent); outline-offset: -5px; }
+:is(:root[data-skin="dino"] :not(.skin-surface *), .skin-surface[data-skin="dino"] *).folder-stamp { --font-stamp: var(--font-display); letter-spacing: 0.02em; }
 /* Drive-Thru's accent is a mustard fill; as text it's the ketchup red (or the
    menu-board yellow after dark), as in Chess Arcade. */
-:is(:root[data-skin="drivethru"], .skin-surface[data-skin="drivethru"]) .text-accent { color: var(--accent-strong); }
+:is(:root[data-skin="drivethru"] :not(.skin-surface *), .skin-surface[data-skin="drivethru"] *).text-accent { color: var(--accent-strong); }

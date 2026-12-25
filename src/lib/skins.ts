@@ -1,24 +1,23 @@
 import { useSyncExternalStore } from 'react'
 import { ARCADE_THEMES } from './arcadeThemes.generated'
+import type { PieceSetId } from './pieceSets'
 
 /**
  * Skins: the app's own Folder look, plus the Chess Arcade skins ported token
  * for token. A skin sets colours, page background, board squares, piece
  * treatment, display font and corner radii; the layout never changes. The
- * newer Arcade themes also bring artwork, coloured pieces and sounds.
+ * newer Arcade themes also bring artwork, pieces of their own and sounds.
  */
 export interface Skin {
   id: string
   label: string
   description: string
-  /** The piece set Chess Arcade pairs with this skin; the coach can override. */
-  suggestedPieceSet: 'classic' | 'bauhaus' | 'wavy' | 'staunton'
+  /** The piece set Chess Arcade pairs with this skin: choosing the skin puts it on (see piecesFor). */
+  suggestedPieceSet: PieceSetId
   /** Nocturnal by nature: its light mode is already dark chrome. */
   dark?: boolean
   /** Ships a picture of its own for the page (public/skins/<id>-bg.svg); a switch puts its pattern back. */
   art?: boolean
-  /** Colours the Theme Staunton pieces: choosing the skin puts those pieces on. */
-  themePieces?: boolean
 }
 
 export const FOLDER_SKIN = 'folder'
@@ -27,7 +26,7 @@ export const FOLDER_SKIN = 'folder'
 // by scripts/import-arcade-themes.mjs (see src/lib/arcadeThemes.generated.ts).
 export const SKINS: Skin[] = [
   { id: FOLDER_SKIN, label: 'Folder', description: 'Manila folders, index cards, a sticky note. The default.', suggestedPieceSet: 'bauhaus' },
-  ...ARCADE_THEMES.map(({ id, label, description, suggestedPieceSet, dark, art, themePieces }) => ({ id, label, description, suggestedPieceSet, dark, art, themePieces })),
+  ...ARCADE_THEMES.map(({ id, label, description, suggestedPieceSet, dark, art }) => ({ id, label, description, suggestedPieceSet, dark, art })),
 ]
 
 export function isSkinId(value: string): boolean {
@@ -46,6 +45,40 @@ export function applySkin(id: string) {
   } catch {
     // remembered only for this launch
   }
+}
+
+// ---------------------------------------------------------------------------
+// The pieces a skin comes with: the ones last used with it, as this device saw
+// them, else the set Chess Arcade pairs with it. So trying a theme on and going
+// back brings back the pieces too.
+// ---------------------------------------------------------------------------
+
+const SKIN_PIECES_STORAGE_KEY = 'skin-pieces'
+
+function readSkinPieces(): Record<string, unknown> {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(SKIN_PIECES_STORAGE_KEY) ?? '{}')
+    return saved && typeof saved === 'object' ? { ...saved } : {}
+  } catch {
+    return {}
+  }
+}
+
+export function rememberPieces(skin: string, pieceSetId: string) {
+  const saved = readSkinPieces()
+  if (saved[skin] === pieceSetId) return
+  try {
+    localStorage.setItem(SKIN_PIECES_STORAGE_KEY, JSON.stringify({ ...saved, [skin]: pieceSetId }))
+  } catch {
+    // the skin comes back with Arcade's pick instead
+  }
+}
+
+/** `known` says whether a remembered set still exists (an imported one can be deleted). */
+export function piecesFor(skin: string, known: (pieceSetId: string) => boolean): string {
+  const saved = readSkinPieces()[skin]
+  if (typeof saved === 'string' && known(saved)) return saved
+  return SKINS.find((s) => s.id === skin)?.suggestedPieceSet ?? 'classic'
 }
 
 // ---------------------------------------------------------------------------

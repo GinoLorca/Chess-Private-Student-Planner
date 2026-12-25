@@ -12,7 +12,7 @@ import {
   type PieceRenderers,
 } from '../lib/pieceSets'
 import { DEFAULT_BOARD_THEME, applyBoardColors, clearBoardColors, resolveBoard } from '../lib/boardThemes'
-import { FOLDER_SKIN, applySkin, isSkinId } from '../lib/skins'
+import { FOLDER_SKIN, applySkin, isSkinId, piecesFor, rememberPieces } from '../lib/skins'
 import { setSoundSkin, unlockSounds } from '../analysis/sound'
 import type { CustomBoard, CustomPieceSet, UserSettings } from '../types/domain'
 
@@ -25,6 +25,7 @@ interface VisualsContextValue {
   customBoard: CustomBoard | null
   setBoardTheme: (id: string, custom?: CustomBoard) => void
   skin: string
+  /** Puts the skin on, and the pieces that go with it. */
   setSkin: (id: string) => void
   settings: UserSettings | null
   updateSettings: (patch: api.SettingsPatch) => void
@@ -100,6 +101,11 @@ export function PieceSetProvider({ children }: { children: ReactNode }) {
     unlockSounds()
   }, [skin, settings])
 
+  const loaded = settingsQuery.isSuccess
+  useEffect(() => {
+    if (loaded) rememberPieces(skin, pieceSetId)
+  }, [skin, pieceSetId, loaded])
+
   const value = useMemo<VisualsContextValue>(
     () => ({
       pieceSetId,
@@ -110,7 +116,8 @@ export function PieceSetProvider({ children }: { children: ReactNode }) {
       customBoard,
       setBoardTheme: (id, custom) => update.mutate(custom ? { board_theme: id, custom_board: custom } : { board_theme: id }),
       skin,
-      setSkin: (id) => update.mutate({ skin: id }),
+      setSkin: (id) =>
+        update.mutate({ skin: id, piece_set: piecesFor(id, (set) => isPieceSetId(set) || customSets.some((s) => `custom:${s.id}` === set)) }),
       settings,
       updateSettings: (patch) => update.mutate(patch),
     }),

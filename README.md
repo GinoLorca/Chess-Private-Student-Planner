@@ -134,7 +134,7 @@ and highlights, a quiz prompt, the answer line and the coach's explanation.
   Reminders through the share sheet, or through a shortcut that fills in the due date too
   (Settings → Apple Reminders).
 - **Analysis board** — *Analyze* on a position (and in Coach view) opens it on Repertoire Lab's
-  analysis board, carried over as it is there: its board in the skin's colours, Stockfish 16 on
+  analysis board, carried over as it is there: its board in the theme's colours, Stockfish 16 on
   the device (the evaluation bar, three lines and their arrows), the Lichess opening explorer,
   a move list that keeps variations, the pens, and its keyboard (←/→, X to flip; Chess
   Arcade's engine keys: 1 / 2 / 3 switch the best / 2nd / 3rd best arrow, E hides the
@@ -202,7 +202,7 @@ and highlights, a quiz prompt, the answer line and the coach's explanation.
   was. Nothing is saved, and what's drawn while it's on is a sketch. Not in Learn.
 - **Student link** — on the position page and in Coach view: a short link for a student with
   no account to solve that one puzzle (at the level shown) on their own device, in your look
-  (skin, board colours, a built-in piece set). Your Watch page shows their board live: each
+  (theme, board colours, a built-in piece set). Your Watch page shows their board live: each
   move, each wrong try, the piece they pick up with its moves dotted, and *Solved*; what you
   draw there (right-drag, right-click, click to clear) shows on theirs. Keep the Watch page
   open: their page gets the puzzle from it. Anything that goes wrong on their page is reported
@@ -292,7 +292,7 @@ browser's localStorage). The AI helpers return sample responses in demo mode.
    | `supabase/migrations/0002_user_settings.sql` | per-account preferences |
    | `supabase/migrations/0003_sources_and_themes.sql` | puzzle sources/themes, lesson theme blocks, board colours, imported piece sets, Lichess/Chess.com usernames |
    | `supabase/migrations/0004_lesson_flow.sql` | lesson status + taught date, saved lesson templates |
-   | `supabase/migrations/0005_skins.sql` | the chosen skin |
+   | `supabase/migrations/0005_skins.sql` | the chosen theme |
    | `supabase/migrations/0006_puzzle_done.sql` | the done flag on positions (annotation queue) |
    | `supabase/migrations/0007_student_logo.sql` | a school logo on each student folder |
    | `supabase/migrations/0008_student_uscf.sql` | a USCF ID on each student, for the live rating on the folder |
@@ -375,36 +375,44 @@ position.)
 **Engine check** in the editor asks Lichess's cloud analysis for the top line of any position — no
 account or key needed — and says whether it agrees with your first move.
 
-## Skins
+## Themes
 
-Settings → Skin switches the whole app between the planner's own **Folder** look and the
-Chess Arcade skins (Tournament Felt, Hustler, Bauhaus, Game Boy, Outer Space, Drive-Thru, Rosé,
-Chess Book, Uptown Express), straight from Arcade: colours, page background, board squares and
-textures, piece treatment, display font and corner radii. Light and dark work inside each skin.
-The layout never changes with the skin.
+Settings → Theme switches the whole app between the planner's own **Folder** look and all 13
+Chess Arcade themes (Tournament Felt, Hustler, Bauhaus, Game Boy, Outer Space, Drive-Thru, Rosé,
+Chess Book, Uptown Express, Court Cards, Stained Glass, Grand Theft, Dino Land), straight from
+Arcade: colours, page background, board, frame, piece treatment, display font and corner radii.
+Light and dark work inside each. The layout never changes with the theme.
 
-Drive-Thru, Rosé, Chess Book and Uptown Express come whole: coloured pieces (choosing one puts
-the **Theme Staunton** set on; Uptown Express gives each officer its line colour) and a
-nine-event sound set. Bauhaus, Game Boy, Drive-Thru, Rosé and Chess Book ship artwork behind the app, which
-can be switched to the theme's pattern per device under the skin picker. Settings → Sounds
-switches sounds on or off per device: moves, captures, checks, promotions and mates on every
-board, a solved position, a given-up one and the start of Present or Learn, in the skin's own
-voice where it has one.
+Choosing a theme also puts on the pieces Arcade pairs with it (Dino Doodle for Dino Land, Court
+Cards for Court Cards, Rim Light for Drive-Thru…). Pick any others under **Chess pieces** and that
+device remembers them for that theme. The background shows behind Coach view, Present, Learn and
+Annotate too; where it's a picture, words that sit straight on it get a plate of the page's
+colour. Arcade's moving extras (Stained Glass's weather, a glowing move ring) stay in Arcade.
+
+Drive-Thru, Rosé, Chess Book, Game Boy and Bauhaus can switch their artwork for the theme's
+pattern, per device, under the theme picker. Settings → Sounds switches sounds on or off per
+device: moves, captures, checks, promotions and mates on every board, a solved position, a
+given-up one and the start of Present or Learn, in the theme's own voice where it has one.
+
+A theme's pictures are fetched the first time it's on and kept on that device, so it works with
+no connection after that. Until they arrive, the board shows plain squares in the theme's colours.
 
 Every Chess Arcade theme is generated from Arcade's own source, never ported by hand: run
 `npm run arcade:import -- --from <chess-arcade checkout>` (add `--check` to see what's new or out
 of date first, `--prune` to drop artwork or sounds Arcade no longer ships). It writes
-`src/skins.arcade.css`, `src/lib/arcadeThemes.generated.ts`, the artwork and the sounds; the
-app's own touches per theme are in `scripts/arcade-themes.config.json` and `src/skins.css`. It
-also brings Arcade's piece sets this app has no copy of its own (Rim Light, Royal Minimal) into
-`src/lib/pieceSets/arcade.generated.ts`; `--only pieces` brings just those, `--only themes` just
-the themes. The project skill `.claude/skills/import-arcade-theme` walks through it.
+`src/skins.arcade.css`, `src/lib/arcadeThemes.generated.ts`, the pictures (`public/skins`), the
+sounds and the fonts line in `index.html`; the app's own touches per theme are in
+`scripts/arcade-themes.config.json` and `src/skins.css`. It also brings Arcade's piece sets this
+app has no copy of its own into `src/lib/pieceSets/arcade.generated.ts` (and `.css`); `--only
+pieces` brings just those, `--only themes` just the themes. The project skill
+`.claude/skills/import-arcade-theme` walks through it.
 
 ## Piece sets and board colours
 
-Settings has six built-in piece sets (Classic, Bauhaus Set, Wavy, Theme Staunton, and Chess Arcade's
-Rim Light and Royal Minimal, which the skin colours like Theme Staunton and which the analysis board
-uses too) and seven board colour presets plus a custom pair. **Import
+Settings has 14 built-in piece sets: Classic, Bauhaus Set, Wavy, Theme Staunton, and ten from Chess
+Arcade (Rim Light, Royal Minimal, Court Cards, Card Crown, Minimal Chess ONE and TWO, Bauhaus
+Original, Stained Glass, Neon Palms, Dino Doodle), which the analysis board uses too; and seven board
+colour presets plus a custom pair. **Import
 piece set** takes the twelve piece images from any set (Chess Arcade or elsewhere): files named
 like `wK.png` or `black_knight.svg` are matched automatically, the rest you assign with a picker.
 Imported sets are stored with your account and sync across devices.

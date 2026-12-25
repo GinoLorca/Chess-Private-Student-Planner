@@ -158,8 +158,8 @@ function LessonView({ mode }: { mode: Mode }) {
   const at = { key: atKey, puzzle: levelPuzzle(current.puzzle, atKey) }
 
   return (
-    <div className="flex min-h-svh touch-pan-y flex-col bg-bg" {...swipe}>
-      <header className="pt-safe sticky top-0 z-30 border-b border-line bg-bg/85 backdrop-blur-md">
+    <div className="flex min-h-svh touch-pan-y flex-col" {...swipe}>
+      <header className="page-header pt-safe sticky top-0 z-30 border-b border-line bg-bg/85 backdrop-blur-md">
         <div className="mx-auto flex h-12 max-w-7xl items-center gap-2 px-2">
           <IconButton label="Exit" onClick={() => navigate(exitTo)}>
             <Close />
@@ -248,10 +248,10 @@ function LessonView({ mode }: { mode: Mode }) {
         </AnimatePresence>
       </main>
 
-      <nav className={clsx('pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-line bg-bg/90 backdrop-blur-md', solo && 'hidden')}>
+      <nav className={clsx('page-header pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-line bg-bg/90 backdrop-blur-md', solo && 'hidden')}>
         <div className="mx-auto flex max-w-7xl items-center gap-2 px-3 py-2">
-          <Button variant="secondary" icon={<ChevronLeft size={18} />} onClick={() => go(index - 1)} disabled={index === 0}>
-            Previous
+          <Button variant="secondary" icon={<ChevronLeft size={18} />} onClick={() => go(index - 1)} disabled={index === 0} aria-label="Previous">
+            <span className="max-[430px]:hidden">Previous</span>
           </Button>
           <div className="flex-1" />
           {mode === 'coach' && !levelsOf && (
@@ -538,7 +538,7 @@ function PuzzleView({
             <span className="block h-2 w-2 shrink-0 rounded-[2px]" style={{ background: onColor(color).dot }} />
             <span className="truncate">{sectionTitle}</span>
           </p>
-          <div className="ml-auto flex min-w-0 flex-wrap items-end justify-end gap-x-3">
+          <div className="wall-plate ml-auto flex min-w-0 flex-wrap items-end justify-end gap-x-3">
           <Caption className="hidden pb-1 lg:flex" dot={dot} position={position} label={revealed && !notesHidden ? puzzle.label : ''} toMove={toMove} />
           {mode === 'coach' && (
             <Link

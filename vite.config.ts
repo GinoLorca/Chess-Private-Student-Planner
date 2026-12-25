@@ -33,6 +33,9 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,jpg,jpeg,webp,ico,woff2}'],
+        // Every theme's pictures together are bigger than the app; a device
+        // keeps the ones it shows (below) and never downloads the rest.
+        globIgnores: ['skins/**'],
         // The display fonts come from Google; keep a copy so the skins look
         // the same with no connection.
         runtimeCaching: [
@@ -51,11 +54,25 @@ export default defineConfig({
             },
           },
           {
+            // A theme's wall, board and artwork: kept from the first time it's
+            // on, and checked for a newer one (a re-import) each time after.
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/skins/'),
+            handler: 'StaleWhileRevalidate',
+            options: { cacheName: 'theme-art', expiration: { maxEntries: 60 }, cacheableResponse: { statuses: [200] } },
+          },
+          {
+            // Move sounds, each theme's own included: kept once heard. Apart
+            // from the engine, so a run through the themes can't push it out.
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/sounds/'),
+            handler: 'CacheFirst',
+            options: { cacheName: 'sounds', expiration: { maxEntries: 200 }, cacheableResponse: { statuses: [200] } },
+          },
+          {
             // The analysis board's engine (Stockfish's WASM and its 40 MB
-            // network) and move sounds: fetched the first time the board
-            // opens, then kept, so it works with no connection after that.
-            // The files never change under the same name.
-            urlPattern: ({ url }) => url.pathname.startsWith('/stockfish/') || url.pathname.startsWith('/sounds/'),
+            // network): fetched the first time the board opens, then kept, so
+            // it works with no connection after that. The files never change
+            // under the same name.
+            urlPattern: ({ url }) => url.pathname.startsWith('/stockfish/'),
             handler: 'CacheFirst',
             options: {
               cacheName: 'analysis-engine',

@@ -68,11 +68,11 @@ export function SettingsPage() {
         ))}
       </Card>
 
-      <SectionLabel tone="page">Skin</SectionLabel>
+      <SectionLabel tone="page">Theme</SectionLabel>
       <p className="mb-3 text-[14px] text-on-bg-2">
-        The whole app in a different material. Folder is the planner's own look; the rest are Chess Arcade's skins,
-        colours, board and piece treatment included. Drive-Thru, Rose, Chess Book and Uptown Express bring their own
-        artwork, coloured pieces and sounds too.
+        Folder is the planner's own look; the rest are Chess Arcade's themes, each with its colours, background, board
+        and, for most, sounds. Choosing one puts on the pieces that go with it. Pick any others under Chess pieces
+        below, and they come back with that theme.
       </p>
       <div className="mb-8 grid grid-cols-2 gap-3 sm:grid-cols-3">
         {SKINS.map((sk) => {
@@ -80,17 +80,19 @@ export function SettingsPage() {
           return (
             <button
               key={sk.id}
-              // A theme with coloured pieces puts them on with it, in the same save.
-              onClick={() => (sk.themePieces && pieceSetId !== 'staunton' ? updateSettings({ skin: sk.id, piece_set: 'staunton' }) : setSkin(sk.id))}
+              onClick={() => setSkin(sk.id)}
               aria-pressed={selected}
               className={clsx(
                 'skin-surface relative overflow-hidden rounded-2xl border-2 p-3 text-left transition',
                 selected ? 'border-accent' : 'border-line hover:border-line-strong',
               )}
-              data-skin={sk.id === FOLDER_SKIN ? undefined : sk.id}
+              data-skin={sk.id}
               style={{ background: 'var(--surface)', color: 'var(--ink)', fontFamily: 'var(--font-sans)' }}
             >
-              <SkinPreview />
+              {/* Shown with the pieces it comes with; the one that's on, with the pieces that are. */}
+              <PieceSetOverrideContext.Provider value={selected ? null : PIECE_SETS[sk.suggestedPieceSet]}>
+                <SkinPreview />
+              </PieceSetOverrideContext.Provider>
               <span className="mt-2.5 block truncate text-[15px] leading-tight font-bold" style={{ fontFamily: 'var(--font-display)' }}>
                 {sk.label}
               </span>
@@ -110,8 +112,8 @@ export function SettingsPage() {
 
       <SectionLabel tone="page">Sounds</SectionLabel>
       <p className="-mt-1 mb-3 text-[14px] text-on-bg-2">
-        Moves, captures, checks, a solved position and the start of a lesson, in your skin's own voice where it has one
-        (Game Boy, Hustler, Drive-Thru, Rose, Chess Book, Uptown Express). Each device keeps its own choice.
+        Moves, captures, checks, a solved position and the start of a lesson, in your theme's own voice where it has one.
+        Each device keeps its own choice.
       </p>
       <SoundsSwitch />
 
@@ -125,7 +127,7 @@ export function SettingsPage() {
       <SectionLabel tone="page">Board colours</SectionLabel>
       {skin !== FOLDER_SKIN && (
         <p className="mb-3 text-[13px] text-on-bg-2">
-          The {SKINS.find((sk) => sk.id === skin)?.label} skin brings its own board. These presets apply to the Folder skin.
+          The {SKINS.find((sk) => sk.id === skin)?.label} theme brings its own board. These presets apply to the Folder theme.
         </p>
       )}
       <div className="mb-3 grid grid-cols-4 gap-2 sm:grid-cols-8">

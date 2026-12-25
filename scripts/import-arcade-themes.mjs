@@ -13,16 +13,20 @@
  *                                      Theme Staunton pieces or bring sounds, and their analysis-board
  *                                      colours
  *   public/skins/<id>-bg.(svg|jpg)     artwork, where Arcade ships some
+ *   public/skins/<id>/*.(svg|webp)     the theme's big pictures (its wall, its board): Arcade keeps
+ *                                      them inside its stylesheet; here a device fetches them only
+ *                                      when the theme is on
  *   public/sounds/themes/<id>/*.mp3    each theme's sounds (public/sounds/*.mp3: the defaults); an
  *                                      event Arcade points at another of them is shared, not copied
  *   index.html                         the Google Fonts the themes use
  *   src/lib/pieceSets/arcade.generated.ts   Arcade's piece sets this app doesn't have its own copy
  *                                      of (Settings → Piece style), each SVG tagged with its code;
- *   src/lib/pieceSets/arcade.generated.css  the CSS variables those sets read (Rim Light's cream)
+ *   src/lib/pieceSets/arcade.generated.css  the CSS variables those sets read (Rim Light's cream) and
+ *                                      a set's own dress (Court Cards' suits, gilt and laminate)
  *
- * The app's own touches on a theme (its description, folder stamps and sticky note, corners,
- * which piece set it pairs with) come from scripts/arcade-themes.config.json. A theme Arcade has
- * that isn't in the config imports with defaults, so a new one shows up with no setup.
+ * The app's own touches on a theme (its description, folder stamps and sticky note, corners, how
+ * much its wall is dimmed under text) come from scripts/arcade-themes.config.json. A theme Arcade
+ * has that isn't in the config imports with defaults, so a new one shows up with no setup.
  *
  *   --check  report what's new or out of date, change nothing (exits 1 when anything is)
  *   --prune  delete artwork and sounds Arcade no longer ships (otherwise they're only listed)
@@ -267,6 +271,104 @@ const ARCADE_FONTS = {}
   }
 }
 
+// The pieces Arcade puts on with each theme, by this app's names for the sets.
+const PAIRED = {}
+for (const [id, set] of Object.entries(readStringMap(html, at('const PIECE_STYLE_DEFAULTS =')))) {
+  PAIRED[id] = config.pieceSets?.[set] ?? set
+}
+
+// ---------------------------------------------------------------------------
+// Big pictures. Arcade's newer themes keep theirs (a wall, a board's squares)
+// in CSS variables as data: URLs, up to half a megabyte each. Here each one
+// becomes a file under public/skins/<id>/, so the stylesheet every page loads
+// stays small and a device fetches only the theme it shows.
+// ---------------------------------------------------------------------------
+const INLINE_MAX = 3000
+const PICTURE_TYPES = { 'image/svg+xml': 'svg', 'image/webp': 'webp', 'image/png': 'png', 'image/jpeg': 'jpg' }
+const outputs = new Map() // path relative to ROOT -> Buffer|string
+const pictures = new Map() // theme + content -> its address
+function filePictures(id, name, value, variant = '', ground = '') {
+  if (value.length < INLINE_MAX) return value
+  return value.replace(/url\((["'])data:([\w/+.-]+)([^,]*),([\s\S]*?)\1\)/g, (all, _quote, type, params, data) => {
+    const ext = PICTURE_TYPES[type]
+    if (all.length < INLINE_MAX || !ext) return all
+    let bytes = params.includes(';base64') ? Buffer.from(data, 'base64') : Buffer.from(decodeURIComponent(data))
+    if (ground) bytes = Buffer.from(onGround(id, bytes.toString('utf8'), ground))
+    const key = `${id} ${crypto.createHash('sha256').update(bytes).digest('hex')}`
+    let address = pictures.get(key)
+    if (!address) {
+      const plain = name.replace(/^--/, '')
+      address = `/skins/${id}/${plain}.${ext}`
+      if (outputs.has(`public${address}`)) address = `/skins/${id}/${plain}${variant || '-2'}.${ext}`
+      if (outputs.has(`public${address}`)) throw new Error(`${id}: two different pictures want to be ${address}`)
+      outputs.set(`public${address}`, bytes)
+      pictures.set(key, address)
+    }
+    return `url('${address}')`
+  })
+}
+
+/** An SVG with a colour painted behind it. */
+function onGround(id, svg, color) {
+  const open = /<svg[^>]*>/.exec(svg)
+  if (!open) throw new Error(`${id}: the board's picture isn't an SVG, so its colour can't be painted into it`)
+  const at = open.index + open[0].length
+  return `${svg.slice(0, at)}<rect width='100%' height='100%' fill='${color}'/>${svg.slice(at)}`
+}
+
+/**
+ * A board drawn as a picture over a plain colour (Stained Glass's panes over
+ * their lead): the picture without the colour, and which picture file gets the
+ * colour painted in, so that other squares can wait underneath it.
+ */
+function boardGround(id, picture, ...sets) {
+  const layers = splitTop(picture, ',')
+  const follow = (t, value) => {
+    for (let name; (name = /^var\((--[\w-]+)\)$/.exec(String(value).trim())?.[1]) && t[name]; ) value = t[name]
+    return String(value).trim()
+  }
+  if (layers.length < 2 || !hex(follow(sets[0], layers.at(-1)))) return { picture, grounds: {} }
+  const grounds = {}
+  for (const t of sets) {
+    const color = follow(t, layers.at(-1))
+    let name = /var\((--[\w-]+)\)/.exec(layers.at(-2))?.[1]
+    for (let next; (next = /^var\((--[\w-]+)\)$/.exec(String(t[name] ?? '').trim())?.[1]); ) name = next
+    if (!name || (grounds[name] ?? color) !== color) throw new Error(`${id}: can't tell which picture its board's colour goes with`)
+    grounds[name] = color
+  }
+  return { picture: layers.slice(0, -1).join(', '), grounds }
+}
+
+// ---------------------------------------------------------------------------
+// Which of a theme's CSS variables anything here reads. Arcade's themes set
+// hundreds (a moving sky, weather, move hints); only the ones this app's own
+// code or an imported rule uses come over, and whatever those are made of.
+// ---------------------------------------------------------------------------
+const namesIn = (text) => [...String(text).matchAll(/--[a-zA-Z][\w-]*/g)].map((m) => m[0])
+const APP_NAMES = new Set()
+{
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const file = path.join(dir, entry.name)
+      if (entry.isDirectory()) walk(file)
+      else if (/\.(css|tsx?)$/.test(entry.name) && !/generated|skins\.arcade/.test(entry.name)) for (const n of namesIn(fs.readFileSync(file, 'utf8'))) APP_NAMES.add(n)
+    }
+  }
+  walk(path.join(ROOT, 'src'))
+}
+/** The names in `seeds`, and every name their values lead to, in any of `sets`. */
+function reachable(seeds, ...sets) {
+  const seen = new Set()
+  const queue = [...seeds]
+  while (queue.length) {
+    const name = queue.pop()
+    if (seen.has(name)) continue
+    seen.add(name)
+    for (const t of sets) if (t[name]) queue.push(...namesIn(t[name]))
+  }
+  return seen
+}
+
 // ---------------------------------------------------------------------------
 // Colours
 // ---------------------------------------------------------------------------
@@ -350,13 +452,16 @@ const BRIDGE = {
 // ---------------------------------------------------------------------------
 function themeRules(id) {
   const base = scope(id)
-  const found = { pattern: [], body: [], title: null, squares: [], last: [], pieces: [], frame: [], skipped: 0 }
+  const found = { pattern: [], body: [], title: null, squares: [], last: [], lastDark: [], pieces: [], frame: [], frameGlow: [], board: [], skipped: 0 }
   for (const r of rules) {
     for (const sel of r.selectors) {
       if (!sel.startsWith(base)) continue
-      const rest = sel.slice(base.length)
+      // "Not while the Court Cards pieces are on": here a set that dresses itself sees to that (pieceSetDress).
+      const rest = sel.slice(base.length).replace(/^:not\(\[data-pset="\w+"\]\)/, '')
       const decls = declarations(r.body)
-      if (r.media) {
+      // The device's own dark mode and Arcade's phone layouts; and what a skin does to one of
+      // Arcade's sets only (Stained Glass re-tinting its Staunton), which the pieces here don't name.
+      if (r.media || rest.startsWith('[data-pset=')) {
         found.skipped++
         continue
       }
@@ -365,7 +470,11 @@ function themeRules(id) {
       else if (/\.title\b/.test(rest) && !found.title && decls.some(([k]) => k === 'font-family')) found.title = decls
       else if (rest === ' .sq.light' || rest === ' .sq.dark') found.squares.push({ which: rest.slice(5), decls })
       else if (rest === ' .sq.last-move') found.last.push(...decls)
-      else if (rest === ' .board-frame' && decls.some(([k]) => k === 'border-image')) found.frame.push(...decls)
+      else if (rest === ' .sq.dark.last-move' || rest === ' .sq:where(.dark).last-move') found.lastDark.push(...decls)
+      else if (rest === ' .board-frame') found.frame.push(...decls)
+      else if (rest === ' .board-frame::after') found.frameGlow.push(...decls)
+      // The full boards' own picture (not the arena's, a tiny board's or the header's).
+      else if (/^ \.board(:not\(\.[\w-]+\))+$/.test(rest) && decls.some(([k]) => k === 'background')) found.board.push(...decls)
       else if (/piece-wrap|svg\[data-p/.test(rest)) {
         // An :is() list keeps the alternatives that are a board's pieces (".sq .piece-wrap"): a drag
         // ghost or a drill's own pieces (".wl-who .piece-wrap") have no counterpart here.
@@ -393,6 +502,81 @@ function themeRules(id) {
   return found
 }
 
+// ---------------------------------------------------------------------------
+// Frames. Arcade's board sits in a padded box, and a theme dresses the box: a
+// colour, rings (inset shadows), a stitched line (a dashed outline), studs in
+// the corners (small radial gradients). Here the frame is the board's border,
+// which can only wear a picture, so those are drawn as one: an SVG with
+// corners FRAME deep and sides long enough that stretching them never shows.
+// ---------------------------------------------------------------------------
+const FRAME = 12
+/** Full-size boards. Small ones have no frame, and the analysis board is sized to the pixel by its own page. */
+const FRAMED = '.board-frame:not([data-bare], .rl-analysis *)'
+const FRAME_SIDE = 560
+const px = (v) => (/^-?[\d.]+(px)?$/.test(v ?? '') ? parseFloat(v) : NaN)
+/** A value with every var() put in, from one mode's tokens. */
+function solid(value, t, depth = 0) {
+  if (depth > 20) return value
+  return value.replace(/var\((--[\w-]+)(?:\s*,\s*((?:[^()]|\([^()]*\))*))?\)/g, (all, name, other) => (t[name] ? solid(t[name], t, depth + 1) : other !== undefined ? solid(other, t, depth + 1) : all))
+}
+const lastOf = (decls, name) => decls.filter(([k]) => k === name).pop()?.[1]
+/** `inset 0 0 0 5px color` → { spread, color }; anything else (a soft shadow) → null. */
+function ring(shadow, inset) {
+  const m = /^(inset\s+)?0 0 0 ([\d.]+)px (.+)$/.exec(shadow)
+  return m && Boolean(m[1]) === inset ? { spread: +m[2], color: m[3] } : null
+}
+/** What the frame wears, or null when the theme only colours it (the app's own plain edge does that). */
+function frameLook(frame, glow) {
+  const shadows = splitTop(lastOf(frame, 'box-shadow') ?? '', ',')
+  const rings = shadows.map((x) => ring(x, true)).filter(Boolean)
+  const dashed = /^([\d.]+)px dashed (.+)$/.exec(lastOf(frame, 'outline') ?? '')
+  if (!rings.length && !dashed) return null
+  return {
+    rings,
+    dash: dashed ? { width: +dashed[1], color: dashed[2], depth: -(px(lastOf(frame, 'outline-offset')) || 0) - +dashed[1] / 2 } : null,
+    studs: splitTop(lastOf(frame, 'background-image') ?? '', ',').map((g) => /^radial-gradient\(circle at (\d+)px (\d+)px, (.+)\)$/.exec(g)).filter(Boolean).slice(0, 1).map((m) => splitTop(m[3], ',')),
+    radius: Math.min(FRAME, px(lastOf(frame, 'border-radius')) || 0),
+    base: lastOf(frame, 'background-color') ?? lastOf(frame, 'background') ?? 'none',
+    // Light round the outside: rings and glow drawn beyond the frame's own edge.
+    outside: [...shadows.filter((x) => ring(x, false)), ...splitTop(lastOf(glow, 'box-shadow') ?? '', ',').filter((x) => !x.startsWith('inset'))],
+  }
+}
+/** The frame as a picture in one mode's colours. */
+function framePicture(look, t) {
+  const size = FRAME * 2 + FRAME_SIDE
+  const color = (v) => solid(v, t).replace(/"/g, "'")
+  const n = (v) => +v.toFixed(2)
+  const line = (from, to, paint) => {
+    const mid = (from + to) / 2
+    return `<rect x="${n(mid)}" y="${n(mid)}" width="${n(size - 2 * mid)}" height="${n(size - 2 * mid)}" rx="${n(Math.max(0, look.radius - mid))}" fill="none" stroke="${color(paint)}" stroke-width="${n(to - from)}"/>`
+  }
+  const out = [`<rect width="${size}" height="${size}" rx="${look.radius}" fill="${color(look.base)}"/>`]
+  let depth = 0
+  for (const r of look.rings) {
+    if (r.spread <= depth) continue // under one already drawn
+    out.push(line(depth, Math.min(FRAME, r.spread), r.color))
+    depth = r.spread
+  }
+  if (look.dash) {
+    const { width, depth: at, color: paint } = look.dash
+    const curve = Math.max(0, look.radius - at)
+    const pen = `fill="none" stroke="${color(paint)}" stroke-width="${n(width * 0.75)}"`
+    // The stitches start and end half a gap from each corner, whatever side they're on.
+    const side = `stroke-dasharray="4.2 2.8" stroke-dashoffset="-1.4"`
+    const arc = curve ? `stroke-dasharray="${n((curve * Math.PI) / 4 - 2.2)} 2.2" stroke-dashoffset="-1.1"` : ''
+    const [a, b, far] = [n(at + curve), n(size - at - curve), n(size - at)]
+    out.push(`<path d="M${a} ${at}H${b}M${far} ${a}V${b}M${b} ${far}H${a}M${at} ${b}V${a}" ${pen} ${side}/>`)
+    if (curve) out.push(...[`M${at} ${a}A${curve} ${curve} 0 0 1 ${a} ${at}`, `M${b} ${at}A${curve} ${curve} 0 0 1 ${far} ${a}`, `M${far} ${b}A${curve} ${curve} 0 0 1 ${b} ${far}`, `M${a} ${far}A${curve} ${curve} 0 0 1 ${at} ${b}`].map((d) => `<path d="${d}" ${pen} ${arc}/>`))
+  }
+  for (const stops of look.studs) {
+    // Its rings from the outside in, as solid discs: sharp at this size, where a gradient would blur.
+    const discs = stops.map((x) => /^(.+?)(?: 0)? ([\d.]+)px$/.exec(x)).filter((m) => m && m[1] !== 'transparent').reverse()
+    for (const x of [FRAME / 2 + 0.5, size - FRAME / 2 - 0.5]) for (const y of [FRAME / 2 + 0.5, size - FRAME / 2 - 0.5]) for (const m of discs) out.push(`<circle cx="${x}" cy="${y}" r="${m[2]}" fill="${color(m[1])}"/>`)
+  }
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}">${out.join('')}</svg>`
+  return `url("data:image/svg+xml,${svg.replace(/"/g, "'").replace(/%/g, '%25').replace(/#/g, '%23').replace(/</g, '%3C').replace(/>/g, '%3E')}")`
+}
+
 const LAYOUT = ['position', 'display', 'width', 'height', 'inset', 'top', 'left', 'right', 'bottom', 'margin', 'transform']
 const declBlock = (decls, indent = '  ') => decls.map(([k, v]) => `${indent}${k}: ${v};`).join('\n')
 const pick = (decls, names) => decls.filter(([k]) => names.includes(k))
@@ -400,7 +584,6 @@ const pick = (decls, names) => decls.filter(([k]) => names.includes(k))
 // ---------------------------------------------------------------------------
 // Build everything in memory, then write what changed.
 // ---------------------------------------------------------------------------
-const outputs = new Map() // path relative to ROOT -> Buffer|string
 const themes = []
 const css_ = []
 const fontsNeeded = new Set()
@@ -429,10 +612,35 @@ for (const id of THEME_IDS) {
   const display = cfg.display ?? (found.title ? fontOf(found.title) : null) ?? "'Fraunces', Georgia, serif"
   const body = fontOf(found.body)
   for (const f of [display, body]) if (f) fontsNeeded.add(f.split(',')[0].replace(/["']/g, '').trim())
-  const themePieces = Boolean(light0['--pw-white-fill'] || light0['--pw-black-fill'])
   const art = ART[id] ? `/skins/${id}-bg.${ART[id].ext}` : null
   const sounds = Object.keys(SKIN_SOUNDS[id] ?? {})
   const soundAliases = SKIN_SOUND_ALIASES[id]
+  const frame = frameLook(found.frame, found.frameGlow)
+  const bordered = found.frame.some(([k]) => k === 'border-image')
+
+  // Only the variables something reads, and what those are made of; the big pictures as files.
+  const spoken = [found.pattern, found.body, found.title ?? [], found.last, found.lastDark, found.board, bordered ? found.frame : [], ...found.squares.map((x) => x.decls), ...found.pieces.map((x) => x.decls)]
+  const seeds = [...APP_NAMES, ...namesIn(JSON.stringify([BRIDGE, cfg])), '--bg-scrim', ...namesIn(JSON.stringify(spoken)), ...namesIn(JSON.stringify(frame))]
+  const keep = reachable(seeds, light0, dark0)
+  const board = found.board.length ? boardGround(id, lastOf(found.board, 'background'), light0, dark0) : null
+  const kept = (t, variant) => Object.fromEntries(Object.entries(t).filter(([k]) => keep.has(k)).map(([k, v]) => [k, filePictures(id, k, v, variant, board?.grounds[k])]))
+  const light = kept(light0, '')
+  const dark = kept(dark0, '-dark')
+  if (frame) {
+    light['--frame-art'] = framePicture(frame, light0)
+    dark['--frame-art'] = framePicture(frame, dark0)
+  }
+  // Where the wall is a picture, words that sit straight on it get the page's colour behind them (skins.css).
+  if (art || cfg.dimWall) {
+    for (const t of [light, dark]) {
+      t['--wall-plate'] = 'color-mix(in srgb, var(--bg) 84%, transparent)'
+      t['--on-bg-2'] = 'color-mix(in srgb, var(--on-bg) 88%, var(--bg))'
+    }
+  }
+  if (cfg.dimWall) {
+    light['--wall-dim'] = `color-mix(in srgb, var(--bg) ${cfg.dimWall.light}%, transparent)`
+    dark['--wall-dim'] = `color-mix(in srgb, var(--bg) ${cfg.dimWall.dark}%, transparent)`
+  }
 
   const tokenBlock = (t, extra) =>
     declBlock([
@@ -448,15 +656,17 @@ for (const id of THEME_IDS) {
   const label = cfg.label ?? SKIN_LABEL[id]
   css_.push(`/* ============ ${label.toUpperCase()} ============ */
 ${sel()} {
-${tokenBlock(light0, cfg.lightTokens ?? {})}
+${tokenBlock(light, cfg.lightTokens ?? {})}
 }
 :root[data-theme='dark'][data-skin="${id}"], :root[data-theme='dark'] .skin-surface[data-skin="${id}"] {
-${tokenBlock(dark0, cfg.darkTokens ?? {})}
+${tokenBlock(dark, cfg.darkTokens ?? {})}
 }`)
 
-  // The page: the theme's pattern; its artwork on top unless switched off on this device.
+  // The page: the theme's pattern; its artwork on top unless switched off on this device. A wall
+  // that's a whole scene is dimmed the way artwork is, for the words that sit straight on it.
   if (found.pattern.length) {
-    css_.push(`:root[data-skin="${id}"] body::before, .skin-surface[data-skin="${id}"] {\n${declBlock(found.pattern)}\n}`)
+    const pattern = found.pattern.map(([k, v]) => [k, cfg.dimWall && k === 'background' ? `linear-gradient(var(--wall-dim), var(--wall-dim)), ${v}` : v])
+    css_.push(`:root[data-skin="${id}"] body::before, .skin-surface[data-skin="${id}"] {\n${declBlock(pattern)}\n}`)
   }
   if (art) {
     css_.push(`:root[data-skin="${id}"]:not([data-art-off~="${id}"]) body::before,
@@ -467,7 +677,7 @@ ${tokenBlock(dark0, cfg.darkTokens ?? {})}
   }
   // Display type: the font-display utility is compiled to Fraunces, so point it at the theme's face.
   const titleLook = pick(found.title ?? [], ['font-style', 'font-weight', 'letter-spacing'])
-  css_.push(`:is(:root[data-skin="${id}"], .skin-surface[data-skin="${id}"]) .font-display {\n  font-family: var(--font-display);${titleLook.length ? '\n' + declBlock(titleLook) : ''}\n}`)
+  css_.push(`:is(:root[data-skin="${id}"] :not(.skin-surface *), .skin-surface[data-skin="${id}"] *).font-display {\n  font-family: var(--font-display);${titleLook.length ? '\n' + declBlock(titleLook) : ''}\n}`)
 
   // The board.
   const analysis = !cfg.analysisFromRepertoireLab
@@ -479,13 +689,37 @@ ${tokenBlock(dark0, cfg.darkTokens ?? {})}
     }
   }
   if (found.last.length) css_.push(`[data-skin="${id}"] .board-last {\n  background: transparent;\n${declBlock(found.last)}\n}`)
-  if (found.frame.length) {
+  if (found.lastDark.length) css_.push(`[data-skin="${id}"] .board-sq.dark .board-last {\n${declBlock(found.lastDark)}\n}`)
+  // A board drawn as one picture: the squares are clear over it. Full-size boards only, as in
+  // Arcade; thumbnails keep the plain colours, which read better small.
+  if (board) {
+    // A see-through board (Grand Theft's glass) keeps the scene behind it wherever it sits: on a card too.
+    // Plain squares at the very bottom (the top-left one is light from either
+    // side): the board to read while the picture loads, or with no connection.
+    const squares = 'repeating-conic-gradient(var(--board-dark) 0 25%, var(--board-light) 0 50%) 0 0 / 25% 25%'
+    const layers = [board.picture, cfg.boardBacking, squares].filter(Boolean).join(', ')
+    css_.push(`[data-skin="${id}"] .board-frame:not([data-bare]), .rl-analysis[data-rl-skin='${id}'] .board-frame {
+  background: ${layers}; background-origin: padding-box; background-clip: padding-box;
+}
+[data-skin="${id}"] .board-frame:not([data-bare]) .board-sq { background-color: transparent; box-shadow: none !important; }
+.rl-analysis[data-rl-skin='${id}'] [data-square-color] { background-color: transparent !important; }`)
+  }
+  if (bordered) {
     // The board sets its border inline as a shorthand, which resets border-image: hence !important.
-    css_.push(`[data-skin="${id}"] .board-frame:not([data-bare]) {
+    css_.push(`[data-skin="${id}"] ${FRAMED} {
   border-style: solid !important;
   border-color: transparent !important;
   border-width: max(6px, 1.9cqw) !important;
 ${declBlock(pick(found.frame, ['border-image', 'border-image-source', 'border-image-slice', 'border-image-repeat']).map(([k, v]) => [k, `${v} !important`]))}
+}`)
+  } else if (frame) {
+    const wide = 'max(7px, 1.1cqw)'
+    css_.push(`[data-skin="${id}"] ${FRAMED} {
+  border-style: solid !important;
+  border-color: transparent !important;
+  border-width: ${wide} !important;
+  border-image: var(--frame-art) ${FRAME} / ${wide} stretch !important;
+  border-radius: calc(${wide} * ${+(frame.radius / FRAME).toFixed(3)});${frame.outside.length ? `\n  box-shadow: ${frame.outside.join(', ')};` : ''}
 }`)
   }
   // The pieces: the treatment every piece gets, and per-piece colours (data-p).
@@ -516,15 +750,14 @@ ${declBlock(pick(found.frame, ['border-image', 'border-image-source', 'border-im
     id,
     label,
     description: cfg.description ?? `${label}, from Chess Arcade.`,
-    suggestedPieceSet: cfg.suggestedPieceSet ?? (themePieces ? 'staunton' : 'classic'),
+    suggestedPieceSet: cfg.suggestedPieceSet ?? PAIRED[id] ?? 'staunton',
     dark: cfg.dark ?? luminance(hex(light0['--bg']) ?? [1, 1, 1]) < 0.05,
     art: Boolean(art),
-    themePieces,
     sounds,
     ...(soundAliases ? { soundAliases } : {}),
     ...(analysis ? { palette: { light: pal(light0), dark: pal(dark0) } } : {}),
   })
-  report.push(`${id.padEnd(11)} ${label.padEnd(16)} pattern:${found.pattern.length ? 'y' : '-'} art:${art ? 'y' : '-'} squares:${found.squares.length} pieces:${found.pieces.length} frame:${found.frame.length ? 'y' : '-'} sounds:${sounds.length}${soundAliases ? `+${Object.keys(soundAliases).length} shared` : ''} theme-pieces:${themePieces ? 'y' : '-'} (Arcade-only rules skipped: ${found.skipped})`)
+  report.push(`${id.padEnd(11)} ${label.padEnd(16)} pattern:${found.pattern.length ? 'y' : '-'} art:${art ? 'y' : '-'} squares:${found.squares.length} pieces:${found.pieces.length} frame:${bordered ? 'picture' : frame ? 'drawn' : '-'} board:${found.board.length ? 'picture' : 'squares'} set:${themes.at(-1).suggestedPieceSet} sounds:${sounds.length}${soundAliases ? `+${Object.keys(soundAliases).length} shared` : ''} (Arcade-only rules skipped: ${found.skipped})`)
 }
 
 for (const [key, uri] of Object.entries(SOUND_DATA)) outputs.set(`public/sounds/${key}.mp3`, Buffer.from(uri.split(',')[1], 'base64'))
@@ -533,19 +766,18 @@ outputs.set(
   OUT_TS,
   `// Generated by scripts/import-arcade-themes.mjs from Chess Arcade (${sourceHash}).
 // Do not edit: change scripts/arcade-themes.config.json and run the importer again.
+import type { PieceSetId } from './pieceSets'
 
 export interface ArcadeTheme {
   id: string
   label: string
   description: string
-  /** The piece set Chess Arcade pairs with this theme; the coach can override. */
-  suggestedPieceSet: 'classic' | 'bauhaus' | 'wavy' | 'staunton'
+  /** The piece set Chess Arcade pairs with this theme (this app's id for it); choosing the theme puts it on. */
+  suggestedPieceSet: PieceSetId
   /** Nocturnal by nature: its light mode is already dark chrome. */
   dark: boolean
   /** Ships artwork (public/skins/<id>-bg.*); a switch in Settings puts its pattern back. */
   art: boolean
-  /** Colours the Theme Staunton pieces: choosing the theme puts those pieces on. */
-  themePieces: boolean
   /** The events it has its own sound for (public/sounds/themes/<id>/<event>.mp3). */
   sounds: string[]
   /** Events that play another of its sounds, as Arcade shares them (event -> the sound it plays). */
@@ -583,12 +815,45 @@ export const ARCADE_THEMES: ArcadeTheme[] = ${JSON.stringify(themes, null, 2)}
 // --pw-rim-white) come along from Arcade's :root rules.
 // ---------------------------------------------------------------------------
 const pieceSets = []
+/**
+ * A set that dresses its own pieces: Court Cards prints a suit on every officer, gilds Black and
+ * puts a glint in the fill. Arcade keys that on <html data-pset>; here each drawn piece names its
+ * set on the element round its <svg>, so the dress goes wherever the piece does (a board, a
+ * preview in Settings) and nowhere else. Returns its rules, '' for a set that needs none.
+ */
+function pieceSetDress(id) {
+  const base = `:root[data-pset="${id}"]`
+  const piece = `[data-pset="${id}"][data-pset][data-pset]` // outweighs anything a skin says about a piece
+  const out = []
+  for (const r of rules) {
+    if (r.media) continue // the device's own dark mode: this app always says which it is (data-theme)
+    const mapped = new Set()
+    for (const sel of r.selectors) {
+      if (!sel.startsWith(base)) continue
+      const rest = sel.slice(base.length)
+      if (rest === '') mapped.add(piece)
+      else if (rest === '[data-theme="dark"]') mapped.add(`:root[data-theme='dark'] ${piece}`)
+      else if (rest.startsWith(' .board .piece-wrap')) mapped.add(piece + rest.slice(' .board .piece-wrap'.length))
+      else if (/^ (\.piece-wrap )?svg\[data-p/.test(rest)) mapped.add(`${piece} ${rest.replace(/^ (\.piece-wrap )?/, '')}`)
+      // A drag ghost, a promotion picker, a drill's own pieces: Arcade's, with no counterpart here.
+    }
+    if (mapped.size) out.push(`${[...mapped].join(', ')} {\n${declBlock(declarations(r.body))}\n}`)
+  }
+  if (!out.length) return ''
+  const holders = [`.board-piece:has(> [data-pset="${id}"])`, `.rl-analysis [data-piece] > span:has(> [data-pset="${id}"])`]
+  out.push(`/* Dressed already: what a skin does to a piece (a shadow, Uptown's coloured tab) stays off it. */
+${holders.join(', ')} { filter: none !important; }
+${holders.map((h) => `${h}::after`).join(', ')} { content: none !important; }`)
+  return out.join('\n')
+}
 {
   const own = config.pieceSets ?? {}
   const setNames = readMap(html, at('const PIECE_SETS =')) // id -> the constant holding it
   const labels = Object.fromEntries([...html.matchAll(/<button class="toggle[^"]*" data-val="(\w+)">([^<]+)<\/button>/g)].map((m) => [m[1], m[2]]))
   const hints = readStringMap(html, at('const PIECE_STYLE_HINTS ='))
   const vars = new Set()
+  const dresses = []
+  const defs = new Set() // hidden <svg>s holding the gradients a dress paints with
   for (const [id, constName] of Object.entries(setNames)) {
     if (own[id]) continue
     const svgs = readMap(html, at(`const ${constName.trim()} =`))
@@ -598,7 +863,17 @@ const pieceSets = []
       codes.map((code) => [code, svgs[code].replace('<svg ', `<svg data-p="${code}" `).replace(/stroke:#f4ecd6/g, 'stroke:var(--pw-detail,#f4ecd6)')]),
     )
     for (const svg of Object.values(tagged)) for (const m of svg.matchAll(/var\((--pw-[\w-]+)/g)) vars.add(m[1])
-    pieceSets.push({ id, label: (labels[id] ?? id).replace(/ Chess Set$/, ''), description: hints[id] ?? '', svgs: tagged })
+    // Arcade's hint, up to where it starts going through the pieces one by one.
+    const description = (hints[id] ?? '').split(/[:;]/)[0].trim()
+    pieceSets.push({ id, label: (labels[id] ?? id).replace(/ Chess Set$/, ''), description, svgs: tagged })
+    const dress = pieceSetDress(id)
+    if (!dress) continue
+    dresses.push(`/* ${pieceSets.at(-1).label}: the set's own dress, whatever skin is on. */\n${dress}`)
+    for (const [, ref] of dress.matchAll(/url\(#([\w-]+)\)/g)) {
+      const i = html.indexOf(`id="${ref}"`)
+      if (i < 0) throw new Error(`Chess Arcade's ${id} pieces paint with #${ref}, which isn't in the page: the importer needs updating.`)
+      defs.add(html.slice(html.lastIndexOf('<svg', i), html.indexOf('</svg>', i) + 6))
+    }
   }
   // A variable a skin sets is the skin's; one Arcade defines on :root for a set (with any @supports fallback) comes along.
   const rootRules = []
@@ -613,8 +888,8 @@ const pieceSets = []
   outputs.set(
     OUT_PIECES_CSS,
     `/* Generated by scripts/import-arcade-themes.mjs from Chess Arcade (${sourceHash}). Do not edit.
-   The CSS variables Arcade's piece sets read that no skin sets. */
-${rootRules.join('\n')}
+   The CSS variables Arcade's piece sets read that no skin sets, and the sets' own dress. */
+${[...rootRules, ...dresses].join('\n')}
 `,
   )
   outputs.set(
@@ -634,6 +909,9 @@ export interface ArcadePieceSet {
 }
 
 export const ARCADE_PIECE_SETS = ${JSON.stringify(pieceSets, null, 2)} as const satisfies readonly ArcadePieceSet[]
+
+/** Gradients some sets paint with, in hidden <svg>s that have to be somewhere on the page. */
+export const ARCADE_PIECE_DEFS = ${JSON.stringify([...defs].join(''))}
 
 export type ArcadePieceSetId = (typeof ARCADE_PIECE_SETS)[number]['id']
 `,

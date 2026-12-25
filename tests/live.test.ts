@@ -642,6 +642,52 @@ test('back after a quarter of an hour on another app: what the student played me
   assert.deepEqual(coach.view.board.sans, ['e4', 'e5'])
 })
 
+test('the coach’s app is shut down behind Zoom: opened again within the hour, it has what the student played meanwhile', () => {
+  for (const [minutes, kept] of [
+    [11, true],
+    [45, true],
+    [70, false],
+  ] as const) {
+    const { world, coach, student, host } = lesson()
+    host.play('e4')
+    world.run(200)
+    host.away(true)
+    world.run(100)
+    coach.drop()
+    coach.host = null
+    world.run(20_000)
+    assert(student.guest.play('e5'))
+    world.run(minutes * 60_000)
+    assert.equal(student.view.phase, kept ? 'quiet' : 'idle', `after ${minutes} minutes`)
+    coach.reload()
+    world.run(4000)
+    together(coach, student)
+    assert.deepEqual(coach.view.board.sans, kept ? ['e4', 'e5'] : ['e4'], `after ${minutes} minutes`)
+  }
+})
+
+test('a student who tries out a great many moves meanwhile: they all arrive, and the page knows when it’s full', () => {
+  const { world, coach, student, host } = lesson()
+  host.away(true)
+  coach.sleep()
+  world.run(20_000)
+  const there = ['Nf3', 'Nf6', 'Ng1', 'Ng8']
+  let played = 0
+  while (student.guest.play(there[played % 4])) {
+    played += 1
+    if (played % 10 === 0) world.run(1500)
+  }
+  assert.equal(played, 90)
+  assert.equal(student.view.full, true)
+  coach.wake()
+  host.away(false)
+  world.run(4000)
+  together(coach, student)
+  assert.equal(coach.view.board.sans.length, 90)
+  assert.equal(student.view.full, false)
+  assert(student.guest.play(there[played % 4]))
+})
+
 test('heard one way only: neither side is told all is well', () => {
   for (const deaf of ['coach', 'student']) {
     const { world, coach, student } = lesson()

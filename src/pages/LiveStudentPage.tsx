@@ -123,13 +123,14 @@ const LIGHTS = { good: '#2e9b4e', wait: '#e0a800', over: '#8a8a84' }
 const NOBODY: Words = { tone: 'over', text: 'Your coach isn’t connected right now.', more: 'If your lesson is over, you can close this page.' }
 
 /** What's going on, in the student's words; null while it's the board that has something to say. */
-function connection({ phase, closed, coachAway }: VisitView, back: boolean): Words | null {
+function connection({ phase, closed, coachAway, full }: VisitView, back: boolean): Words | null {
   if (closed || phase === 'idle') return NOBODY
   if (phase === 'ended') return { tone: 'over', text: 'Lesson over. Nice work!', more: 'You can close this page.' }
   // Back from another app: the device let the connection go meanwhile, and nothing is wrong.
   if (back && (phase === 'reconnecting' || (phase === 'quiet' && !coachAway))) return { tone: 'wait', text: 'One moment…', more: 'Getting your board back.' }
   if (phase === 'reconnecting') return { tone: 'wait', text: 'Your internet dropped.', more: 'Trying again…' }
   if (phase === 'quiet') {
+    if (full) return { tone: 'wait', text: 'That’s a lot of moves!', more: 'Wait for your coach now.' }
     return coachAway ? { tone: 'good', text: 'Your coach is looking at Zoom.', more: 'Keep going.' } : { tone: 'wait', text: 'Your coach is reconnecting.', more: 'Hang on, and stay on this page.' }
   }
   return null
@@ -215,6 +216,9 @@ function Lobby({ visit, view }: { visit: Visit; view: VisitView }) {
   )
 }
 
+/** An iPad leaves full screen at the first drag downward, a piece's too, and a page can't prevent it (WebKit bug 264215). */
+const LEAVES_FULLSCREEN = navigator.maxTouchPoints > 0 && /iPad|Macintosh/.test(navigator.userAgent)
+
 function Lesson({ visit, view, board }: { visit: Visit; view: VisitView; board: LiveBoard }) {
   // (With another position, or the other colour, it faces their side again.)
   const [flipped, flip] = useFlipOf(`${board.id}:${board.side}`)
@@ -285,7 +289,7 @@ function Lesson({ visit, view, board }: { visit: Visit; view: VisitView; board: 
             </Tool>
             {(mine.arrows.length > 0 || mine.highlights.length > 0) && <Tool onClick={() => visit.marks({ arrows: [], highlights: [] }, placeOf(board))}>Clear my arrows</Tool>}
             <Tool onClick={flip}>Flip board</Tool>
-            <FullscreenButton className="!h-11" />
+            {!LEAVES_FULLSCREEN && <FullscreenButton className="!h-11" />}
           </div>
         )}
         {drawing && !over && <Hint>Pieces don’t move while you’re drawing. Tap “Done drawing” to play.</Hint>}

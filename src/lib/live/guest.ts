@@ -18,17 +18,19 @@ import { VERSION, applyAct, compareClaims, compareStates, type Act, type Heard, 
 /** The page says it's here this often, and what the student did is said again this often until it's confirmed. */
 const HELLO_EVERY = 2000
 const REPEAT_EVERY = 1000
-/** More than this unconfirmed at once and something's wrong: nothing more until it clears. */
-const MAX_PENDING = 40
+/** The most that can wait to be confirmed (one message carries MAX_ACTS): nothing more until the coach's device is back. */
+const MAX_PENDING = 90
 /** No sign of the coach for this long: the lesson may well be over. */
 const IDLE_AFTER = 15 * 60_000
+/** Not when they were last looking at Zoom: their device lets this page be, or shuts it down, while they go on talking. An hour, then. */
+const PATIENCE = { idle: 4, stale: 6 }
 
 /**
  * `connecting`: no connection yet. `waiting`: connected, no board yet (the
  * coach hasn't started). `live`: both sides hear each other.
  * `reconnecting`: this page's connection is down. `quiet`: this page is
- * connected, the coach's device isn't answering. `idle`: neither has been the
- * case for a quarter of an hour. `ended`: the coach ended the lesson.
+ * connected, the coach's device isn't answering. `idle`: no sign of it for so
+ * long that the lesson may well be over. `ended`: the coach ended the lesson.
  */
 export type GuestPhase = 'connecting' | 'waiting' | 'live' | 'reconnecting' | 'quiet' | 'idle' | 'ended'
 
@@ -41,6 +43,8 @@ export interface GuestView {
   look: SolveLook
   /** The student did something the coach's device hasn't confirmed yet. */
   sending: boolean
+  /** So much of it that the board takes no more for now. */
+  full: boolean
   /** The coach's app is newer than this page: it has to reload. */
   outdated: boolean
 }
@@ -98,6 +102,9 @@ export function createGuest({ me, own = false, now, send, onChange }: GuestDeps)
   let helloAt = -Infinity
   let actsAt = -Infinity
 
+  /** Nobody has answered for so long that what's still waiting is no part of a lesson that starts now. */
+  const lapsed = () => since(heardAt) > STALE_AFTER * (coachAway ? PATIENCE.stale : 1)
+
   function hello() {
     if (!joined) return
     helloAt = now()
@@ -119,7 +126,7 @@ export function createGuest({ me, own = false, now, send, onChange }: GuestDeps)
     })
   }
   function acts() {
-    if (!joined || !pending.length) return
+    if (!joined || !pending.length || lapsed()) return
     actsAt = now()
     send({ v: VERSION, t: 'acts', me, own, list: pending })
   }
@@ -137,8 +144,8 @@ export function createGuest({ me, own = false, now, send, onChange }: GuestDeps)
     // The first board comes once the coach's device knows someone's here: until then it may be one nobody was meant to see.
     if (!state && !heardHere) return hello()
     const quiet = since(heardAt)
-    // What was done with nobody there so long ago is no part of this lesson. (The same page of the coach's back after all: it is.)
-    if ((quiet > STALE_AFTER && claim > 0) || m.ended) pending = []
+    // (The same page of the coach's back after all: then it's still that lesson.)
+    if ((claim > 0 && lapsed()) || m.ended) pending = []
     if (claim > 0 || m.n > said) {
       said = m.n
       coachAway = m.away
@@ -187,7 +194,7 @@ export function createGuest({ me, own = false, now, send, onChange }: GuestDeps)
     if (!state) return joined ? 'waiting' : 'connecting'
     if (state.ended) return 'ended'
     if (since(heardAt) < GONE_AFTER && !(deaf !== null && since(deaf) > DEAF_AFTER)) return 'live'
-    if (since(heardAt) > IDLE_AFTER && since(heardAt) < Infinity) return 'idle'
+    if (since(heardAt) > IDLE_AFTER * (coachAway ? PATIENCE.idle : 1) && since(heardAt) < Infinity) return 'idle'
     return joined ? 'quiet' : 'reconnecting'
   }
 
@@ -196,8 +203,10 @@ export function createGuest({ me, own = false, now, send, onChange }: GuestDeps)
 
   function add(act: Omit<Extract<Act, { kind: 'move' }>, 'n'> | Omit<Extract<Act, { kind: 'marks' }>, 'n'>) {
     count += 1
-    pending = [...pending, { ...act, n: count }]
-    rebuild()
+    const one: Act = { ...act, n: count }
+    pending = [...pending, one]
+    // On top of what's there already: the rest needn't be played over again.
+    board = board && settle(board, applyAct(board, one))
     acts()
     refresh()
   }
@@ -245,9 +254,9 @@ export function createGuest({ me, own = false, now, send, onChange }: GuestDeps)
   }
 
   function snapshot(): GuestView {
-    return { phase: phase(), board, coachAway, look: state && !alike(state.look, view?.look) ? state.look : (view?.look ?? NO_LOOK), sending: pending.length > 0, outdated }
+    return { phase: phase(), board, coachAway, look: state && !alike(state.look, view?.look) ? state.look : (view?.look ?? NO_LOOK), sending: pending.length > 0, full: pending.length >= MAX_PENDING, outdated }
   }
-  let view: GuestView = { phase: 'connecting', board: null, coachAway: false, look: NO_LOOK, sending: false, outdated: false }
+  let view: GuestView = { phase: 'connecting', board: null, coachAway: false, look: NO_LOOK, sending: false, full: false, outdated: false }
   function refresh() {
     const next = snapshot()
     if ((Object.keys(next) as (keyof GuestView)[]).every((k) => next[k] === view[k])) return

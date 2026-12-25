@@ -94,7 +94,7 @@ function lineOf(start: string, sans: string[]): CalcLine | null {
   const found = lines.get(key)
   if (found !== undefined) return found
   const line = calcLine(start, sans)
-  if (lines.size >= 60) lines.delete(lines.keys().next().value as string)
+  if (lines.size >= MAX_MOVES) lines.delete(lines.keys().next().value as string)
   lines.set(key, line)
   return line
 }

@@ -11,10 +11,14 @@ import { registerSW } from 'virtual:pwa-register'
 // next time it's out of sight with no lesson on. Until then it runs on what
 // it has loaded; the files of its own version may be gone from the device,
 // which is why a live lesson loads every screen beforehand (App.tsx).
+//
+// Nor under a text that's being written: most are saved only once they're left.
 // ---------------------------------------------------------------------------
 
 const holds = new Set<() => boolean>()
 const held = () => [...holds].some((hold) => hold())
+const writing = () => document.activeElement?.matches('input, textarea, [contenteditable]') === true
+const busy = () => held() || writing()
 
 /** Updates wait for as long as `hold` says so. */
 export function holdUpdates(hold: () => boolean): () => void {
@@ -24,6 +28,8 @@ export function holdUpdates(hold: () => boolean): () => void {
 
 let waiting = false
 let forced = false
+/** Out of sight for this long first: what was just written is saved by then. */
+const SAVED_AFTER = 3000
 
 /** Once, as the page starts. `visitor`: a student opening a lesson's link; nothing of the app is put on their device. */
 export function startUpdates({ visitor = false } = {}) {
@@ -38,15 +44,16 @@ export function startUpdates({ visitor = false } = {}) {
   registerSW({
     immediate: true,
     onNeedReload: () => {
-      if (forced || !held()) window.location.reload()
+      if (forced || !busy()) window.location.reload()
       else waiting = true
     },
     onRegisteredSW(_url, registration) {
       if (registration) window.setInterval(() => !held() && registration.update().catch(() => undefined), 60 * 60 * 1000)
     },
   })
+  const goOver = () => document.visibilityState === 'hidden' && !busy() && window.location.reload()
   document.addEventListener('visibilitychange', () => {
-    if (waiting && document.visibilityState === 'hidden' && !held()) window.location.reload()
+    if (waiting && document.visibilityState === 'hidden') window.setTimeout(goOver, SAVED_AFTER)
   })
 }
 

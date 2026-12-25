@@ -74,8 +74,9 @@ export class Coach extends Device {
     if (this.up) this.host.wire(true)
     return this.host
   }
-  goLive(board: LiveBoard) {
-    return this.open({ board, chosen: true })
+  /** With a student, or with a group (a lesson of that name). */
+  goLive(board: LiveBoard, group?: string) {
+    return this.open({ board, chosen: true, ...(group !== undefined && { group }) })
   }
   reload() {
     this.host = null

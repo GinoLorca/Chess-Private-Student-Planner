@@ -185,6 +185,12 @@ export function stepTo(board: LiveBoard, at: number): LiveBoard {
   return n === board.at ? board : { ...board, at: n }
 }
 
+/** The board just as it stands: moves still to come, and what was drawn on them, are gone. */
+export function asItStands(board: LiveBoard): LiveBoard {
+  if (board.at === board.sans.length) return board
+  return { ...board, sans: board.sans.slice(0, board.at), marks: { coach: upTo(board.marks.coach, board.at), student: upTo(board.marks.student, board.at) } }
+}
+
 /** Back to the start, the moves and the drawings gone. */
 export function resetBoard(board: LiveBoard): LiveBoard {
   return newBoard(board.id, board.start, board.side)

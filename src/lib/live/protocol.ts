@@ -1,6 +1,7 @@
 import type { SolveLook } from '../shareSolve.ts'
 import type { BoardArrow, BoardHighlight } from '../../types/domain.ts'
 import { MAX_MARKS, MAX_MOVES, NO_MARKS, hasPlace, isAt, isFen, isPlayable, playMove, withMarks, type LiveBoard, type Marks, type MarksByMove, type Place, type Who } from './board.ts'
+import { MAX_ANSWERS, MAX_CHILDREN, cleanWhy, isName, type Answer, type Child, type ChildPart, type Group, type GroupPart, type Round, type RoundPart, type Said } from './group.ts'
 
 // ---------------------------------------------------------------------------
 // What the coach's page and the student's page say to each other. Pure.
@@ -16,6 +17,12 @@ import { MAX_MARKS, MAX_MOVES, NO_MARKS, hasPlace, isAt, isFen, isPlayable, play
 
 /** Goes up only when an older page couldn't understand a newer one. */
 export const VERSION = 1
+/**
+ * A message with a group in it (or a child's name). A copy of the app from
+ * before groups would show a board nothing can be done on: it takes this for
+ * a newer app's, and loads that. Everything else is as it is with one student.
+ */
+export const GROUP_VERSION = 2
 
 /**
  * Which device's board counts. Each time a device takes the board on, `epoch`
@@ -49,6 +56,8 @@ export interface StateMsg extends Claim {
   away: boolean
   /** The student has been here this lesson. */
   met: boolean
+  /** In a group (v 2): its rows, who has the pieces, and the question. */
+  group?: GroupPart
 }
 
 /** What every message of a student's page carries. */
@@ -72,6 +81,8 @@ export interface HelloMsg extends FromPage, Claim {
   pick: string | null
   /** Something went wrong on the page, for the coach to see. */
   oops: string | null
+  /** In a group (v 2), once they've said it: the child's name, and their answer. */
+  child?: ChildPart
 }
 
 /** One thing the student did, and exactly where on the board. Numbered, so it can be said twice and count once. */
@@ -219,13 +230,22 @@ export function parseClaim(x: Obj): Claim | null {
   return isEpoch(x.epoch) && typeof x.host === 'string' && /^[a-z0-9-]{0,40}$/i.test(x.host) && over ? { epoch: x.epoch, host: x.host, over } : null
 }
 
-function parseState(x: Obj): StateMsg | null {
+function parseState(x: Obj, grouped: boolean): StateMsg | null {
   const claim = parseClaim(x)
   const board = parseBoard(x.board)
   const acks = parseAcks(x.acks)
   const hears = listOf(x.hears, MAX_PAGES, (id) => (isId(id) ? id : null))
   if (!claim || !claim.host || !board || !acks || !hears || !isCount(x.seq) || !isCount(x.n)) return null
-  return { v: VERSION, t: 'state', ...claim, seq: x.seq, board, look: parseLook(x.look), acks, ended: x.ended === true, n: x.n, hears, away: x.away === true, met: x.met === true }
+  const state: StateMsg = { v: VERSION, t: 'state', ...claim, seq: x.seq, board, look: parseLook(x.look), acks, ended: x.ended === true, n: x.n, hears, away: x.away === true, met: x.met === true }
+  if (!grouped) return state
+  const group = parseGroupPart(x.group)
+  return group && { ...state, v: GROUP_VERSION, group }
+}
+
+function parsePlace(x: unknown): Place | null {
+  if (!isObj(x)) return null
+  const { id, at, moves } = x
+  return isId(id) && isCount(at) && at <= MAX_MOVES && typeof moves === 'string' && moves.length <= MAX_MOVES * 11 ? { id, at, moves } : null
 }
 
 /**
@@ -236,34 +256,125 @@ function parseState(x: Obj): StateMsg | null {
 function parseAct(x: unknown): Act | null {
   if (!isObj(x) || !isCount(x.n)) return null
   const nothing: Act = { n: x.n, place: { id: '-', at: 0, moves: '' }, kind: 'marks', marks: NO_MARKS }
-  if (!isObj(x.place)) return nothing
-  const { id, at, moves } = x.place
-  if (!isId(id) || !isCount(at) || at > MAX_MOVES || typeof moves !== 'string' || moves.length > MAX_MOVES * 11) return nothing
-  const place: Place = { id, at, moves }
+  const place = parsePlace(x.place)
+  if (!place) return nothing
   if (x.kind === 'move') return isSan(x.san) ? { n: x.n, place, kind: 'move', san: x.san } : nothing
   const marks = x.kind === 'marks' ? parseMarks(x.marks) : null
   return marks ? { n: x.n, place, kind: 'marks', marks } : nothing
 }
 
+// ---------- A group's parts ----------
+
+/** Something there may be none of: null stays null, undefined says it isn't right. */
+const maybe = <T>(x: unknown, one: (x: unknown) => T | null): T | null | undefined => (x === null ? null : (one(x) ?? undefined))
+/** A row's code. ('constructor' would find something in any list.) */
+const seat = (x: unknown) => (isId(x) && !(x in {}) ? x : null)
+const san = (x: unknown) => (isSan(x) ? x : null)
+/** A question's and an answer's number are times too, like a claim's: the next one goes past them. */
+const isTime = isEpoch
+
+function child(x: unknown): Child | null {
+  const row = isObj(x) ? seat(x.seat) : null
+  return row && isObj(x) && isName(x.name) ? { seat: row, name: x.name } : null
+}
+
+/** By child, with every one checked. */
+function byChild<T>(x: unknown, one: (item: unknown) => T | null): Record<string, T> | null {
+  if (!isObj(x)) return null
+  const list = listOf(Object.entries(x), MAX_CHILDREN, (e) => {
+    const [row, item] = e as [string, unknown]
+    const ok = seat(row) === null ? null : one(item)
+    return ok === null ? null : ([row, ok] as const)
+  })
+  return list && Object.fromEntries(list)
+}
+
+/** What was last told about a question. */
+function parseRoundPart(x: unknown): RoundPart | null {
+  if (!isObj(x) || !isTime(x.id) || !isCount(x.go) || !isCount(x.sent) || !isCount(x.of) || !isCount(x.kinds)) return null
+  const at = parsePlace(x.at)
+  const held = byChild(x.in, (k) => (isTime(k) ? k : null))
+  const up = maybe(x.up, (u) => (isObj(u) && isSan(u.san) && isCount(u.same) ? { san: u.san, same: u.same } : null))
+  const answer = maybe(x.answer, san)
+  if (!at || !held || up === undefined || answer === undefined) return null
+  return { id: x.id, go: x.go, at, open: x.open === true, in: held, sent: x.sent, of: x.of, kinds: x.kinds, up, answer }
+}
+
+function parseGroupPart(x: unknown): GroupPart | null {
+  if (!isObj(x) || !isId(x.lesson)) return null
+  const seats = listOf(x.seats, MAX_CHILDREN, seat)
+  const turn = maybe(x.turn, child)
+  const round = maybe(x.round, parseRoundPart)
+  return seats && turn !== undefined && round !== undefined ? { lesson: x.lesson, seats, full: x.full === true, turn, round } : null
+}
+
+function parseSaid(x: unknown): Said | null {
+  if (!isObj(x) || !isTime(x.round) || !isTime(x.k) || !isCount(x.sent) || typeof x.why !== 'string') return null
+  const moves = listOf(x.moves, MAX_ANSWERS, san)
+  return moves?.length ? { round: x.round, k: x.k, moves, sent: x.sent, why: cleanWhy(x.why.slice(0, 1000)) } : null
+}
+
+function parseChild(x: unknown): ChildPart | null {
+  if (!isObj(x) || !isId(x.lesson) || !isName(x.name)) return null
+  const answer = maybe(x.answer, parseSaid)
+  return answer === undefined ? null : { lesson: x.lesson, name: x.name, answer }
+}
+
+function parseAnswer(x: unknown): Answer | null {
+  if (!isObj(x) || !isTime(x.k) || !isCount(x.sent) || typeof x.why !== 'string') return null
+  const moves = listOf(x.moves, MAX_ANSWERS, san)
+  const late = x.late === undefined ? [] : listOf(x.late, MAX_ANSWERS, san)
+  if (!moves || !late) return null
+  return { k: x.k, moves, sent: x.sent, why: cleanWhy(x.why.slice(0, 1000)), ...(x.late !== undefined && { late }) }
+}
+
+function parseRound(x: unknown): Round | null {
+  if (!isObj(x) || !isTime(x.id) || !isCount(x.go)) return null
+  const base = parseBoard(x.base)
+  const answers = byChild(x.answers, parseAnswer)
+  const called = listOf(x.called, MAX_CHILDREN, seat)
+  const up = maybe(x.up, seat)
+  const answer = maybe(x.answer, san)
+  const first = maybe(x.first, seat)
+  if (!base || !answers || !called || up === undefined || answer === undefined || first === undefined) return null
+  return { id: x.id, go: x.go, base, open: x.open === true, answers, called, up, answer, first }
+}
+
+/** The group as the coach's device kept it. */
+export function parseGroup(x: unknown): Group | null {
+  if (!isObj(x) || !isId(x.lesson)) return null
+  // (A name that isn't known yet: a device that has just taken the lesson over.)
+  const children = listOf<Child>(x.children, MAX_CHILDREN, (c) => {
+    const row = isObj(c) && c.name === '' ? seat(c.seat) : null
+    return row ? { seat: row, name: '' } : child(c)
+  })
+  const turn = maybe(x.turn, seat)
+  const round = maybe(x.round, parseRound)
+  return children && turn !== undefined && round !== undefined ? { lesson: x.lesson, children, turn, round } : null
+}
+
 /** A message as it should be, or null: only what's known, every part checked. */
 export function parse(raw: unknown): Heard | null {
   if (!isObj(raw) || !isCount(raw.v)) return null
-  if (raw.v > VERSION) return { t: 'newer' }
-  if (raw.t === 'state') return parseState(raw)
-  if (raw.t === 'who') return isId(raw.host) && isEpoch(raw.epoch) ? { v: VERSION, t: 'who', host: raw.host, epoch: raw.epoch } : null
+  if (raw.v > GROUP_VERSION) return { t: 'newer' }
+  const grouped = raw.v === GROUP_VERSION
+  if (raw.t === 'state') return parseState(raw, grouped)
+  if (raw.t === 'who') return !grouped && isId(raw.host) && isEpoch(raw.epoch) ? { v: VERSION, t: 'who', host: raw.host, epoch: raw.epoch } : null
   if (!isId(raw.me)) return null
-  const page: FromPage = { v: VERSION, me: raw.me, own: raw.own === true }
+  const page: FromPage = { v: grouped ? GROUP_VERSION : VERSION, me: raw.me, own: raw.own === true }
   if (raw.t === 'hello') {
     const claim = parseClaim(raw)
-    if (!claim || !isCount(raw.n) || !isCount(raw.seq) || !(raw.pick === null || isSquare(raw.pick))) return null
-    return { ...page, t: 'hello', n: raw.n, ...claim, seq: raw.seq, calling: raw.calling === true, away: raw.away === true, pick: raw.pick, oops: typeof raw.oops === 'string' ? raw.oops.slice(0, 300) : null }
+    const child = grouped ? parseChild(raw.child) : undefined
+    if (!claim || !isCount(raw.n) || !isCount(raw.seq) || !(raw.pick === null || isSquare(raw.pick)) || child === null) return null
+    const hello: HelloMsg = { ...page, t: 'hello', n: raw.n, ...claim, seq: raw.seq, calling: raw.calling === true, away: raw.away === true, pick: raw.pick, oops: typeof raw.oops === 'string' ? raw.oops.slice(0, 300) : null }
+    return child ? { ...hello, child } : hello
   }
   if (raw.t === 'acts') {
-    const list = listOf(raw.list, MAX_ACTS, parseAct)
+    const list = grouped ? null : listOf(raw.list, MAX_ACTS, parseAct)
     return list && { ...page, t: 'acts', list }
   }
   if (raw.t === 'have') {
-    const state = isObj(raw.state) ? parseState(raw.state) : null
+    const state = isObj(raw.state) && (!grouped || raw.state.v === GROUP_VERSION) ? parseState(raw.state, grouped) : null
     return state && isCount(raw.ago) ? { ...page, t: 'have', ago: raw.ago, state } : null
   }
   return null

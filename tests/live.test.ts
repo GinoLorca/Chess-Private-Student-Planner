@@ -1095,7 +1095,7 @@ test('nonsense is as if it never came', () => {
     { v: 1, t: 'acts', me: 'abc', list: 'x' },
   ]
   for (const m of bad) assert.equal(parse(m), null, JSON.stringify(m))
-  assert.deepEqual(parse({ ...good, v: 2 }), { t: 'newer' })
+  assert.deepEqual(parse({ ...good, v: 3 }), { t: 'newer' })
   // One bad item is turned down like any other, and doesn't hold up the ones after it.
   const acts = parse({ v: 1, t: 'acts', me: 'zz', list: [{ n: 1, kind: 'move', san: '???', place: {} }, { n: 2, kind: 'move', san: 'e4', place: { id: coach.view.board.id, at: 0, moves: '' } }] })
   assert(acts && acts.t === 'acts')

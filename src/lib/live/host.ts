@@ -1,6 +1,8 @@
 import type { SolveLook } from '../shareSolve.ts'
 import { hasPlace, isAt, isUntouched, movesOf, placeOf, playMove, resetBoard, stepTo, withMarks, type LiveBoard, type Marks, type Place, type Side, type Who } from './board.ts'
-import { MAX_OVER, MAX_PAGES, VERSION, applyAct, compareClaims, compareStates, type ActsMsg, type Claim, type HaveMsg, type Heard, type HelloMsg, type Msg, type StateMsg, type WhoMsg } from './protocol.ts'
+import * as groups from './group.ts'
+import type { Child, ChildPart, Group, Round, Seat } from './group.ts'
+import { GROUP_VERSION, MAX_OVER, MAX_PAGES, VERSION, applyAct, compareClaims, compareStates, type ActsMsg, type Claim, type HaveMsg, type Heard, type HelloMsg, type Msg, type StateMsg, type WhoMsg } from './protocol.ts'
 
 // ---------------------------------------------------------------------------
 // The coach's side of a live lesson: this device holds the board and says it
@@ -15,6 +17,11 @@ import { MAX_OVER, MAX_PAGES, VERSION, applyAct, compareClaims, compareStates, t
 // moves it from one to another. A device starting up asks first; one that was
 // asleep or cut off asks whether it's still the one before it says a word.
 // One that hears it has been replaced steps back until it's asked again.
+//
+// With a group (group.ts) there are several students on the same board: this
+// device also holds who they are, the question that's open and their answers.
+// Everything about that is behind `group`: with one student, not a word said
+// here is any different.
 //
 // No timers, storage or connection in here: the app calls tick() a couple of
 // times a second and hands over what arrives, and the tests do the same with
@@ -41,6 +48,15 @@ const UNDO_FOR = 30_000
 /** After the end: how long a page that was asleep can still be told. */
 const TELL_THE_END = 10 * 60_000
 
+// In a group everything said goes to everyone, so everyone says less: the
+// pages speak every four seconds, and what they say is answered together.
+/** Nothing heard from a child's page for this long: it isn't there. */
+const CHILD_GONE_AFTER = 12_000
+/** A child in another app is waited for this long. */
+const WAIT_FOR = 60_000
+/** Several who need an answer get one between them, this often at most. */
+const TOGETHER = 500
+
 /**
  * `starting`: finding out whether another device runs the board.
  * `live`: this device runs it.
@@ -60,6 +76,30 @@ export interface HostSave extends Claim {
   replaced: boolean
   /** The coach chose this board and it hadn't gone up yet. */
   chosen: boolean
+  /** A group lesson: the children, the question and their answers. */
+  group?: Group
+}
+
+/** A child as the coach sees them. */
+export interface ChildView extends Child {
+  /** `wait`: this device has only just started up, and hasn't heard them yet. */
+  light: 'here' | 'away' | 'lost' | 'wait'
+  screens: number
+}
+
+/** The group as the coach sees it. The same object until something in it changes. */
+export interface GroupView {
+  lesson: string
+  /** Everyone whose name is known, in the order they came in. */
+  children: ChildView[]
+  /** How many are still at the door, giving their name; and how many came when the group was full, and only watch. */
+  typing: number
+  watching: number
+  turn: Seat | null
+  round: Round | null
+  /** While a question is open, how many have sent their move; then how many moves there are. Of how many. */
+  sent: number
+  of: number
 }
 
 export interface HostView {
@@ -86,12 +126,14 @@ export interface HostView {
   joined: boolean
   /** The other device is answering (in `elsewhere`). */
   otherHere: boolean
-  /** A move that took others off the board, or a fresh start (no label): it can still be undone. */
-  undo: { by: Who; label: string | null } | null
+  /** A move that took others off the board, or a fresh start (no label): it can still be undone. In a group, with the child's name. */
+  undo: { by: Who; label: string | null; name?: string } | null
   /** Trouble the student's page reported. */
   oops: string | null
   /** The student's page is newer than this one: it has to reload. */
   outdated: boolean
+  /** Null with one student. */
+  group: GroupView | null
 }
 
 export interface HostDeps {
@@ -116,6 +158,8 @@ export interface HostStart {
   chosen?: boolean
   /** Extra time to listen for another device first (this page isn't the one that was running the board). */
   patience?: number
+  /** A new lesson with a group: its id. */
+  group?: string
 }
 
 interface Page {
@@ -131,6 +175,10 @@ interface Page {
   deaf: number | null
   pick: string | null
   oops: string | null
+  /** In a group. Since when it has been out of sight; the name it gave for this lesson; the row that name has. */
+  awayAt: number | null
+  name: string | null
+  seat: Seat | null
 }
 
 export function createHost({ me, now, send, save, onChange }: HostDeps, start: HostStart) {
@@ -203,10 +251,18 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
 
   let undo: { board: LiveBoard; at: number; view: NonNullable<HostView['undo']> } | null = null
 
+  // ---------- The group ----------
+  let group: Group | null = saved?.group ?? (start.group ? groups.newGroup(start.group) : null)
+  /** What was last told about it. */
+  let toldGroup = ''
+
   const shown = () => aside ?? board
-  const hears = (p: Page) => since(p.heard) < GONE_AFTER
+  const hears = (p: Page) => since(p.heard) < (group ? CHILD_GONE_AFTER : GONE_AFTER)
   const isHere = (p: Page) => hears(p) && !(p.deaf !== null && since(p.deaf) > DEAF_AFTER)
+  const inFront = (p: Page) => isHere(p) && !p.away
   const somePage = (test: (p: Page) => boolean) => [...pages.values()].some(test)
+  /** The children worth waiting for: here, or in another app for less than a minute. */
+  const present = () => new Set([...pages.values()].flatMap((p) => (p.seat !== null && (inFront(p) || (p.awayAt !== null && since(p.awayAt) < WAIT_FOR)) ? p.seat : [])))
 
   // ---------- Saying things ----------
 
@@ -225,7 +281,7 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
     saidAt = now()
     owed = false
     listed = [...pages].filter(([, p]) => hears(p)).map(([id]) => id)
-    send({
+    const state: StateMsg = {
       v: VERSION,
       t: 'state',
       epoch,
@@ -240,11 +296,15 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
       hears: listed,
       away,
       met,
-    })
+    }
+    if (!group) return send(state)
+    const part = groups.tell(group, present())
+    toldGroup = JSON.stringify(part)
+    send({ ...state, v: GROUP_VERSION, group: part })
   }
   /** To someone who's behind: now, or in a moment if something was said just now (it may be on its way to them). */
   function answer() {
-    if (since(saidAt) >= 200) say()
+    if (since(saidAt) >= (group ? TOGETHER : 200)) say()
     else owed = true
   }
   function ask() {
@@ -256,7 +316,8 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
     keptAt = now()
     // Not this device's board yet: still kept under the claim it was reloaded with.
     const by = epoch ? { epoch, host: me } : { epoch: mine?.epoch ?? 0, host: mine?.host ?? me }
-    save?.({ ...by, over, seq, board, acks, heard, replaced: phase === 'elsewhere', chosen })
+    const all: HostSave = { ...by, over, seq, board, acks, heard, replaced: phase === 'elsewhere', chosen }
+    save?.(group ? { ...all, group } : all)
   }
   /** Something about the board changed: number it, keep it, say it. */
   function changed({ moved = false } = {}) {
@@ -289,6 +350,11 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
     if (from && (!chosen || from.board.id === board.id)) {
       board = from.board
       aside = null
+    }
+    // The group too, unless this is a new lesson; an open question is about this very board.
+    if (group && from?.group && !chosen) {
+      group = groups.carryOver(from.group, board, group)
+      if (group.round?.open) board = group.round.base
     }
     if (latest) {
       over = [...over, ...latest.state.over, latest.state.host]
@@ -413,14 +479,16 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
 
   function hear(m: HelloMsg | ActsMsg | HaveMsg) {
     const t = now()
-    const page: Page = pages.get(m.me) ?? { own: m.own, since: t, heard: t, n: 0, has: { epoch: 0, host: '', seq: 0 }, away: false, deaf: null, pick: null, oops: null }
+    const page: Page = pages.get(m.me) ?? { own: m.own, since: t, heard: t, n: 0, has: { epoch: 0, host: '', seq: 0 }, away: false, deaf: null, pick: null, oops: null, awayAt: null, name: null, seat: null }
     page.heard = t
+    const news = m.t === 'hello' && m.n > page.n
     if (m.t === 'hello' && m.n > page.n) {
       page.n = m.n
       page.has = { epoch: m.epoch, host: m.host, seq: m.seq }
       page.away = m.away
       page.deaf = m.calling ? (page.deaf ?? t) : null
       page.oops = m.oops
+      page.awayAt = m.away ? (page.awayAt ?? t) : null
       // Picked up on the board as it is now, not on one that has changed since.
       page.pick = m.epoch === epoch && m.host === me && m.seq >= movedAt ? m.pick : null
     }
@@ -428,9 +496,38 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
     pages.delete(m.me)
     pages.set(m.me, page)
     if (pages.size > MAX_PAGES) pages.delete(pages.keys().next().value as string)
-    if (page.own) return
+    if (news && m.t === 'hello') sitDown(page, m.child)
+    // (The coach's own look at the page is one of the group once it has a name.)
+    if (page.own && page.seat === null) return
     heard = t
     if (phase === 'starting' || phase === 'live') meet()
+  }
+
+  /** Which child a page is for. */
+  function sitDown(page: Page, child: ChildPart | undefined) {
+    if (!group || phase === 'ended') return
+    const name = child?.lesson === group.lesson ? child.name : null
+    // Said again. (Two screens may write the same name differently: the last one to sit down has it.)
+    if (name !== null && name === page.name && group.children.some((c) => c.seat === page.seat && c.name)) return
+    const had = page.seat
+    page.name = name
+    page.seat = null
+    if (name === null) return
+    // Another name on the same page: the row takes it, unless a second screen still has the old one.
+    const sat = groups.sit(group, name, somePage((p) => p !== page && p.seat === had && inFront(p)) ? null : had, present())
+    page.seat = sat.seat
+    if (sat.group === group) return
+    group = sat.group
+    keep()
+  }
+
+  /** A child's answer: kept here before their page hears that it's in. */
+  function takeAnswer(m: HelloMsg) {
+    const seat = pages.get(m.me)?.seat
+    const next = group && seat && m.child?.answer && phase === 'live' && !mute ? groups.take(group, seat, m.child.answer) : null
+    if (!next) return
+    group = next
+    keep()
   }
 
   /** The student is here: from now on there's one board, the lesson's. */
@@ -448,14 +545,22 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
     if (follows(m)) return
     const same = m.epoch === epoch && m.host === me
     if (phase === 'live' && mute && same) return carryOn()
+    if (same) takeAnswer(m)
     if (m.calling || !same || m.seq !== seq || !listed.includes(m.me)) answer()
-    else if (phase === 'live' && since(saidAt) >= ANSWER_AFTER) say()
+    // An answer that came in, someone who came or went: everyone's told.
+    else if (group && (m.child?.answer || JSON.stringify(groups.tell(group, present())) !== toldGroup)) answer()
+    else if (phase === 'live' && since(saidAt) >= (group ? BEAT : ANSWER_AFTER)) say()
     refresh()
   }
 
   function onActs(m: ActsMsg) {
     hear(m)
     if (phase !== 'live' || mute) return refresh()
+    const seat = pages.get(m.me)?.seat ?? null
+    // A page that hasn't said whose it is says this again once it has.
+    if (group && seat === null) return refresh()
+    // In a group only the child at the board may do anything on it, and nobody while a question is open: from anyone else it's turned down.
+    const may = !group || (seat === group.turn && !group.round?.open)
     const fresh = m.list.filter((a) => a.n > (acks[m.me] ?? 0)).sort((a, b) => a.n - b.n)
     if (!fresh.length) {
       // Already dealt with; the page hasn't heard. Say so again.
@@ -465,7 +570,7 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
     const before = shown()
     for (const act of fresh) {
       const was = shown()
-      const next = applyAct(was, act)
+      const next = may ? applyAct(was, act) : was
       if (act.kind === 'move') remember(was, next, 'student')
       put(next)
       acks = { ...acks, [m.me]: act.n }
@@ -538,7 +643,7 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
         else if (phase === 'live') carryOn()
         else claim()
       } else if (phase === 'live') {
-        if (owed || since(saidAt) >= BEAT) say()
+        if ((owed && (!group || since(saidAt) >= TOGETHER / 2)) || since(saidAt) >= BEAT) say()
       } else if (phase === 'ended' && (owed || repeats > 0) && since(saidAt) >= 300) {
         repeats = Math.max(0, repeats - 1)
         say()
@@ -551,6 +656,8 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
   }
 
   const canChange = () => phase === 'live' || phase === 'starting'
+  /** While a question is open the board stands still, for the coach too; what's drawn on it is a hint. */
+  const canMove = () => canChange() && !group?.round?.open
   /** The board after something was done on it: the lesson's, or while the student isn't there yet, this screen's. */
   function put(next: LiveBoard) {
     if (next === shown()) return
@@ -561,7 +668,25 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
   /** `after` lacks moves that `before` had: they can be brought back for a while. */
   function remember(before: LiveBoard, after: LiveBoard, by: Who) {
     if (before === after || before.sans.every((san, i) => after.sans[i] === san)) return
-    undo = { board: before, at: now(), view: { by, label: movesOf(after)[after.at - 1]?.label ?? '' } }
+    const name = by === 'student' && group?.children.find((c) => c.seat === group?.turn)?.name
+    undo = { board: before, at: now(), view: { by, label: movesOf(after)[after.at - 1]?.label ?? '', ...(name && { name }) } }
+  }
+
+  /** What the coach does with the group: done, kept and told; or false when it can't be done now. */
+  function withGroup(todo: (group: Group, board: LiveBoard) => { group: Group; board: LiveBoard } | null): boolean {
+    const done = group && phase === 'live' ? todo(group, shown()) : null
+    if (!group || !done) return false
+    const moved = done.board !== shown()
+    // There's a way back from each of these already. (The pieces to someone else, and nothing more, leaves the undo as it is.)
+    if (moved || done.group.round !== group.round) undo = null
+    group = done.group
+    if (moved) {
+      aside = null
+      board = done.board
+    }
+    // A piece a child had in hand is back in its place, whatever came.
+    changed({ moved: true })
+    return true
   }
 
   /** The lesson is over. `there`: ended on another device, which tells the student. */
@@ -575,6 +700,7 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
     undo = null
     taking = null
     mute = false
+    if (group) group = { ...group, turn: null, round: null }
     number()
     if (!nothingToTell) say()
     refresh()
@@ -587,7 +713,7 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
     /** A move by the coach, on the board as they saw it: turned down if that has changed since. */
     play: (san: string, place: Place = placeOf(shown())) => {
       const before = shown()
-      const after = canChange() && isAt(before, place) ? playMove(before, san) : null
+      const after = canMove() && isAt(before, place) ? playMove(before, san) : null
       if (!after) return false
       remember(before, after, 'coach')
       put(after)
@@ -597,7 +723,7 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
     /** Along the moves already played, for both. */
     step: (at: number) => {
       const after = stepTo(shown(), at)
-      if (!canChange() || after === shown()) return false
+      if (!canMove() || after === shown()) return false
       put(after)
       changed({ moved: true })
       return true
@@ -605,7 +731,7 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
     /** The position afresh: moves and drawings gone. */
     reset: () => {
       const before = shown()
-      if (!canChange() || isUntouched(before)) return false
+      if (!canMove() || isUntouched(before)) return false
       undo = { board: before, at: now(), view: { by: 'coach', label: null } }
       aside = null
       board = resetBoard(board)
@@ -614,7 +740,7 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
     },
     /** Take back the last change that wiped moves off the board. */
     undo: () => {
-      if (!undo || !canChange()) return false
+      if (!undo || !canMove()) return false
       put({ ...undo.board, side: board.side })
       undo = null
       changed({ moved: true })
@@ -624,6 +750,7 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
     show: (next: LiveBoard) => {
       const before = shown()
       if (!canChange() || next === before) return false
+      if (group) group = groups.moveOn(group, before, next)
       board = next
       aside = null
       undo = null
@@ -633,7 +760,7 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
     },
     /** The student's colour. */
     side: (side: Side) => {
-      if (!canChange() || side === board.side) return false
+      if (!canMove() || side === board.side) return false
       board = { ...board, side }
       if (aside) aside = { ...aside, side }
       changed()
@@ -645,9 +772,23 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
       // Drawn on a part of the lesson's board, the student will see it when they come.
       if (hasPlace(board, place)) board = withMarks(board, 'coach', place.at, patch)
       if (aside) aside = withMarks(aside, 'coach', place.at, patch)
+      if (group) group = groups.drawn(group, board)
       changed()
       return true
     },
+
+    // With a group. Each returns false when it can't be done now.
+    /** "Ask for a move", on the board as it stands. */
+    ask: () => withGroup((g, on) => groups.ask(g, on, now(), present())),
+    /** "Time's up." */
+    stop: () => withGroup(groups.stop),
+    /** The same question once more. */
+    again: () => withGroup(groups.again),
+    /** To a child: the pieces, and going round the group their move on the board. Null: back to the coach. */
+    call: (seat: Seat | null) => withGroup((g, on) => groups.call(g, on, seat)),
+    /** The recorded answer, on everyone's board. */
+    reveal: (san: string) => withGroup((g, on) => groups.reveal(g, on, san)),
+
     look: (next: SolveLook) => {
       if (JSON.stringify(next) === JSON.stringify(look)) return
       look = next
@@ -686,9 +827,36 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
     return missed !== undefined && since(Math.max(missed, speaksSince, p.since)) > BEHIND_AFTER
   }
 
+  let seenGroup: GroupView | null = null
+  function groupView(): GroupView | null {
+    if (!group) return null
+    const all = [...pages.values()]
+    const strangers = all.filter((p) => !p.own && p.seat === null && inFront(p))
+    const lightOf = (theirs: Page[]): ChildView['light'] => {
+      if (theirs.some(inFront)) return 'here'
+      if (theirs.at(-1)?.away) return 'away'
+      return !theirs.length && (phase === 'starting' || since(speaksSince) < 2 * BEAT) ? 'wait' : 'lost'
+    }
+    const next: GroupView = {
+      lesson: group.lesson,
+      children: group.children.flatMap((c) => {
+        const theirs = all.filter((p) => p.seat === c.seat)
+        return c.name ? { ...c, light: lightOf(theirs), screens: theirs.filter(inFront).length } : []
+      }),
+      typing: strangers.filter((p) => p.name === null).length,
+      watching: strangers.filter((p) => p.name !== null).length,
+      turn: group.turn,
+      round: group.round,
+      ...groups.countIn(group, present()),
+    }
+    const plain = (g: GroupView | null) => JSON.stringify({ ...g, round: null })
+    if (!seenGroup || seenGroup.round !== next.round || plain(seenGroup) !== plain(next)) seenGroup = next
+    return seenGroup
+  }
+
   function snapshot(): HostView {
-    const theirs = [...pages.values()].filter((p) => !p.own)
-    const here = theirs.filter((p) => isHere(p) && !p.away)
+    const theirs = [...pages.values()].filter((p) => !p.own || p.seat !== null)
+    const here = theirs.filter(inFront)
     return {
       phase,
       taking: taking !== null,
@@ -699,13 +867,15 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
       student: here.length ? 'here' : theirs.at(-1)?.away ? 'away' : heard !== null ? 'lost' : 'none',
       studentHeard: heard,
       screens: here.length,
-      behind: phase === 'live' && !mute && here.some(isBehind),
-      preview: somePage((p) => p.own && isHere(p)),
+      // (A group's pages speak too seldom to tell.)
+      behind: !group && phase === 'live' && !mute && here.some(isBehind),
+      preview: somePage((p) => p.own && p.seat === null && isHere(p)),
       joined: joined && !mute,
       otherHere: phase === 'elsewhere' && since(otherHeard) < GONE_AFTER,
       undo: undo?.view ?? null,
       oops: here.findLast((p) => p.oops)?.oops ?? null,
       outdated,
+      group: groupView(),
     }
   }
   let view = snapshot()

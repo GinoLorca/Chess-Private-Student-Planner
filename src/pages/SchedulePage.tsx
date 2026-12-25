@@ -627,7 +627,12 @@ export function SchedulePage() {
   // This week's ledger is this month's; any other week goes to the month holding most of it.
   const month = start === weekStart(today) ? today.slice(0, 7) : monthOfWeek(start)
   const payments = new Map((paymentsQ.data ?? []).map((p) => [p.lesson_key, p.amount]))
-  const payRow = new Map((paymentsQ.data ?? []).map((p) => [p.lesson_key, p.id]))
+  const payRow = new Map((paymentsQ.data ?? []).map((p) => [p.lesson_key, p]))
+  /** A tick taken away: its own row, whose it is, and when it was tapped (lib/queries). */
+  const untick = (key: string) => {
+    const p = payRow.get(key)
+    pay.unpaid.mutate({ lesson_key: key, id: p?.id, student_id: p?.student_id, at: new Date().toISOString() })
+  }
   const paidOn = new Map((paymentsQ.data ?? []).map((p) => [p.lesson_key, p.paid_on]))
   // The ledger's owed figures count the same lessons as the Owed card; the month keeps private folders out, as the week does.
   const weekTally = tally(occurrences, rates, now, payments, owed?.keys)
@@ -653,13 +658,13 @@ export function SchedulePage() {
   const togglePaid = (o: Occurrence) => {
     const key = payKey(o)
     if (!key) return
-    if (payments.has(key)) pay.unpaid.mutate({ lesson_key: key, id: payRow.get(key), at: new Date().toISOString() })
+    if (payments.has(key)) untick(key)
     else pay.paid.mutate({ student_id: o.studentId, lesson_key: key, lesson_date: o.date, amount: lessonFee(o, rates.get(o.studentId)), paid_on: todayIso() })
   }
   /** One owed lesson marked paid (or, ticked by mistake, back to owed). */
   const toggleOwed = (l: OwedLesson) => {
     if (payments.has(l.key)) {
-      pay.unpaid.mutate({ lesson_key: l.key, id: payRow.get(l.key), at: new Date().toISOString() })
+      untick(l.key)
       return
     }
     setTicked((t) => new Map(t).set(l.key, l))

@@ -860,12 +860,16 @@ export async function markPaid(input: PaymentInput) {
   save()
 }
 
-export async function markUnpaid(lessonKey: string, row?: { id: string; at?: string }) {
+export async function markUnpaid(lessonKey: string, row?: { id: string; student_id?: string; at?: string }) {
   const store = db()
   const list = store.payments ?? []
   const own = row ? list.some((p) => p.id === row.id) : false
   store.payments = list.filter((p) =>
-    !row ? p.lesson_key !== lessonKey : own ? p.id !== row.id : !(row.at && p.lesson_key === lessonKey && p.created_at <= row.at),
+    !row
+      ? p.lesson_key !== lessonKey
+      : own
+        ? p.id !== row.id
+        : !(row.at && row.student_id && p.lesson_key === lessonKey && p.student_id === row.student_id && p.created_at <= row.at),
   )
   save()
 }

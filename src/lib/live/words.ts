@@ -43,6 +43,15 @@ export function onTheBoard(board: LiveBoard, fresh: boolean): Words {
 
 // ---------- In a group ----------
 
+/** Where a sentence starts. */
+export const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+
+/** "3 of 5 are in", on the coach's screen and the children's. */
+export function areIn(sent: number, of: number): string {
+  if (sent < of || of < 2) return `${sent} of ${of} ${sent === 1 ? 'is' : 'are'} in`
+  return of === 2 ? 'both are in' : `all ${of} are in`
+}
+
 /** Always two lines, so the board under it never jumps. */
 export interface ChildWords extends Words {
   more: string
@@ -121,7 +130,7 @@ function asked(view: VisitView, { who, round, move, sent, isIn, elsewhere }: Gue
   if (move === null || now.changing) return say(`Your turn, ${who!.name}!`, `${colour(turnOf(board).turn)} to move. What would you play?`)
   if (!sent) return go > 1 && !now.placed ? say(`Another go, ${who!.name}!`, `Keep ${move} or change it.`) : say(`Your move: ${move}`, 'Only your coach sees it for now.')
   if (!isIn && (now.late || trouble)) return say('On its way…', 'Keep this page open.')
-  return say(!isIn || of < 2 ? 'Sent!' : count < of ? `Sent! ${count} of ${of} are in.` : `Sent! All ${of} are in.`, 'You can still change it.')
+  return say(!isIn || of < 2 ? 'Sent!' : `Sent! ${upper(areIn(count, of))}.`, 'You can still change it.')
 }
 
 function down({ phase, coachAway }: VisitView, back: boolean, isIn: boolean): { tone: Words['tone']; more: string | null } {

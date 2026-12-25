@@ -42,6 +42,8 @@ interface MoveBoardProps {
     movesFirst?: boolean
     /** Drawn above the pieces, below the arrows. */
     overlay?: ReactNode
+    /** It stands still for a while (the group is choosing a move): it can be drawn on, but a piece in hand is put down. */
+    still?: boolean
   }
 }
 
@@ -80,8 +82,9 @@ export function MoveBoard({
     setDrag(null)
     setPromotion(null)
   }
-  // Only to look at from now on: what was picked up is put down.
-  const still = noDrawing && disabled === true
+  // Only to look at from now on, or standing still: what was picked up is put down.
+  const looking = noDrawing && disabled === true
+  const still = looking || shared?.still === true
   if (still && (selected || drag || promotion)) {
     setSelected(null)
     setDrag(null)
@@ -288,7 +291,7 @@ export function MoveBoard({
         glyph={glyph}
         selected={draw.from}
         hiddenSquares={drag ? [drag.from] : undefined}
-        interactive={!still}
+        interactive={!looking}
         onPointerDown={onPointerDown}
         onContextMenu={draw.onContextMenu}
         overlay={

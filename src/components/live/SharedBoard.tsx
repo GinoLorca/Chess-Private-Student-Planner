@@ -23,6 +23,7 @@ interface Props {
   onPick?: (square: string | null) => void
   /** Drawing with a finger, no resting first. */
   drawAtOnce?: boolean
+  /** No moves on it. (The coach's, while the group is choosing one.) */
   disabled?: boolean
   /** Pieces only; with `disabled` it's just to look at (a child in a group whose turn it isn't). */
   noDrawing?: boolean
@@ -92,6 +93,7 @@ function Board({ board, who, orientation, onPlay, onMarks, picked, onPick, drawA
           drawAtOnce,
           movesFirst: who === 'student',
           overlay: picked ? <PickOverlay fen={fen} square={picked} orientation={orientation} /> : null,
+          still: disabled && who === 'coach',
         }}
       />
     </div>

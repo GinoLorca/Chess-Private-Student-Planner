@@ -1,5 +1,6 @@
 import { live } from '../../lib/live'
 import { marksAt, movesOf, type Marks } from '../../lib/live/board'
+import { namesOf } from '../../lib/live/names'
 import { livePosition, type LessonPlace } from '../../lib/live/positions'
 import { andHold } from '../../lib/holdTaps'
 import type { Puzzle } from '../../types/domain'
@@ -7,7 +8,6 @@ import { useLiveInfo, useLiveView } from '../../hooks/useLive'
 import { PaperCard } from '../lesson/Folder'
 import { Button } from '../ui/Button'
 import { ChevronLeft } from '../ui/Icons'
-import { firstName } from './LiveLight'
 
 /** Where the coach's own board stands: the moves that lead there from the position's start, the last one's name, and what they drew. */
 export interface OwnLook {
@@ -28,7 +28,7 @@ export function PrivateCard({ puzzle, place, look, onBack, className }: { puzzle
   const info = useLiveInfo()
   const view = useLiveView()
   if (!info || info.phase === 'elsewhere') return null
-  const name = firstName(info.student.name)
+  const { who, Who } = namesOf(info)
   const at = info.at?.key === puzzle.id ? info.at : null
   // Put up from after a move that couldn't be played: the position itself is still to be sent.
   const later = at !== null && at.step > 0
@@ -48,33 +48,52 @@ export function PrivateCard({ puzzle, place, look, onBack, className }: { puzzle
     live.marks({ arrows: [...mine.arrows, ...arrows], highlights: [...mine.highlights, ...highlights] })
   }
   const stepped = look.moves !== null && look.moves.length > 0
+  if (view?.group?.round?.open) {
+    // The question goes on meanwhile. Sending anything ends it: that's never the button to press first, and no answer goes by accident.
+    const where = info.at?.href.startsWith(`/students/${place.studentId}/lessons/${place.lessonPlanId}/`) ? info.at.name.replace(/^Lesson \d+, /, '') : info.at?.name
+    return (
+      <PaperCard className={className}>
+        <div className="space-y-2 p-3">
+          <p className="px-1 text-[14px] text-ink-2">Only you see this. The question {where && !at ? `on ${where} ` : ''}is still open.</p>
+          <Button variant="primary" size="lg" block icon={<ChevronLeft size={18} />} onClick={andHold(onBack)}>
+            Back to {who}’s board
+          </Button>
+          {!at && (
+            <Button block title="It ends the question" onClick={andHold(send)}>
+              Send #{place.position} to {who}
+            </Button>
+          )}
+        </div>
+      </PaperCard>
+    )
+  }
   return (
     <PaperCard className={className}>
       <div className="space-y-2 p-3">
         <p className="px-1 text-[14px] text-ink-2">
-          Only you see this. {name} has {same ? 'the shared board' : at ? 'this position as it was' : (info.at?.name ?? 'another position')}
+          Only you see this. {Who} has {same ? 'the shared board' : at ? 'this position as it was' : (info.at?.name ?? 'another position')}
           {last ? `, after ${last.label}` : ''}.
         </p>
         {same ? (
           <Button variant="primary" size="lg" block icon={<ChevronLeft size={18} />} onClick={andHold(onBack)}>
-            Back to {name}’s board
+            Back to {who}’s board
           </Button>
         ) : (
           <Button variant="primary" size="lg" block onClick={andHold(send)}>
-            Send #{place.position} to {name}
+            Send #{place.position} to {who}
           </Button>
         )}
         <div className="flex flex-wrap gap-2">
           {stepped && (
             <Button className="min-w-0 flex-1" onClick={andHold(() => look.moves && send(look.moves))}>
               <span className="truncate">
-                Show {name} up to {look.upTo}
+                Show {who} up to {look.upTo}
               </span>
             </Button>
           )}
           {!same && (
             <Button className="flex-1" icon={<ChevronLeft size={18} />} onClick={andHold(onBack)}>
-              Back to {name}’s board
+              Back to {who}’s board
             </Button>
           )}
           {later && (

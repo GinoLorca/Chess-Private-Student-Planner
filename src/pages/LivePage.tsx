@@ -1,12 +1,16 @@
 import { useState } from 'react'
+import clsx from 'clsx'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { live } from '../lib/live'
+import { namesOf } from '../lib/live/names'
 import { useLiveInfo, useLiveView } from '../hooks/useLive'
 import { useDrawMode } from '../hooks/useDrawMode'
 import { useFlipOf } from '../hooks/useFlip'
 import { useClicker } from '../hooks/useClicker'
+import { useGroupKeys } from '../hooks/useGroupKeys'
+import { PressAgainToStop } from '../components/live/CoachParts'
+import { GroupCard } from '../components/live/GroupCard'
 import { LinkSheet } from '../components/live/LinkSheet'
-import { firstName } from '../components/live/LiveLight'
 import { LiveRow } from '../components/live/LiveRow'
 import { SharedBoard } from '../components/live/SharedBoard'
 import { SharedCard } from '../components/live/SharedCard'
@@ -26,8 +30,10 @@ export function LivePage() {
   const board = view?.board
   const [flipped, flip] = useFlipOf(board?.id ?? '')
   const [drawing, toggleDrawing] = useDrawMode(board?.id)
+  const groupKeys = useGroupKeys()
   useClicker({
-    next: () => board && live.step(board.at + 1),
+    // Along the moves; then, with a group, on round it.
+    next: () => board && (board.at < board.sans.length ? live.step(board.at + 1) : groupKeys.forward()),
     prev: () => board && live.step(board.at - 1),
     exit: () => navigate('/'),
   })
@@ -46,10 +52,21 @@ export function LivePage() {
         </div>
       </header>
       <main className="mx-auto grid w-full max-w-7xl flex-1 grid-cols-1 content-start gap-4 px-4 pt-4 pb-10 lg:grid-cols-[minmax(0,1.25fr)_minmax(320px,0.75fr)] lg:items-start">
-        <div className="mx-auto w-full max-w-[min(736px,calc(100svh-120px))] min-w-0">
-          <SharedBoard board={board} who="coach" orientation={facing} onPlay={live.play} onMarks={live.marks} picked={view.studentPick} drawAtOnce={drawing} className="shadow-float" />
+        <div className={clsx('mx-auto w-full max-w-[min(736px,calc(100svh-120px))] min-w-0', info.group && 'max-lg:max-w-[max(17.5rem,min(736px,calc(100svh-350px)))]')}>
+          <SharedBoard
+            board={board}
+            who="coach"
+            orientation={facing}
+            onPlay={live.play}
+            onMarks={live.marks}
+            picked={view.studentPick}
+            drawAtOnce={drawing}
+            disabled={view.group?.round?.open}
+            className="shadow-float"
+          />
         </div>
-        <div>
+        <div className="min-w-0">
+          {info.group && <GroupCard onLink={() => setLink(true)} className="mb-3" />}
           <SharedCard drawing={drawing} onDraw={toggleDrawing} />
           <div className="wall-plate mt-3 flex flex-wrap items-center gap-x-4 px-1 text-[14px] text-on-bg-2">
             {info.at ? (
@@ -57,7 +74,7 @@ export function LivePage() {
                 Open {info.at.name}
               </Link>
             ) : (
-              <span className="py-2">This position isn’t on this device: here’s {firstName(info.student.name)}’s board by itself.</span>
+              <span className="py-2">This position isn’t on this device: here’s {namesOf(info).who}’s board by itself.</span>
             )}
             <button type="button" onClick={flip} className="py-2 font-semibold text-on-bg">
               Flip my board
@@ -65,6 +82,7 @@ export function LivePage() {
           </div>
         </div>
       </main>
+      <PressAgainToStop asked={groupKeys.asked} />
       <LinkSheet open={link} onClose={() => setLink(false)} />
     </div>
   )

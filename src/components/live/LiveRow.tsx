@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react'
 import clsx from 'clsx'
 import type { Student } from '../../types/domain'
 import { live } from '../../lib/live'
+import { firstName, namesOf } from '../../lib/live/names'
 import { knownRoom, roomFor } from '../../lib/live/room'
-import type { LivePosition, LiveStudent } from '../../lib/live/session'
+import { GROUP, type LivePosition, type LiveStudent } from '../../lib/live/session'
 import { andHold } from '../../lib/holdTaps'
 import { isTeach } from '../../lib/teach'
 import { useStudents } from '../../lib/queries'
@@ -12,9 +13,9 @@ import { useLiveInfo, useLiveView } from '../../hooks/useLive'
 import { ActionSheet } from '../ui/ActionSheet'
 import { Button } from '../ui/Button'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
-import { LiveLight, firstName } from './LiveLight'
+import { LiveLight } from './LiveLight'
 
-/** Starts a live lesson with this folder's student on the position that's up; from a Teach folder it asks who with. */
+/** Starts a live lesson with this folder's student on the position that's up; from a Teach folder it asks who with: a group, or one of the students. */
 export function GoLiveButton({ student, position, onLive }: { student: Student; position: () => LivePosition; onLive: () => void }) {
   const { session } = useAuth()
   const coach = session?.user.id ?? ''
@@ -25,7 +26,7 @@ export function GoLiveButton({ student, position, onLive }: { student: Student; 
   const teach = isTeach(student)
   // Worked out beforehand, so the lesson starts within the tap.
   useEffect(() => {
-    if (coach && !teach) void roomFor(coach, student.id)
+    if (coach) void roomFor(coach, teach ? GROUP.id : student.id)
   }, [coach, teach, student.id])
 
   const start = async ({ id, name }: LiveStudent) => {
@@ -43,11 +44,16 @@ export function GoLiveButton({ student, position, onLive }: { student: Student; 
       <Button variant="primary" size="sm" onClick={press} title="Share this board with your student over a link, live">
         {info ? `Go live with ${firstName(student.name)}` : 'Go live'}
       </Button>
-      <ActionSheet open={asking === 'who'} onClose={() => setAsking(null)} title="Go live with" items={students.map((s) => ({ label: s.name, onSelect: () => void start(s) }))} />
+      <ActionSheet
+        open={asking === 'who'}
+        onClose={() => setAsking(null)}
+        title="Go live with"
+        items={[{ label: 'A group (one link for everyone)', onSelect: () => void start(GROUP) }, ...students.map((s) => ({ label: s.name, onSelect: () => void start(s) }))]}
+      />
       <ConfirmDialog
         open={asking === 'sure'}
-        title={`End the lesson with ${firstName(info?.student.name ?? '')}?`}
-        body={`${view?.student === 'here' ? 'They’re still there. ' : ''}Going live with ${firstName(student.name)} ends their lesson and closes their board.`}
+        title={info?.group ? 'End the group lesson?' : `End the lesson with ${firstName(info?.student.name ?? '')}?`}
+        body={`${view?.student === 'here' ? 'They’re still there. ' : ''}Going live with ${firstName(student.name)} ends ${info?.group ? 'the group lesson and closes everyone’s board' : 'their lesson and closes their board'}.`}
         confirmLabel={`Go live with ${firstName(student.name)}`}
         onConfirm={() => start(student)}
         onClose={() => setAsking(null)}
@@ -80,11 +86,11 @@ export function LiveRow({
   const info = useLiveInfo()
   const [ending, setEnding] = useState(false)
   if (!info) return null
-  const name = firstName(info.student.name)
+  const { who, Who } = namesOf(info)
   const half = 'h-9 rounded-lg px-2.5 text-[13px] font-semibold whitespace-nowrap transition'
   return (
     <div className={clsx('h-11 items-center gap-2', className)}>
-      <button type="button" onClick={onLink} title={`${name}’s link`} className="flex h-11 min-w-0 items-center text-on-bg">
+      <button type="button" onClick={onLink} title={`${Who}’s link`} className="flex h-11 min-w-0 items-center text-on-bg">
         <LiveLight />
       </button>
       <span className="flex-1" />
@@ -102,7 +108,7 @@ export function LiveRow({
           {/* (No room for it beside the light on a phone: there the lesson that's on is ended first.) */}
           {goLive && <span className="contents max-sm:hidden">{goLive}</span>}
           {onShared && (
-            <div role="group" aria-label={`What ${name} sees`} className="flex shrink-0 rounded-xl bg-surface-2 p-0.5">
+            <div role="group" aria-label={`What ${who} sees`} className="flex shrink-0 rounded-xl bg-surface-2 p-0.5">
               <button type="button" aria-pressed={seen} onClick={onShared} className={clsx(half, seen ? 'bg-[#2e7d46] text-white' : 'text-ink')}>
                 Shared
               </button>
@@ -127,8 +133,8 @@ export function EndLesson({ open, onClose }: { open: boolean; onClose: () => voi
   return (
     <ConfirmDialog
       open={open && info !== null}
-      title={`End the lesson with ${name}?`}
-      body={`${name}’s board closes. Their link works again the next time you go live.`}
+      title={info?.group ? 'End the group lesson?' : `End the lesson with ${name}?`}
+      body={info?.group ? 'Everyone’s board closes. The link works again next time.' : `${name}’s board closes. Their link works again the next time you go live.`}
       confirmLabel="End lesson"
       onConfirm={live.end}
       onClose={onClose}

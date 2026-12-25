@@ -2,8 +2,9 @@ import { useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { LessonBundle } from '../lib/data'
 import { live } from '../lib/live'
+import { groupEars } from '../lib/live/coachWords'
 import { findPosition } from '../lib/live/positions'
-import { playArrival } from '../analysis/sound'
+import { playAllIn, playArrival } from '../analysis/sound'
 import { useLiveInfo } from '../hooks/useLive'
 import { useWakeLock } from '../hooks/useWakeLock'
 import { useVisuals } from '../state/PieceSetContext'
@@ -36,12 +37,27 @@ export function LiveKeeper({ loadScreens }: { loadScreens: () => void }) {
   return <LiveStrip />
 }
 
-/** Heard as well as seen: the student is here, or has dropped out. (Looking at another app for a moment isn't leaving.) */
+/** Heard as well as seen: the student is here, or has dropped out. (Looking at another app for a moment isn't leaving.) In a group, also that everyone's move is in. */
 function useArrivals(on: boolean) {
   useEffect(() => {
     if (!on) return
     let was = live.view()?.student
+    let group = live.view()?.group ?? null
+    let hear = group && groupEars(group)
     return live.subscribe(() => {
+      const next = live.view()?.group ?? null
+      if (next) {
+        if (next === group) return
+        // (Another group lesson, straight after this one.)
+        if (!hear || next.lesson !== group?.lesson) hear = groupEars(next)
+        else {
+          const heard = hear(next, performance.now())
+          if (heard === 'in') playAllIn()
+          else if (heard) playArrival(heard === 'here')
+        }
+        group = next
+        return
+      }
       const now = live.view()?.student
       if (now === undefined || now === was) return
       if (now === 'here' && was !== 'away') playArrival(true)

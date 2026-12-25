@@ -35,14 +35,19 @@ import { live } from '../lib/live'
 import { fenOf, movesOf, turnOf } from '../lib/live/board'
 import { livePosition, positionId, showLevelOf, type LessonPlace } from '../lib/live/positions'
 import type { LiveInfo, LivePosition } from '../lib/live/session'
-import { useLiveInfo, useLiveView } from '../hooks/useLive'
+import { answerOn } from '../lib/live/answer'
+import { namesOf } from '../lib/live/names'
+import { isAsking, useLiveInfo, useLiveView } from '../hooks/useLive'
+import { useGroupKeys } from '../hooks/useGroupKeys'
+import { useSeen } from '../hooks/useLiveStatus'
 import { GoLiveButton, LiveRow } from '../components/live/LiveRow'
 import { LinkSheet } from '../components/live/LinkSheet'
 import { ThemeSheet } from '../components/live/ThemeSheet'
 import { SharedBoard } from '../components/live/SharedBoard'
-import { SharedCard, answerOn } from '../components/live/SharedCard'
+import { SharedCard } from '../components/live/SharedCard'
+import { GroupCard } from '../components/live/GroupCard'
+import { PressAgain, PressAgainToStop } from '../components/live/CoachParts'
 import { PrivateCard, type OwnLook } from '../components/live/PrivateCard'
-import { firstName, useLiveStatus } from '../components/live/LiveLight'
 import { ActionSheet } from '../components/ui/ActionSheet'
 import { dialogUp } from '../lib/clicker'
 import { ArrowProfileLabel } from '../components/board/ArrowProfileLabel'
@@ -169,8 +174,8 @@ function LessonView({ mode }: { mode: Mode }) {
   const go = (next: number) => {
     if (next < 0 || next >= items.length) return
     turnTo(next)
-    // On the shared board the student goes along; from the coach's own board it's a look around.
-    if (shared) live.share(liveAt(next))
+    // On the shared board the student goes along; from the coach's own board, or while the group is choosing a move, it's a look around.
+    if (shared && !isAsking()) live.share(liveAt(next))
     else if (running) live.justMe(true)
   }
   // On the shared board a clicker or arrow key has to be pressed again to change the position: it changes for the student too.
@@ -181,7 +186,10 @@ function LessonView({ mode }: { mode: Mode }) {
     return () => window.clearTimeout(t)
   }, [asked])
   const again = shared && asked && asked.to !== index ? asked.to : null
+  const groupKeys = useGroupKeys()
   const turnByKey = (dir: 1 | -1) => {
+    // With a group the forward button first goes round it; while a question is open the other one does nothing.
+    if (shared && ((dir === 1 && groupKeys.forward()) || isAsking())) return
     const to = index + dir
     if (shared && again !== to) {
       if (to >= 0 && to < items.length) setAsked({ to })
@@ -282,7 +290,7 @@ function LessonView({ mode }: { mode: Mode }) {
               place: placeOf(index),
               onShared: toShared,
               onSheet: setSheet,
-              onLevel: (key) => shared && live.share(liveAt(index, key)),
+              onLevel: (key) => shared && (isAsking() ? live.justMe(true) : live.share(liveAt(index, key))),
             }
           : undefined
       }
@@ -375,11 +383,8 @@ function LessonView({ mode }: { mode: Mode }) {
         )}
       </main>
 
-      {again !== null && (
-        <p role="status" className="pointer-events-none fixed inset-x-0 bottom-24 z-30 flex justify-center px-4">
-          <span className="rounded-full bg-ink px-4 py-2 text-[15px] font-semibold text-bg shadow-float">Press again for #{again + 1}</span>
-        </p>
-      )}
+      {again !== null && <PressAgain> for #{again + 1}</PressAgain>}
+      {shared && <PressAgainToStop asked={groupKeys.asked} />}
 
       <nav className={clsx('page-header pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-line bg-bg/90 backdrop-blur-md', solo && 'hidden')}>
         <div className="mx-auto flex max-w-7xl items-center gap-2 px-3 py-2">
@@ -513,7 +518,7 @@ function PuzzleView({
   const view = useLiveView()
   const board = view?.board
   // The tab above the board says so only while the light does.
-  const seen = useLiveStatus()?.tone === 'good'
+  const seen = useSeen()
   const onBoard = shared && board ? answerOn(board, steps, Math.min(shared.step, steps.length - 1)) : null
   if (onBoard && onBoard.at !== step) setStep(onBoard.at)
   const [fingerDraws, toggleFingerDraws] = useDrawMode(board?.id)
@@ -728,7 +733,25 @@ function PuzzleView({
   })
   const deconstruct = `/students/${studentId}/lessons/${lessonPlanId}/puzzles/${puzzle.id}/deconstruct`
   const [menu, setMenu] = useState(false)
-  const student = onAir ? firstName(onAir.info.student.name) : ''
+  const { who, Who } = onAir ? namesOf(onAir.info) : { who: '', Who: '' }
+  // With a group: their card, over the one for the board. The question to read out is on it as long as this is the
+  // position they have (and there's no card of its own for it then).
+  const group = onAir?.info.group === true
+  const theirs = group && onAir?.info.at?.key === puzzle.id ? onAir.info.at : null
+  const ask = effectiveQuizPrompt(puzzle, sectionTitle)
+  const asking = view?.group?.round?.open === true
+  const card = (className?: string) =>
+    onAir &&
+    (shared ? (
+      <SharedCard
+        position={{ puzzle, steps, place: onAir.place, step: Math.min(shared.step, steps.length - 1), hidden: notesHidden }}
+        drawing={fingerDraws}
+        onDraw={toggleFingerDraws}
+        className={className}
+      />
+    ) : (
+      <PrivateCard puzzle={puzzle} place={onAir.place} look={ownLook()} onBack={onAir.onShared} className={className} />
+    ))
 
   return (
     <div
@@ -746,12 +769,13 @@ function PuzzleView({
         className={clsx(
           'mx-auto w-full min-w-0 [--board-max:736px] [--board-reserve:236px] lg:row-span-2 lg:[--board-reserve:200px] pointer-fine:[--board-max:640px] pointer-fine:lg:[--board-reserve:236px]',
           // The live board's buttons go under it: above the bar at the bottom too, unless that makes the board too small to play on.
-          onAir && 'max-lg:[--controls:64px]',
+          // (With a group: the question, the big button and six names, two to a line.)
+          onAir && (group ? 'max-lg:[--controls:294px] max-lg:[--least:17.5rem]' : 'max-lg:[--controls:64px]'),
         )}
         style={
           {
             '--room': 'calc(100svh - var(--board-reserve) - var(--strip))',
-            maxWidth: 'min(var(--board-max), max(var(--room) - var(--controls, 0px), min(15rem, var(--room))))',
+            maxWidth: 'min(var(--board-max), max(var(--room) - var(--controls, 0px), min(var(--least, 15rem), var(--room))))',
           } as CSSProperties
         }
       >
@@ -765,7 +789,7 @@ function PuzzleView({
             style={onAir ? { background: shared ? '#2e7d46' : '#8a5a00', color: '#fff' } : { background: color, color: onColor(color).inkSoft }}
           >
             <span className="block h-2 w-2 shrink-0 rounded-[2px]" style={{ background: onAir ? '#fff' : onColor(color).dot }} />
-            <span className="truncate">{onAir ? (shared ? (seen ? `${student} sees this` : `${student}’s board`) : 'Only you see this') : sectionTitle}</span>
+            <span className="truncate">{onAir ? (shared ? (seen ? (group ? 'Everyone sees this' : `${who} sees this`) : `${Who}’s board`) : 'Only you see this') : sectionTitle}</span>
           </p>
           <div className="wall-plate ml-auto flex min-w-0 flex-wrap items-end justify-end gap-x-3">
           <Caption className="hidden pb-1 lg:flex" dot={dot} position={position} label={revealed && !notesHidden ? puzzle.label : ''} toMove={turn?.over ? null : toMove} />
@@ -831,7 +855,7 @@ function PuzzleView({
         <LevelMarks fresh={shared ? undefined : level?.fresh}>
         <div ref={boardRef}>
         {shared && board ? (
-          <SharedBoard board={board} who="coach" orientation={orientation} onPlay={live.play} onMarks={live.marks} picked={view?.studentPick} drawAtOnce={fingerDraws} className="shadow-float" />
+          <SharedBoard board={board} who="coach" orientation={orientation} onPlay={live.play} onMarks={live.marks} picked={view?.studentPick} drawAtOnce={fingerDraws} disabled={asking} className="shadow-float" />
         ) : cc.on && cc.fen ? (
           // The Capture Calculator's board: moves for both sides, a sketch of its own.
           <div data-swipe-own className="shadow-float">
@@ -892,17 +916,18 @@ function PuzzleView({
         <ArrowProfileLabel className="mt-1 block px-1 sm:hidden" />
       </div>
 
-      {onAir &&
-        (shared ? (
-          <SharedCard
-            position={{ puzzle, steps, place: onAir.place, step: Math.min(shared.step, steps.length - 1), hidden: notesHidden }}
-            drawing={fingerDraws}
-            onDraw={toggleFingerDraws}
-            className="lg:mt-6"
+      {onAir && group ? (
+        <div className="min-w-0 space-y-3 lg:mt-6">
+          <GroupCard
+            position={theirs ? { puzzle, steps, step: Math.min(theirs.step, steps.length - 1), question: ask, hidden: notesHidden } : undefined}
+            onShared={shared ? undefined : onAir.onShared}
+            onLink={() => onAir.onSheet('link')}
           />
-        ) : (
-          <PrivateCard puzzle={puzzle} place={onAir.place} look={ownLook()} onBack={onAir.onShared} className="lg:mt-6" />
-        ))}
+          {card()}
+        </div>
+      ) : (
+        card('lg:mt-6')
+      )}
 
       <div className="space-y-3">
         {cc.on && (
@@ -927,10 +952,12 @@ function PuzzleView({
           </StickyNote>
         )}
 
-        <PaperCard className="p-4" tilt={-0.3}>
-          <SectionLabel>Ask</SectionLabel>
-          <p className="move-name font-display text-[22px] leading-snug font-medium text-ink">{effectiveQuizPrompt(puzzle, sectionTitle)}</p>
-        </PaperCard>
+        {!theirs && (
+          <PaperCard className="p-4" tilt={-0.3}>
+            <SectionLabel>Ask</SectionLabel>
+            <p className="move-name font-display text-[22px] leading-snug font-medium text-ink">{ask}</p>
+          </PaperCard>
+        )}
 
         {solving ? (
           outcome === 'solved' ? (
@@ -1116,11 +1143,12 @@ function PuzzleView({
         <ActionSheet
           open={menu}
           onClose={() => setMenu(false)}
-          title={`Live with ${student}`}
+          title={`Live with ${who}`}
           items={[
-            { label: `${student}’s link`, onSelect: () => onAir.onSheet('link') },
+            { label: `${Who}’s link`, onSelect: () => onAir.onSheet('link') },
             { label: 'Theme', onSelect: () => onAir.onSheet('theme') },
-            { label: `${student} plays ${board?.side === 'b' ? 'White' : 'Black'} instead`, onSelect: () => live.side(board?.side === 'b' ? 'w' : 'b') },
+            // (While a question is open the board stays as it is.)
+            ...(asking ? [] : [{ label: `${Who} plays ${board?.side === 'b' ? 'White' : 'Black'} instead`, onSelect: () => void live.side(board?.side === 'b' ? 'w' : 'b') }]),
             { label: 'Flip my board', onSelect: flip },
             { label: cc.on ? 'Close the Capture Calculator' : 'Capture Calculator (just me)', onSelect: cc.toggle },
             { label: 'Analyze (just me)', onSelect: () => navigate(analyze) },

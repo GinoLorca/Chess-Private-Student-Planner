@@ -328,10 +328,14 @@ export function useEventSound(happened: boolean, key: EventSound) {
 }
 
 /** In a live lesson, two soft notes: the student is here (rising), or gone (falling). */
-export function playArrival(here: boolean) {
+export const playArrival = (here: boolean) => playNotes(here ? [587.33, 880] : [587.33, 392])
+/** Three, going up: everyone in the group has sent a move. */
+export const playAllIn = () => playNotes([587.33, 739.99, 880])
+
+function playNotes(notes: number[]) {
   if (!soundsOn()) return
   withAudio((c) => {
-    ;(here ? [587.33, 880] : [587.33, 392]).forEach((freq, i) => {
+    notes.forEach((freq, i) => {
       const t = c.currentTime + i * 0.13
       const osc = c.createOscillator()
       osc.type = 'sine'

@@ -51,7 +51,7 @@ Known limits, besides the one at the end of the rules:
 
 ## A lesson, from start to end
 
-Example: Mia, Leo, Zoe, Ben and Ava, each on a device of their own. The lesson is in a Teach folder, White is to move, the recorded answer is 1. Nxf7. The coach has Lesson Desk beside Zoom on an iPad.
+Example: Mia, Leo, Zoe, Ben and Ava, each on a device of their own. The lesson is in a Teach folder, White is to move, the recorded answer is 1. Nxf7. The coach has Coach's Notebook beside Zoom on an iPad.
 
 ### 1. Going live
 

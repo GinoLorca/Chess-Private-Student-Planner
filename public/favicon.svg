@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <!-- Lesson Desk: a student's manila folder, open just enough
+  <!-- Coach's Notebook: a student's manila folder, open just enough
        to show the board on an index card, clipped shut. No knight. -->
   <defs>
     <clipPath id="rounded"><rect width="512" height="512" rx="112"/></clipPath>

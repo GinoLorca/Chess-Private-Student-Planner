@@ -1,4 +1,4 @@
-# Lesson Desk
+# Coach's Notebook
 
 A private lesson planner for chess coaching, built for the lesson table: an iPad in the coach's
 hand, a student across a real board. Students live in folders; each has lesson plans, notes, game
@@ -503,7 +503,7 @@ account or key needed — and says whether it agrees with your first move.
 
 ## Themes
 
-Settings → Theme switches the whole app between Lesson Desk's own **Folder** look and all 13
+Settings → Theme switches the whole app between the app's own **Folder** look and all 13
 Chess Arcade themes (Tournament Felt, Hustler, Bauhaus, Game Boy, Outer Space, Drive-Thru, Rosé,
 Chess Book, Uptown Express, Court Cards, Stained Glass, Grand Theft, Dino Land), straight from
 Arcade: colours, page background, board, frame, piece treatment, display font and corner radii.

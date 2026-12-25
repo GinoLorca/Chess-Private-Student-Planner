@@ -2,9 +2,9 @@
 
 About 30 minutes, once, before the first lesson. It checks the few things that can only be seen on real devices.
 
-**You need** the iPad or Mac you'll teach from, and a second device to be the student: a phone or a tablet, on a Zoom call with you. If that device is signed in to Lesson Desk, open the link in a private tab (Safari → the tabs button → Private); otherwise the app takes it for your own look at the student's page.
+**You need** the iPad or Mac you'll teach from, and a second device to be the student: a phone or a tablet, on a Zoom call with you. If that device is signed in to Coach's Notebook, open the link in a private tab (Safari → the tabs button → Private); otherwise the app takes it for your own look at the student's page.
 
-**First**, on the device you'll teach from: Lesson Desk → Settings → About → **Check for updates**.
+**First**, on the device you'll teach from: Coach's Notebook → Settings → About → **Check for updates**.
 
 ## The lesson (10 minutes)
 
@@ -26,9 +26,9 @@ About 30 minutes, once, before the first lesson. It checks the few things that c
 |---|---|---|
 | 10 | Student's phone: touch the page once, then leave it alone for 5 minutes | The screen stays on |
 | 11 | Student's phone: go to Zoom for 10 seconds and come back. Then 1 minute. Then 5 | *…'s in another app*, then *…'s here* again, on the current board. The phone may say *One moment…* first |
-| 12 | You: Zoom over the whole screen for 3 minutes, then back to Lesson Desk. Student, meanwhile: play two moves, then reload the page | Student: *Your coach is looking at Zoom. Keep going.*, and both moves still there after the reload. When you're back, you have them too |
+| 12 | You: Zoom over the whole screen for 3 minutes, then back to Coach's Notebook. Student, meanwhile: play two moves, then reload the page | Student: *Your coach is looking at Zoom. Keep going.*, and both moves still there after the reload. When you're back, you have them too |
 | 13 | Student's Wi-Fi off, play a move, Wi-Fi on again after 45 seconds | *Lost …*, then *…'s here* and the move |
-| 14 | Close Lesson Desk completely and open it again | The strip across the top, **Back to the board**, and the same board |
+| 14 | Close Coach's Notebook completely and open it again | The strip across the top, **Back to the board**, and the same board |
 | 15 | **End** | Student: *Lesson over. Nice work!* |
 
 If something is different, write down what you did and what both screens said.

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { live } from '../lib/live'
 import { useLiveInfo, useLiveView } from '../hooks/useLive'
+import { useDrawMode } from '../hooks/useDrawMode'
 import { useFlip } from '../hooks/useFlip'
 import { useClicker } from '../hooks/useClicker'
 import { LinkSheet } from '../components/live/LinkSheet'
@@ -24,6 +25,7 @@ export function LivePage() {
   const [link, setLink] = useState(false)
   const [flipped, flip] = useFlip()
   const board = view?.board
+  const [drawing, toggleDrawing] = useDrawMode(board?.id)
   useClicker({
     next: () => board && live.step(board.at + 1),
     prev: () => board && live.step(board.at - 1),
@@ -44,10 +46,10 @@ export function LivePage() {
       </header>
       <main className="mx-auto grid w-full max-w-7xl flex-1 content-start gap-4 px-4 pt-4 pb-10 lg:grid-cols-[minmax(0,1.25fr)_minmax(320px,0.75fr)] lg:items-start">
         <div className="mx-auto w-full max-w-[min(736px,calc(100svh-120px))] min-w-0">
-          <SharedBoard board={board} who="coach" orientation={facing} onPlay={live.play} onMarks={live.marks} picked={view.studentPick} className="shadow-float" />
+          <SharedBoard board={board} who="coach" orientation={facing} onPlay={live.play} onMarks={live.marks} picked={view.studentPick} drawAtOnce={drawing} className="shadow-float" />
         </div>
         <div>
-          <SharedCard />
+          <SharedCard drawing={drawing} onDraw={toggleDrawing} />
           <div className="wall-plate mt-3 flex flex-wrap items-center gap-x-4 px-1 text-[14px] text-on-bg-2">
             {info.at ? (
               <Link to={info.at.href} className="py-2 font-semibold text-on-bg">

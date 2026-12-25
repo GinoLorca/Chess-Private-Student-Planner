@@ -100,7 +100,8 @@ nothing else depends on it.
 
 Vercel redeploys on every push, so the app itself updates by itself. To see which build you are
 running, open **Settings → About**: it shows the commit, with **Check for updates** and **Reload**
-buttons for a copy that seems behind. When an update adds a
+buttons for a copy that seems behind. During a live lesson nothing reloads, on your side or the
+student's; the update comes once the lesson is over. When an update adds a
 database change there is a new file in `supabase/migrations/`, numbered after the ones you've
 run. Paste it into **SQL Editor → New query** and **Run**, once. Every migration file is safe to
 re-run, so if you're not sure which you've done, run each new file on its own again (the app's

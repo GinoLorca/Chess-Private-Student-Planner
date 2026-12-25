@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import clsx from 'clsx'
 import { live } from '../../lib/live'
 import { fenOf, followsAnswer, marksAt, playMove, stepTo, turnOf, type LiveBoard } from '../../lib/live/board'
 import { livePosition, type LessonPlace } from '../../lib/live/positions'
@@ -40,10 +41,15 @@ function whyNot(board: LiveBoard): string | null {
  */
 export function SharedCard({
   position,
+  drawing,
+  onDraw,
   className,
 }: {
   /** The position it is and where that stands; without one, just the board (a position this device doesn't have). */
   position?: { puzzle: Puzzle; steps: LineStep[]; place: LessonPlace; step: number }
+  /** A finger on the board draws, from any piece, instead of moving it. */
+  drawing: boolean
+  onDraw: () => void
   className?: string
 }) {
   const info = useLiveInfo()
@@ -80,7 +86,10 @@ export function SharedCard({
         )}
         {view.oops && <Note text={`Something went wrong on ${name}’s page. Ask them to reload it.`} detail={view.oops} />}
         {view.outdated && <Note text={`${name}’s page is newer than this app.`} action="Update now" onAction={() => void updateNow()} />}
-        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 px-1">
+        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 px-1">
+          <Small on={drawing} onClick={onDraw} title="Drag from square to square, or tap one. (With a mouse, the right button always draws.)">
+            {drawing ? 'Done drawing' : 'Draw arrows'}
+          </Small>
           {position && <PreparedMarks {...position} board={board} />}
           {(mine.arrows.length > 0 || mine.highlights.length > 0) && <Small onClick={() => live.marks({ arrows: [], highlights: [] })}>Clear my arrows</Small>}
           {board.at > 0 && <Small onClick={() => live.step(0)}>To the start</Small>}
@@ -139,9 +148,15 @@ function PreparedMarks({ steps, step, board }: { steps: LineStep[]; step: number
   return <Small onClick={() => live.marks({ arrows: [...mine.arrows, ...newArrows], highlights: [...mine.highlights, ...newHighlights] })}>Show my prepared arrows</Small>
 }
 
-function Small({ onClick, title, children }: { onClick: () => void; title?: string; children: string }) {
+function Small({ on, onClick, title, children }: { on?: boolean; onClick: () => void; title?: string; children: string }) {
   return (
-    <button type="button" onClick={onClick} title={title} className="min-h-9 text-[13px] font-semibold text-ink-2 hover:text-ink">
+    <button
+      type="button"
+      onClick={onClick}
+      title={title}
+      aria-pressed={on}
+      className={clsx('min-h-9 text-[13px] font-semibold', on ? 'rounded-lg bg-accent px-2.5 text-accent-ink' : 'text-ink-2 hover:text-ink')}
+    >
       {children}
     </button>
   )

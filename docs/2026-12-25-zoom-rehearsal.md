@@ -1,0 +1,38 @@
+# Rehearsal for the Zoom lessons
+
+About 30 minutes, once, before the first lesson. It checks the few things that can only be seen on real devices.
+
+**You need** the iPad or Mac you'll teach from, and a second device to be the student: a phone or a tablet, on a Zoom call with you. If that device is signed in to Lesson Desk, open the link in a private tab (Safari → the tabs button → Private); otherwise the app takes it for your own look at the student's page.
+
+**First**, on the device you'll teach from: Lesson Desk → Settings → About → **Check for updates**.
+
+## The lesson (10 minutes)
+
+| | Do this | You should see |
+|---|---|---|
+| 1 | A student → a lesson → **Coach view** → **Go live** → **Copy link** → paste it in the Zoom chat → come straight back | *Waiting for …*. When the link is opened on the other device: a soft sound, and *…'s here* |
+| 2 | Student: drag a piece. Then tap a piece and tap a square | The moves show on yours at once, with their sound |
+| 3 | You: play a move. Draw an arrow (Mac: right button. iPad: press **Draw arrows** first) | Both show on the student's |
+| 4 | **Next** | Both boards go to the next position; the student's says *New position!* |
+| 5 | Tap a move of the answer | The tab above your board turns amber, *Only you see this*. The student's board hasn't changed |
+| 6 | **Back to …'s board**, then **Play … for …** | The tab is green again, and the move is on both |
+| 7 | **More → Theme**, pick another | Both screens change |
+
+## What goes wrong in real life (15 minutes)
+
+| | Do this | You should see |
+|---|---|---|
+| 8 | Student's phone: touch the page once, then leave it alone for 5 minutes | The screen stays on |
+| 9 | Student's phone: go to Zoom for 10 seconds and come back. Then 1 minute. Then 5 | *…'s in another app*, then *…'s here* again, on the current board |
+| 10 | You: Zoom over the whole screen for 3 minutes, then back to Lesson Desk | Student: *Your coach is looking at Zoom. Keep going.* When you're back, everything the student played is there |
+| 11 | Student's Wi-Fi off, play a move, Wi-Fi on again after 20 seconds | *Lost …*, then *…'s here* and the move |
+| 12 | Close Lesson Desk completely and open it again | The strip across the top, **Back to the board**, and the same board |
+| 13 | **End** | Student: *Lesson over. Nice work!* |
+
+If something is different, write down what you did and what both screens said.
+
+## On the day
+
+- Paste the link in the Zoom chat at the start. It's the same link every lesson for the same student.
+- Don't share your screen in Zoom as well: yours shows the answer.
+- Best for the student: Zoom on one device and the board on another. On an iPad the two fit side by side.

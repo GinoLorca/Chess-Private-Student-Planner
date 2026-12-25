@@ -7,6 +7,7 @@ import { isDemo, liveServer } from '../lib/supabase'
 import type { SolveLook } from '../lib/shareSolve'
 import { holdUpdates, updateNow } from '../lib/updates'
 import { useEventSound } from '../analysis/sound'
+import { useDrawMode } from '../hooks/useDrawMode'
 import { useFlip } from '../hooks/useFlip'
 import { useWakeLock } from '../hooks/useWakeLock'
 import { PublicVisualsProvider } from '../state/PieceSetContext'
@@ -195,9 +196,7 @@ function Lobby({ visit, view }: { visit: Visit; view: VisitView }) {
 
 function Lesson({ visit, view, board }: { visit: Visit; view: VisitView; board: LiveBoard }) {
   const [flipped, flip] = useFlip()
-  // Drawing stays on until it's turned off, or the coach puts up another position: a drag is a move again then.
-  const [drawingOn, setDrawingOn] = useState<string | null>(null)
-  const drawing = drawingOn === board.id
+  const [drawing, toggleDrawing] = useDrawMode(board.id)
   const fresh = useFresh(board.id)
   const over = view.phase === 'ended'
   const gone = useSlow(view.phase !== 'live', AWAKE_FOR)
@@ -253,7 +252,7 @@ function Lesson({ visit, view, board }: { visit: Visit; view: VisitView; board: 
         )}
         {!over && (
           <div className="flex flex-wrap gap-2">
-            <Tool on={drawing} onClick={() => setDrawingOn(drawing ? null : board.id)}>
+            <Tool on={drawing} onClick={toggleDrawing}>
               {drawing ? 'Done drawing' : 'Draw arrows'}
             </Tool>
             {(mine.arrows.length > 0 || mine.highlights.length > 0) && <Tool onClick={() => visit.marks({ arrows: [], highlights: [] }, placeOf(board))}>Clear my arrows</Tool>}

@@ -47,6 +47,7 @@ import { ActionSheet } from '../components/ui/ActionSheet'
 import { dialogUp } from '../lib/clicker'
 import { ArrowProfileLabel } from '../components/board/ArrowProfileLabel'
 import { useHideToggle } from '../hooks/useHideToggle'
+import { useDrawMode } from '../hooks/useDrawMode'
 import { useFlip } from '../hooks/useFlip'
 import { useResumeState } from '../lib/resume'
 import { MyNotes } from '../components/lesson/MyNotes'
@@ -294,7 +295,11 @@ function LessonView({ mode }: { mode: Mode }) {
             <Close />
           </IconButton>
           <div className={clsx('min-w-0 flex-1', onAir && 'lg:max-w-[34%]')}>
-            <p className="truncate text-[13px] font-semibold text-on-bg">
+            {/* In Coach view on a phone there's room beside Go live for one thing: which lesson it is. */}
+            {mode === 'coach' && !solo && (
+              <p className="truncate text-[13px] font-semibold text-on-bg sm:hidden">{levelsOf ? current.sectionTitle : `Lesson ${lesson.plan.number}`}</p>
+            )}
+            <p className={clsx('truncate text-[13px] font-semibold text-on-bg', mode === 'coach' && !solo && 'max-sm:hidden')}>
               {mode === 'coach' ? "Coach's view" : mode === 'learn' ? 'Learn' : 'Presenting'}
               {!solo && (
                 <span className="text-on-bg-2">
@@ -507,6 +512,7 @@ function PuzzleView({
   const board = view?.board
   const onBoard = shared && board ? answerOn(board, steps, shared.step) : null
   if (onBoard && onBoard.at !== step) setStep(onBoard.at)
+  const [fingerDraws, toggleFingerDraws] = useDrawMode(board?.id)
   /** A move of the answer: on the shared board if it has been played there already, else on the coach's own. */
   const goTo = (to: number) => {
     if (shared && onBoard && to >= shared.step && to <= onBoard.known) live.step(to - shared.step)
@@ -799,7 +805,7 @@ function PuzzleView({
             </button>
           )}
           {onAir ? (
-            <button onClick={() => setMenu(true)} aria-haspopup="dialog" className="-my-2 flex h-11 shrink-0 items-center gap-1 text-[13px] font-semibold text-on-bg-2 hover:text-on-bg">
+            <button onClick={() => setMenu(true)} aria-haspopup="dialog" className="-mt-3 -mb-1 flex h-11 shrink-0 items-center gap-1 text-[13px] font-semibold text-on-bg-2 hover:text-on-bg">
               <More size={18} /> More
             </button>
           ) : (
@@ -812,7 +818,7 @@ function PuzzleView({
         <LevelMarks fresh={shared ? undefined : level?.fresh}>
         <div ref={boardRef}>
         {shared && board ? (
-          <SharedBoard board={board} who="coach" orientation={orientation} onPlay={live.play} onMarks={live.marks} picked={view?.studentPick} className="shadow-float" />
+          <SharedBoard board={board} who="coach" orientation={orientation} onPlay={live.play} onMarks={live.marks} picked={view?.studentPick} drawAtOnce={fingerDraws} className="shadow-float" />
         ) : cc.on && cc.fen ? (
           // The Capture Calculator's board: moves for both sides, a sketch of its own.
           <div data-swipe-own className="shadow-float">
@@ -874,7 +880,7 @@ function PuzzleView({
 
       {onAir &&
         (shared ? (
-          <SharedCard position={{ puzzle, steps, place: onAir.place, step: shared.step }} className="lg:mt-6" />
+          <SharedCard position={{ puzzle, steps, place: onAir.place, step: shared.step }} drawing={fingerDraws} onDraw={toggleFingerDraws} className="lg:mt-6" />
         ) : (
           <PrivateCard puzzle={puzzle} place={onAir.place} look={ownLook()} onBack={onAir.onShared} className="lg:mt-6" />
         ))}
@@ -904,7 +910,7 @@ function PuzzleView({
 
         <PaperCard className="p-4" tilt={-0.3}>
           <SectionLabel>Ask</SectionLabel>
-          <p className="font-display text-[22px] leading-snug font-medium text-ink">{effectiveQuizPrompt(puzzle, sectionTitle)}</p>
+          <p className="move-name font-display text-[22px] leading-snug font-medium text-ink">{effectiveQuizPrompt(puzzle, sectionTitle)}</p>
         </PaperCard>
 
         {solving ? (
@@ -1126,7 +1132,7 @@ function Caption({
     <div className={clsx('min-w-0 items-center justify-between gap-3', className)}>
       {dot}
       <p className="min-w-0 flex-1 truncate text-[15px] font-semibold text-on-bg">
-        <span className="text-on-bg-2">#{position}</span> <span className="font-display text-[19px]">{label}</span>
+        <span className="text-on-bg-2">#{position}</span> <span className="move-name font-display text-[19px]">{label}</span>
       </p>
       <p className="shrink-0 text-[12px] font-semibold tracking-[0.1em] text-on-bg-2 uppercase">{toMove} to play</p>
     </div>

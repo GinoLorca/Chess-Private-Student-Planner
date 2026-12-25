@@ -45,13 +45,13 @@ If something is different, write down what you did and what the screens said.
 
 ## The day before
 
-- Send the parents the link (**Go live** → **A group** → **Copy the group's link** → **End**) and ask them to open it once on the device their child will use. *You're in! Waiting for your coach* means that device is fine. If nothing opens, it needs an update, or another device.
+- Send the parents the link (**Go live** → **A group** → **Copy the group's link** → **End**) and ask them to open it once on the device their child will use. *You're in! Waiting for your coach* means that device is fine. (If it says *Getting your puzzle from your coach…* first, leave the page open until that changes.) If nothing opens, it needs an update, or another device.
 
 ## On the day
 
 - Paste the link in the Zoom chat at the start, and again when someone comes late: they can't see what was in the chat before. A tap on the light at the top brings the link back.
-- *1 can’t get in* on your card: that child has to tap the link again.
+- A child has the page open but isn't on your card? They tap the link in the chat again, whatever their page says. *1 can’t get in* on your card means the same.
 - First names only. Two children with the same name add a letter, like *Mia B.*
 - Don't share your screen in Zoom as well: yours shows the answer and everyone's moves.
-- Best for the children: Zoom on one device and the board on another. On an iPad the two fit side by side. On a phone Zoom goes on talking while the board is in front.
+- Best for the children: Zoom on one device and the board on another. On an iPad the two fit side by side. On a phone you should still hear each other while the board is in front. (That's one of the things to try in the rehearsal for one student.)
 - Somebody you don't know on your card can watch, but can't move anything unless you tap their name.

@@ -77,7 +77,7 @@ function LinkBody({ onClose }: { onClose: () => void }) {
           <ul className="list-disc space-y-1 pl-5 text-[14px] text-ink-2">
             <li>Come straight back here after pasting it.</li>
             <li>Don’t share your screen in Zoom: this page shows the answer and what everyone plays, and they have the board already.</li>
-            <li>It’s the same link for every group lesson. Someone late? Copy it and paste it again.</li>
+            <li>It’s the same link for every group lesson. Someone late, or not in the list? Copy it and paste it again.</li>
           </ul>
         </>
       ) : (
@@ -85,7 +85,7 @@ function LinkBody({ onClose }: { onClose: () => void }) {
           <ul className="list-disc space-y-1 pl-5 text-[14px] text-ink-2">
             <li>Come straight back here after pasting it.</li>
             <li>Don’t share your screen in Zoom: this page shows the answer, and {name} has the board already.</li>
-            <li>{name}’s link is the same every lesson.</li>
+            <li>{name}’s link is the same every lesson. If {name} has the page open but isn’t here, they tap it again.</li>
           </ul>
           <LiveLight className="pt-1 text-ink" />
         </>

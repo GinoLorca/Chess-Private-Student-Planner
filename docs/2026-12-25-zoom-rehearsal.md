@@ -44,10 +44,11 @@ They decide how Zoom gets built into the app (`2026-12-25-zoom-plan.md`).
 
 ## The day before
 
-- Send the parent the link (**Go live** → **Copy …'s link** → **End**) and ask them to open it once on the device the student will use. *You're in! Waiting for your coach* means that device is fine. If nothing opens, it needs an update, or another device.
+- Send the parent the link (**Go live** → **Copy …'s link** → **End**) and ask them to open it once on the device the student will use. *You're in! Waiting for your coach* means that device is fine. (If it says *Getting your puzzle from your coach…* first, leave the page open until that changes.) If nothing opens, it needs an update, or another device.
 
 ## On the day
 
 - Paste the link in the Zoom chat at the start. It's the same link every lesson for the same student, so the one the parent has works too.
+- The student has the page open, but yours still says *Waiting for …*? They tap the link again.
 - Don't share your screen in Zoom as well: yours shows the answer.
 - Best for the student: Zoom on one device and the board on another. On an iPad the two fit side by side.

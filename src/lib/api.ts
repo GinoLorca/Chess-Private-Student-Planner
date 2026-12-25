@@ -985,7 +985,13 @@ export async function markPaid(input: PaymentInput) {
   if (error) throw error
 }
 
-export async function markUnpaid(lessonKey: string) {
+export async function markUnpaid(lessonKey: string, id?: string) {
+  // The tick's own row: the same row wherever another device's change moved it. Gone already, it's done.
+  if (id) {
+    const { error } = await supabase.from('lesson_payments').delete().eq('id', id)
+    if (error) throw error
+    return
+  }
   const { data, error } = await supabase.from('lesson_payments').delete().eq('lesson_key', lessonKey).select('id')
   if (error) throw error
   if (data && data.length) return

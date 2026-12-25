@@ -37,7 +37,7 @@ export interface ReshapeVars {
   /** The coach's local date and time when they made the change ("YYYY-MM-DDTHH:MM"): what was taught by then stays. */
   now?: string | null
   /** Open reminders of what's set ahead, written again for the new day or time: sent once the change has gone through. */
-  reminders?: { id: string; patch: Pick<Reminder, 'title' | 'notes' | 'due_at'> }[]
+  reminders?: { id: string; patch: Pick<Reminder, 'title' | 'notes' | 'due_at'>; change?: { slot_id: string; original_date: string } }[]
 }
 
 export interface ReshapeState {

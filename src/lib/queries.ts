@@ -653,6 +653,8 @@ function refuseSlot(id: string) {
 }
 /** Marks the error so the save bar says what happened (code P0001: not tried again). */
 export const REFUSED_AFTER = 'RefusedAfterReshape'
+/** A paid tick taken away: the lesson's key, and the tick's own row when the device has it. */
+export type UnpaidVars = string | { lesson_key: string; id?: string }
 function notRefused(slotId: string | null | undefined) {
   if (!slotId || !refusedSlots().includes(slotId)) return
   const e = new Error("It was for a regular lesson whose change didn't go through (it had been changed on another device first), so it wasn't saved either.")
@@ -667,16 +669,28 @@ function mutationFns(qc: QueryClient) {
     // Change or end a regular lesson from a week on (lib/reshape); the paid marks set ahead may move with
     // it, and the open reminders of what's set ahead are written again once it has gone through.
     reshapeSlot: async (v: ReshapeVars) => {
-      notRefused(v.slot)
       try {
+        notRefused(v.slot)
         await api.reshapeScheduleSlot(v)
       } catch (e) {
+        // Refused, or made on a lesson that was: the one it would have made isn't there either.
         const msg = typeof e === 'object' && e && 'message' in e ? String((e as { message: unknown }).message) : String(e)
-        if (msg.includes(CHANGED_ELSEWHERE) && v.next && v.next.id !== v.slot) refuseSlot(v.next.id)
+        const refused = (e as { name?: unknown } | null)?.name === REFUSED_AFTER || msg.includes(CHANGED_ELSEWHERE)
+        if (refused && v.next && v.next.id !== v.slot) refuseSlot(v.next.id)
         throw e
       }
       schedulePaidExport()
-      for (const r of v.reminders ?? []) if (!isPending(r.id)) await api.updateReminder(r.id, r.patch)
+      // A reminder made offline has its server id by now (changes go in order): found by its change.
+      let server: Reminder[] | null = null
+      for (const r of v.reminders ?? []) {
+        let id: string | undefined = r.id
+        if (isPending(id)) {
+          const c = r.change ? await api.findScheduleChange(r.change.slot_id, r.change.original_date) : null
+          server = c ? (server ?? (await api.listReminders())) : server
+          id = c ? server?.find((x) => x.change_id === c.id && !x.done)?.id : undefined
+        }
+        if (id) await api.updateReminder(id, r.patch)
+      }
     },
     // A slot or reminder made offline has no server id yet; its next sync replaces it.
     updateSlot: async ({ id, patch }: SlotUpdateVars) => {
@@ -735,9 +749,13 @@ function mutationFns(qc: QueryClient) {
       await api.markPaid(input)
       schedulePaidExport()
     },
-    unpaid: async (lessonKey: string) => {
-      notRefused(keySlot(lessonKey))
-      await api.markUnpaid(lessonKey)
+    // The tick's own row when the device knows it: it stays the same row wherever a change on
+    // another device moved it, and a retry after it went finds nothing more to take away.
+    // (A key alone: queued by an older copy of the app, or ticked offline and not synced yet.)
+    unpaid: async (v: UnpaidVars) => {
+      const { lesson_key, id } = typeof v === 'string' ? { lesson_key: v, id: undefined } : v
+      notRefused(keySlot(lesson_key))
+      await api.markUnpaid(lesson_key, id && !isPending(id) ? id : undefined)
       schedulePaidExport()
     },
   }
@@ -1046,7 +1064,10 @@ export function usePaymentMutations() {
     mutationKey: MUTATION_KEYS.unpaid,
     scope: IN_ORDER,
     mutationFn: fns.unpaid,
-    onMutate: (lessonKey) => patchList<LessonPayment>(qc, keys.payments, (list) => list.filter((p) => p.lesson_key !== lessonKey)),
+    onMutate: (v) => {
+      const lessonKey = typeof v === 'string' ? v : v.lesson_key
+      return patchList<LessonPayment>(qc, keys.payments, (list) => list.filter((p) => p.lesson_key !== lessonKey))
+    },
     onError: restore(qc),
     onSettled: settle,
   })

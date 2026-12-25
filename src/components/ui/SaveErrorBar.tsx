@@ -32,9 +32,10 @@ export function SaveErrorBar() {
         if (event.type !== 'updated') return
         const key = event.mutation.options.mutationKey?.[0]
         const kind = event.mutation.options.mutationKey?.[1]
-        // Any schedule change queued after a regular lesson's change that was refused (lib/queries).
-        if (event.action.type === 'error' && key === 'schedule' && (event.action.error as { name?: unknown } | null)?.name === REFUSED_AFTER) {
-          setShown({ key: 'schedule', kind: String(kind), text: `A change to the schedule didn’t save. ${(event.action.error as Error).message}` })
+        // Any schedule change or paid tick queued after a regular lesson's change that was refused (lib/queries).
+        if (event.action.type === 'error' && (key === 'schedule' || key === 'payments') && (event.action.error as { name?: unknown } | null)?.name === REFUSED_AFTER) {
+          const what = key === 'payments' ? 'A paid mark didn’t save.' : 'A change to the schedule didn’t save.'
+          setShown({ key: String(key), kind: String(kind), text: `${what} ${(event.action.error as Error).message}` })
           return
         }
         const place = key === 'schedule' && typeof kind === 'string' && PLACE_CHANGES.has(kind)

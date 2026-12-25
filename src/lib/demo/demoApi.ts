@@ -860,8 +860,8 @@ export async function markPaid(input: PaymentInput) {
   save()
 }
 
-export async function markUnpaid(lessonKey: string) {
+export async function markUnpaid(lessonKey: string, id?: string) {
   const store = db()
-  store.payments = (store.payments ?? []).filter((p) => p.lesson_key !== lessonKey)
+  store.payments = (store.payments ?? []).filter((p) => (id ? p.id !== id : p.lesson_key !== lessonKey))
   save()
 }

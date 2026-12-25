@@ -768,6 +768,27 @@ declare
   n public.schedule_slots%rowtype;
   hops integer := 0;
 begin
+  -- An older copy of the app keeps a regular lesson's unpaid lessons as one-offs before it removes
+  -- the lesson. If the lesson has ended here instead (changed or removed on another device), those
+  -- lessons are still on it and a copy would count them twice: it's refused, as the removal is.
+  if tg_op = 'INSERT' and new.kind = 'extra' and new.slot_id is null and new.new_date is not null
+     and new.note like 'From the regular % lesson'
+     and exists (
+       select 1 from public.schedule_slots e
+       where e.user_id = new.user_id and e.student_id = new.student_id and e.ends_on is not null
+         and (
+           (new.new_date < e.ends_on and (e.starts_on is null or new.new_date >= e.starts_on)
+             and extract(dow from new.new_date)::integer = e.weekday and new.new_time = e.start_time)
+           or exists (
+             select 1 from public.schedule_changes m
+             where m.slot_id = e.id and m.kind = 'moved' and m.new_date = new.new_date
+               and coalesce(m.new_time, e.start_time) = new.new_time
+           )
+         )
+     ) then
+    raise exception using errcode = 'P0001', message = 'slot_changed_elsewhere',
+      detail = 'This regular lesson ended on another device; its lessons stay on it.';
+  end if;
   if new.slot_id is null or new.original_date is null or new.kind = 'extra' then
     return new;
   end if;

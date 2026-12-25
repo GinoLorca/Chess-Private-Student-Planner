@@ -397,7 +397,9 @@ export function SchedulePage() {
     // theirs that starts later doesn't cover the weeks between: that's said, and not saved (twinLater).
     const same = (s: ScheduleSlot) =>
       v !== null && v.studentId !== slot.student_id && !hasEnded(s) && s.id !== slot.id && s.student_id === v.studentId && s.weekday === v.weekday && s.start_time === v.time && s.duration_min === v.duration
-    const twin = allSlots.some((s) => same(s) && (!s.starts_on || s.starts_on <= cut))
+    // Where the first student's lesson ends (lib/reshape): the cut, or its own start if that's later.
+    const end = slot.starts_on && slot.starts_on > cut ? slot.starts_on : cut
+    const twin = allSlots.some((s) => same(s) && (!s.starts_on || s.starts_on <= end))
     const twinLater = twin ? undefined : allSlots.find((s) => same(s))
     const base = (id: string, reminders?: ReshapeVars['reminders']): ReshapeVars => ({
       slot: slot.id,
@@ -427,19 +429,34 @@ export function SchedulePage() {
       return to && (to.slot_id !== c.slot_id || to.original_date !== c.original_date) ? [{ from: c, to }] : []
     })
     const moved = followed.filter((x) => x.to.original_date !== x.from.original_date)
-    // Their open reminders, written again for where they are now (only those that read differently).
-    const rewrites: NonNullable<ReshapeVars['reminders']> =
-      v && out
-        ? followed.flatMap(({ to }) =>
-            (reminders0 ?? []).flatMap((r) => {
-              if (r.change_id !== to.id || r.done) return []
-              const fresh = reminderFor(to, nameOf(to.student_id), { start_time: v.time }, at)
-              const patch = { title: fresh.title, notes: fresh.notes, due_at: fresh.due_at }
-              return patch.title === r.title && patch.notes === r.notes && patch.due_at === r.due_at ? [] : [{ id: r.id, patch }]
-            }),
-          )
-        : []
-    const vars = (id: string) => base(id, rewrites.length ? rewrites : undefined)
+    // The open reminders of what's set ahead, written again for where each change is now: on the new
+    // lesson or on this one changed in place (the new time), or kept on this one as it ends ("Just this
+    // lesson"). Only those that read differently. A reminder made offline is found by its change once
+    // it has synced (lib/queries), so where the change ends up goes along.
+    const endsOn = out?.slots.find((s) => s.id === slot.id)?.ends_on ?? null
+    const sameTime = (a: string | null, b: string | null) => (a ? Date.parse(a) : null) === (b ? Date.parse(b) : null)
+    const rewrites: NonNullable<ReshapeVars['reminders']> = out
+      ? mine.flatMap((c) => {
+          const to = after.get(c.id)
+          if (!to || !to.slot_id || to.original_date === null) return []
+          const where = { slot_id: to.slot_id, original_date: to.original_date }
+          const on = to.slot_id === slot.id && endsOn ? { start_time: slot.start_time, ends_on: endsOn } : v ? { start_time: v.time } : null
+          if (!on) return []
+          return (reminders0 ?? []).flatMap((r) => {
+            if (r.change_id !== c.id || r.done) return []
+            const fresh = reminderFor(to, nameOf(to.student_id), on, at)
+            const patch = { title: fresh.title, notes: fresh.notes, due_at: fresh.due_at }
+            return patch.title === r.title && patch.notes === r.notes && sameTime(patch.due_at, r.due_at)
+              ? []
+              : [{ id: r.id, patch, change: where }]
+          })
+        })
+      : []
+    const vars = (id: string) =>
+      base(
+        id,
+        rewrites.length ? rewrites.map((r) => (r.change?.slot_id === 'next' ? { ...r, change: { ...r.change, slot_id: id } } : r)) : undefined,
+      )
     const left = new Set((out?.payments ?? []).map((x) => x.id))
     const marksGone = out?.payments ? (pays ?? []).filter((x) => x.lesson_key.startsWith(`${slot.id}:`) && !left.has(x.id)) : []
     // The old regular lesson's last lesson before the cut, as the weeks show it.
@@ -610,6 +627,7 @@ export function SchedulePage() {
   // This week's ledger is this month's; any other week goes to the month holding most of it.
   const month = start === weekStart(today) ? today.slice(0, 7) : monthOfWeek(start)
   const payments = new Map((paymentsQ.data ?? []).map((p) => [p.lesson_key, p.amount]))
+  const payRow = new Map((paymentsQ.data ?? []).map((p) => [p.lesson_key, p.id]))
   const paidOn = new Map((paymentsQ.data ?? []).map((p) => [p.lesson_key, p.paid_on]))
   // The ledger's owed figures count the same lessons as the Owed card; the month keeps private folders out, as the week does.
   const weekTally = tally(occurrences, rates, now, payments, owed?.keys)
@@ -635,13 +653,13 @@ export function SchedulePage() {
   const togglePaid = (o: Occurrence) => {
     const key = payKey(o)
     if (!key) return
-    if (payments.has(key)) pay.unpaid.mutate(key)
+    if (payments.has(key)) pay.unpaid.mutate({ lesson_key: key, id: payRow.get(key) })
     else pay.paid.mutate({ student_id: o.studentId, lesson_key: key, lesson_date: o.date, amount: lessonFee(o, rates.get(o.studentId)), paid_on: todayIso() })
   }
   /** One owed lesson marked paid (or, ticked by mistake, back to owed). */
   const toggleOwed = (l: OwedLesson) => {
     if (payments.has(l.key)) {
-      pay.unpaid.mutate(l.key)
+      pay.unpaid.mutate({ lesson_key: l.key, id: payRow.get(l.key) })
       return
     }
     setTicked((t) => new Map(t).set(l.key, l))

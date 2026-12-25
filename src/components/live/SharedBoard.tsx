@@ -24,6 +24,10 @@ interface Props {
   /** Drawing with a finger, no resting first. */
   drawAtOnce?: boolean
   disabled?: boolean
+  /** Pieces only; with `disabled` it's just to look at (a child in a group whose turn it isn't). */
+  noDrawing?: boolean
+  /** It makes no sound of its own: in a group every microphone would send it round Zoom. */
+  silent?: boolean
   className?: string
 }
 
@@ -57,13 +61,13 @@ function BrokenBoard() {
   )
 }
 
-function Board({ board, who, orientation, onPlay, onMarks, picked, onPick, drawAtOnce, disabled, className }: Props) {
+function Board({ board, who, orientation, onPlay, onMarks, picked, onPick, drawAtOnce, disabled, noDrawing, silent, className }: Props) {
   const fen = fenOf(board)
   const place = placeOf(board)
   const last = movesOf(board)[board.at - 1]
   const mine = marksAt(board, who)
   const theirs = marksAt(board, who === 'coach' ? 'student' : 'coach')
-  useMoveSound(placeKey(board), last?.san)
+  useMoveSound(placeKey(board), silent ? undefined : last?.san)
   return (
     <div className={className} data-swipe-own>
       <MoveBoard
@@ -72,6 +76,7 @@ function Board({ board, who, orientation, onPlay, onMarks, picked, onPick, drawA
         lastMove={last ? { from: last.from, to: last.to } : null}
         onMove={(san) => onPlay(san, place)}
         disabled={disabled}
+        noDrawing={noDrawing}
         onSelect={onPick}
         arrows={mine.arrows}
         highlights={mine.highlights}

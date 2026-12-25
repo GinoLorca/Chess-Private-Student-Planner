@@ -1,25 +1,26 @@
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import clsx from 'clsx'
 import { marksAt, placeOf, turnOf, type LiveBoard } from '../lib/live/board'
 import { parseLook } from '../lib/live/protocol'
 import { createVisit, type Visit, type VisitView } from '../lib/live/visit'
+import { NOBODY, connection, onTheBoard, type Words } from '../lib/live/words'
 import { isDemo, liveServer } from '../lib/supabase'
 import type { SolveLook } from '../lib/shareSolve'
 import { holdUpdates, updateNow } from '../lib/updates'
 import { useEventSound } from '../analysis/sound'
 import { useDrawMode } from '../hooks/useDrawMode'
 import { useFlipOf } from '../hooks/useFlip'
+import { AWAKE_FOR, useFresh, useJustBack, useSlow, useTouched } from '../hooks/useMoments'
 import { useWakeLock } from '../hooks/useWakeLock'
 import { PublicVisualsProvider } from '../state/PieceSetContext'
+import { GroupLesson } from '../components/live/GroupLesson'
 import { MoveStrip } from '../components/live/MoveStrip'
 import { SharedBoard } from '../components/live/SharedBoard'
+import { FullScreenTool, Hint, Light, Tool } from '../components/live/StudentParts'
 import { Button } from '../components/ui/Button'
-import { FullscreenButton } from '../components/ui/FullscreenButton'
 import { ScreenBoundary } from '../components/ui/ScreenBoundary'
 
 const LOOK = 'live-look'
-/** With no word from the coach for this long the screen may go to sleep. */
-const AWAKE_FOR = 15 * 60_000
 /** Still nobody there after this long: a word on what to do. */
 const SLOW = 20_000
 
@@ -47,7 +48,13 @@ export function LiveStudentPage({ room }: { room: string }) {
   return (
     <PublicVisualsProvider look={look}>
       <ScreenBoundary onError={(error) => visit.oops(messageOf(error))} fallback={<Broken />}>
-        {view.board ? <Lesson visit={visit} view={view} board={view.board} /> : <Lobby visit={visit} view={view} />}
+        {!view.board ? (
+          <Lobby visit={visit} view={view} />
+        ) : view.group ? (
+          <GroupLesson visit={visit} view={view} board={view.board} group={view.group} own={own} onBroken={(error) => visit.oops(messageOf(error))} />
+        ) : (
+          <Lesson visit={visit} view={view} board={view.board} />
+        )}
       </ScreenBoundary>
     </PublicVisualsProvider>
   )
@@ -114,81 +121,6 @@ function useReportTrouble(visit: Visit) {
   }, [visit])
 }
 
-interface Words {
-  tone: 'good' | 'wait' | 'over'
-  text: string
-  more?: string
-}
-const LIGHTS = { good: '#2e9b4e', wait: '#e0a800', over: '#8a8a84' }
-const NOBODY: Words = { tone: 'over', text: 'Your coach isn’t connected right now.', more: 'If your lesson is over, you can close this page.' }
-
-/** What's going on, in the student's words; null while it's the board that has something to say. */
-function connection({ phase, closed, coachAway, full }: VisitView, back: boolean): Words | null {
-  if (closed || phase === 'idle') return NOBODY
-  if (phase === 'ended') return { tone: 'over', text: 'Lesson over. Nice work!', more: 'You can close this page.' }
-  // Back from another app: the device let the connection go meanwhile, and nothing is wrong.
-  if (back && (phase === 'reconnecting' || (phase === 'quiet' && !coachAway))) return { tone: 'wait', text: 'One moment…', more: 'Getting your board back.' }
-  if (phase === 'reconnecting') return { tone: 'wait', text: 'Your internet dropped.', more: 'Trying again…' }
-  if (phase === 'quiet') {
-    if (full) return { tone: 'wait', text: 'That’s a lot of moves!', more: 'Wait for your coach now.' }
-    return coachAway ? { tone: 'good', text: 'Your coach is looking at Zoom.', more: 'Keep going.' } : { tone: 'wait', text: 'Your coach is reconnecting.', more: 'Hang on, and stay on this page.' }
-  }
-  return null
-}
-
-function onTheBoard(board: LiveBoard, fresh: boolean): Words {
-  const { turn, over } = turnOf(board)
-  const you = `You play ${board.side === 'b' ? 'Black' : 'White'}.`
-  if (over) return { tone: 'good', text: over === 'checkmate' ? 'Checkmate!' : 'Stalemate: a draw.', more: you }
-  if (!turn) return { tone: 'good', text: 'Look at this position.' }
-  const whose = turn === board.side ? 'Your move!' : `${turn === 'b' ? 'Black' : 'White'} to move.`
-  return { tone: 'good', text: fresh ? 'New position!' : whose, more: you }
-}
-
-/** True for a moment after `what` changes (not when it first shows). */
-function useFresh(what: string, ms = 4000): boolean {
-  const [seen, setSeen] = useState(what)
-  useEffect(() => {
-    if (seen === what) return
-    const t = window.setTimeout(() => setSeen(what), ms)
-    return () => window.clearTimeout(t)
-  }, [seen, what, ms])
-  return seen !== what
-}
-
-/** The page has just opened, or come back into sight. */
-function useJustBack(ms = 5000): boolean {
-  const [back, setBack] = useState(true)
-  useEffect(() => {
-    let t = 0
-    const look = () => {
-      window.clearTimeout(t)
-      setBack(document.visibilityState === 'visible')
-      t = window.setTimeout(() => setBack(false), ms)
-    }
-    look()
-    document.addEventListener('visibilitychange', look)
-    return () => {
-      window.clearTimeout(t)
-      document.removeEventListener('visibilitychange', look)
-    }
-  }, [ms])
-  return back
-}
-
-function useSlow(waiting: boolean, ms: number): boolean {
-  const [slow, setSlow] = useState(false)
-  useEffect(() => {
-    if (!waiting) return
-    const t = window.setTimeout(() => setSlow(true), ms)
-    return () => {
-      window.clearTimeout(t)
-      setSlow(false)
-    }
-  }, [waiting, ms])
-  return slow
-}
-
 /** Before the first board. */
 function Lobby({ visit, view }: { visit: Visit; view: VisitView }) {
   const idle = useSlow(view.phase === 'waiting' || view.phase === 'connecting', AWAKE_FOR)
@@ -202,7 +134,7 @@ function Lobby({ visit, view }: { visit: Visit; view: VisitView }) {
   return (
     <main className="grid min-h-svh touch-pan-y place-items-center px-6">
       <div className="w-full max-w-sm rounded-2xl border border-line bg-surface p-6 text-center shadow-card">
-        <span aria-hidden className={clsx('mx-auto mb-4 block h-3.5 w-3.5 rounded-full', !view.closed && 'animate-pulse')} style={{ background: LIGHTS[words.tone] }} />
+        <Light tone={words.tone} className={clsx('mx-auto mb-4 block h-3.5 w-3.5 rounded-full', !view.closed && 'animate-pulse')} />
         <h1 role="status" className="text-[20px] leading-snug font-bold text-ink">
           {words.text}
         </h1>
@@ -216,9 +148,6 @@ function Lobby({ visit, view }: { visit: Visit; view: VisitView }) {
     </main>
   )
 }
-
-/** An iPad leaves full screen at the first drag downward, a piece's too, and a page can't prevent it (WebKit bug 264215). */
-const LEAVES_FULLSCREEN = navigator.maxTouchPoints > 0 && /iPad|Macintosh/.test(navigator.userAgent)
 
 function Lesson({ visit, view, board }: { visit: Visit; view: VisitView; board: LiveBoard }) {
   // (With another position, or the other colour, it faces their side again.)
@@ -246,7 +175,7 @@ function Lesson({ visit, view, board }: { visit: Visit; view: VisitView; board: 
       style={{ '--board': 'min(calc(100vw - 1rem), calc(100svh - 13.5rem))' } as React.CSSProperties}
     >
       <div className="flex min-h-[3.75rem] items-center gap-3 rounded-xl border border-line bg-surface px-4 py-2 shadow-card landscape:col-start-2">
-        <span aria-hidden className={clsx('h-3 w-3 shrink-0 rounded-full', words.tone === 'wait' && 'animate-pulse')} style={{ background: LIGHTS[words.tone] }} />
+        <Light tone={words.tone} className={clsx('h-3 w-3 shrink-0 rounded-full', words.tone === 'wait' && 'animate-pulse')} />
         <p role="status" className="min-w-0 leading-snug text-ink">
           <span className="block text-[18px] font-bold">{words.text}</span>
           {words.more && <span className="block text-[14px] text-ink-2">{words.more}</span>}
@@ -290,7 +219,7 @@ function Lesson({ visit, view, board }: { visit: Visit; view: VisitView; board: 
             </Tool>
             {(mine.arrows.length > 0 || mine.highlights.length > 0) && <Tool onClick={() => visit.marks({ arrows: [], highlights: [] }, placeOf(board))}>Clear my arrows</Tool>}
             <Tool onClick={flip}>Flip board</Tool>
-            {!LEAVES_FULLSCREEN && <FullscreenButton className="!h-11" />}
+            <FullScreenTool />
           </div>
         )}
         {drawing && !over && <Hint>Pieces don’t move while you’re drawing. Tap “Done drawing” to play.</Hint>}
@@ -299,18 +228,6 @@ function Lesson({ visit, view, board }: { visit: Visit; view: VisitView; board: 
       </div>
     </main>
   )
-}
-
-function Tool({ on, onClick, children }: { on?: boolean; onClick: () => void; children: ReactNode }) {
-  return (
-    <Button size="sm" aria-pressed={on} variant={on ? 'primary' : 'secondary'} className="!h-11" onClick={onClick}>
-      {children}
-    </Button>
-  )
-}
-
-function Hint({ children }: { children: ReactNode }) {
-  return <p className="rounded-xl bg-surface-2 px-3 py-2 text-[14px] text-ink">{children}</p>
 }
 
 function Broken() {
@@ -324,16 +241,4 @@ function Broken() {
       </div>
     </div>
   )
-}
-
-/** The page has been touched: a phone only keeps its screen on for one that has. */
-function useTouched(): boolean {
-  const [touched, setTouched] = useState(false)
-  useEffect(() => {
-    if (touched) return
-    const touch = () => setTouched(true)
-    window.addEventListener('pointerup', touch)
-    return () => window.removeEventListener('pointerup', touch)
-  }, [touched])
-  return touched
 }

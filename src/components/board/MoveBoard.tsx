@@ -29,6 +29,8 @@ interface MoveBoardProps {
   clearOnClick?: 'all' | 'drawn' | false
   /** The piece picked up (tapped, or being dragged), or none: a student link sends it to the coach. */
   onSelect?: (square: string | null) => void
+  /** Nothing can be drawn on it. With `disabled` it's only to look at: a finger on it scrolls the page. */
+  noDrawing?: boolean
   /** A live lesson's shared board: the other side's marks, shown but not changed here, and how this side draws (see useRightClickDraw). */
   shared?: {
     arrows: BoardArrow[]
@@ -61,6 +63,7 @@ export function MoveBoard({
   glyph,
   clearOnClick,
   onSelect,
+  noDrawing = false,
   shared,
 }: MoveBoardProps) {
   const { pieces } = usePieceSet()
@@ -77,12 +80,21 @@ export function MoveBoard({
     setDrag(null)
     setPromotion(null)
   }
+  // Only to look at from now on: what was picked up is put down.
+  const still = noDrawing && disabled === true
+  if (still && (selected || drag || promotion)) {
+    setSelected(null)
+    setDrag(null)
+    setPromotion(null)
+  }
   const fenNow = useRef(fen)
+  const stillNow = useRef(still)
   /** The finger (or mouse) that has a piece, until it lets go; `going`: it's on its way with it. */
   const held = useRef<{ id: number; since: number; going: boolean } | null>(null)
   useLayoutEffect(() => {
     fenNow.current = fen
-  }, [fen])
+    stillNow.current = still
+  }, [fen, still])
   // Drawing works on every move board: saved through the handlers when
   // given, otherwise a sketch that goes when the position moves on.
   const draw = useRightClickDraw({
@@ -103,6 +115,7 @@ export function MoveBoard({
       setSelected(null)
       setDrag(null)
     },
+    enabled: !noDrawing,
   })
 
   const chess = useMemo(() => {
@@ -227,7 +240,7 @@ export function MoveBoard({
         setDrag(null)
       }
       // Pressed and let go in place: it's a selection, the piece drops back. (Nor is it a move once the position has changed.)
-      if (!moved || draw.claimed() || ev.type === 'pointercancel' || fenNow.current !== fen) return
+      if (!moved || draw.claimed() || ev.type === 'pointercancel' || fenNow.current !== fen || stillNow.current) return
       const to = squareAtPoint(ev.clientX, ev.clientY, boardRef.current)
       if (to && to !== square && tryMove(square, to)) return
       if (mine) setSelected(square)
@@ -275,7 +288,7 @@ export function MoveBoard({
         glyph={glyph}
         selected={draw.from}
         hiddenSquares={drag ? [drag.from] : undefined}
-        interactive
+        interactive={!still}
         onPointerDown={onPointerDown}
         onContextMenu={draw.onContextMenu}
         overlay={

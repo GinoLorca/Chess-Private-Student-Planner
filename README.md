@@ -295,7 +295,8 @@ leads back to the board. If you edit the position meanwhile, Mia keeps it as it 
 **When something drops.** Your device holds the board and keeps sending the whole of it, so a reload,
 a sleeping phone or lost Wi-Fi on either side puts itself right. The light says what's going on:
 *Mia's in another app*, *Lost Mia*, *Reconnecting…*, *You're offline*. Moves Mia plays while her
-connection is down arrive when it's back. Both screens stay on. The lesson runs on one of your
+connection is down, or while you're in Zoom, arrive when it's back, even if her phone shut the page
+down in between: opened again, it has the board as she left it. Both screens stay on. The lesson runs on one of your
 devices at a time; another one offers **Take over**, and Mia keeps the same link and board. A new
 version of the app waits until the lesson is over, on both sides.
 

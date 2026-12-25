@@ -23,8 +23,8 @@ export interface WireHandlers {
   /** Connected (true) or not (false); told only when it changes. */
   joined: (on: boolean) => void
   message: (raw: unknown) => void
-  /** In sight and on a network, yet not connected for half a minute, whatever was tried: perhaps the page itself needs a fresh start. Said again until it is. */
-  stuck?: () => void
+  /** In sight and on a network, yet not connected for half a minute, whatever was tried: perhaps the page itself needs a fresh start. Said again until it is. `connect` tries a new connection at once. */
+  stuck?: (connect: () => void) => void
 }
 
 export interface Wire {
@@ -188,7 +188,7 @@ function overRealtime(server: WireServer, topic: string, on: WireHandlers): Wire
     if (proof) {
       if (now >= proof.by) start()
     } else if (subscribed ? now - heardAt > SILENT : now - dialledAt > patience()) start()
-    if (!up && now - downSince > HOPELESS && navigator.onLine !== false && document.visibilityState === 'visible') on.stuck?.()
+    if (!up && now - downSince > HOPELESS && navigator.onLine !== false && document.visibilityState === 'visible') on.stuck?.(wake)
   }
 
   const seen = () => document.visibilityState === 'visible' && wake()

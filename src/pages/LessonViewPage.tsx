@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import clsx from 'clsx'
@@ -192,7 +192,8 @@ function LessonView({ mode }: { mode: Mode }) {
   }
   /** Over to the shared board, wherever it is. */
   const toShared = () => {
-    const at = onAir?.at
+    // (Just taken over, which position it is was found a moment ago: LiveKeeper.)
+    const at = live.info()?.at
     const i = at ? find(at.key) : -1
     live.justMe(false)
     if (at && i >= 0) {
@@ -742,8 +743,17 @@ function PuzzleView({
           moves up beside the section tab, giving the board its height. A Mac
           (a mouse or trackpad) keeps the smaller board it had before. */}
       <div
-        className={clsx('mx-auto w-full min-w-0 [--board-max:736px] lg:row-span-2 lg:[--board-reserve:200px] pointer-fine:[--board-max:640px] pointer-fine:lg:[--board-reserve:236px]', onAir ? '[--board-reserve:300px]' : '[--board-reserve:236px]')}
-        style={{ maxWidth: 'min(var(--board-max), calc(100svh - var(--board-reserve) - var(--strip)))' }}
+        className={clsx(
+          'mx-auto w-full min-w-0 [--board-max:736px] [--board-reserve:236px] lg:row-span-2 lg:[--board-reserve:200px] pointer-fine:[--board-max:640px] pointer-fine:lg:[--board-reserve:236px]',
+          // The live board's buttons go under it: above the bar at the bottom too, unless that makes the board too small to play on.
+          onAir && 'max-lg:[--controls:64px]',
+        )}
+        style={
+          {
+            '--room': 'calc(100svh - var(--board-reserve) - var(--strip))',
+            maxWidth: 'min(var(--board-max), max(var(--room) - var(--controls, 0px), min(15rem, var(--room))))',
+          } as CSSProperties
+        }
       >
         <div className="flex items-end gap-3 pl-3">
           {/* On a phone the tab keeps to half the row and Coach view's links wrap beside it. In a live lesson it says who sees this board. */}

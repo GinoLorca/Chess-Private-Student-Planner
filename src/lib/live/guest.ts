@@ -49,11 +49,21 @@ export interface GuestView {
   outdated: boolean
 }
 
+/** What a page has with it when it loads again: the last board, and what it did that wasn't confirmed. */
+export interface GuestSave {
+  me: string
+  state: StateMsg
+  heardAt: number
+  pending: Act[]
+}
+
 export interface GuestDeps {
   /** This page's id, new each time it loads. */
   me: string
   /** The coach's own look at the page, in the browser their app is signed in on. */
   own?: boolean
+  /** The same page before it loaded again. */
+  before?: GuestSave | null
   now: () => number
   /** Say something; only called while connected. */
   send: (msg: Msg) => void
@@ -74,7 +84,7 @@ function settle(before: LiveBoard | null, next: LiveBoard): LiveBoard {
   return { ...next, sans, marks }
 }
 
-export function createGuest({ me, own = false, now, send, onChange }: GuestDeps) {
+export function createGuest({ me, own = false, before = null, now, send, onChange }: GuestDeps) {
   /** Time gone since `t`; a clock that was set back makes everything long ago. */
   const since = (t: number) => {
     const gone = now() - t
@@ -82,15 +92,17 @@ export function createGuest({ me, own = false, now, send, onChange }: GuestDeps)
   }
 
   /** The last board the coach's device said, and when that device was last heard. */
-  let state: StateMsg | null = null
-  let heardAt = -Infinity
+  let state: StateMsg | null = before?.state ?? null
+  let heardAt = before?.heardAt ?? -Infinity
   /** Its newest message so far, and what it said of itself: it has something else in front, or hasn't heard this page (since when). */
   let said = 0
-  let coachAway = false
+  let coachAway = before?.state.away ?? false
   let deaf: number | null = null
   /** What the student did and the coach's device hasn't confirmed, in order. */
-  let pending: Act[] = []
-  let count = 0
+  let pending: Act[] = before?.pending ?? []
+  let count = pending.at(-1)?.n ?? 0
+  /** It may have dealt with some of that under this page's last name: nothing is said again before that's known. */
+  let was = pending.length ? before?.me : undefined
   let board: LiveBoard | null = null
 
   let joined = false
@@ -126,7 +138,7 @@ export function createGuest({ me, own = false, now, send, onChange }: GuestDeps)
     })
   }
   function acts() {
-    if (!joined || !pending.length || lapsed()) return
+    if (!joined || !pending.length || was || lapsed()) return
     actsAt = now()
     send({ v: VERSION, t: 'acts', me, own, list: pending })
   }
@@ -154,9 +166,10 @@ export function createGuest({ me, own = false, now, send, onChange }: GuestDeps)
     heardAt = now()
     if (!state || compareStates(m, state) > 0) {
       state = m
-      pending = pending.filter((a) => a.n > (m.acks[me] ?? 0))
+      pending = pending.filter((a) => a.n > Math.max(m.acks[me] ?? 0, m.acks[was ?? ''] ?? 0))
       rebuild()
     }
+    was = undefined
     // Answered even when this page's timers are asleep; at once after missing some, when the coach's device doesn't hear it, or is one it hasn't met.
     if (claim > 0 || !heardHere || quiet > 3000 || since(helloAt) >= ANSWER_AFTER) hello()
     refresh()
@@ -251,12 +264,15 @@ export function createGuest({ me, own = false, now, send, onChange }: GuestDeps)
       hello()
     },
     view: () => view,
+    /** For when the page has to load again. */
+    save: (): GuestSave | null => state && !state.ended ? { me, state: { ...state, away: coachAway }, heardAt, pending } : null,
   }
 
   function snapshot(): GuestView {
     return { phase: phase(), board, coachAway, look: state && !alike(state.look, view?.look) ? state.look : (view?.look ?? NO_LOOK), sending: pending.length > 0, full: pending.length >= MAX_PENDING, outdated }
   }
-  let view: GuestView = { phase: 'connecting', board: null, coachAway: false, look: NO_LOOK, sending: false, full: false, outdated: false }
+  rebuild()
+  let view: GuestView = { phase: phase(), board, coachAway, look: state?.look ?? NO_LOOK, sending: pending.length > 0, full: pending.length >= MAX_PENDING, outdated }
   function refresh() {
     const next = snapshot()
     if ((Object.keys(next) as (keyof GuestView)[]).every((k) => next[k] === view[k])) return

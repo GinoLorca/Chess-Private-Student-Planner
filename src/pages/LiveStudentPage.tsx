@@ -156,9 +156,9 @@ function useFresh(what: string, ms = 4000): boolean {
   return seen !== what
 }
 
-/** The page has just come back into sight. */
+/** The page has just opened, or come back into sight. */
 function useJustBack(ms = 5000): boolean {
-  const [back, setBack] = useState(false)
+  const [back, setBack] = useState(true)
   useEffect(() => {
     let t = 0
     const look = () => {
@@ -166,6 +166,7 @@ function useJustBack(ms = 5000): boolean {
       setBack(document.visibilityState === 'visible')
       t = window.setTimeout(() => setBack(false), ms)
     }
+    look()
     document.addEventListener('visibilitychange', look)
     return () => {
       window.clearTimeout(t)

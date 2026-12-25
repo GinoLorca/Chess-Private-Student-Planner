@@ -1,7 +1,7 @@
 import type { Marks, Place } from './board.ts'
 import { freshStart } from './fresh.ts'
-import { createGuest, type Guest, type GuestView } from './guest.ts'
-import { parse } from './protocol.ts'
+import { createGuest, type Guest, type GuestSave, type GuestView } from './guest.ts'
+import { VERSION, parse } from './protocol.ts'
 import { onTick } from './ticker.ts'
 import { openWire, type Wire, type WireServer } from './wire.ts'
 
@@ -21,6 +21,36 @@ export interface VisitView extends GuestView {
 
 const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) => (byte % 36).toString(36)).join('')
 
+// ---------- Kept in this tab, for as long as the page is out of sight ----------
+// A phone may shut the page down while Zoom is in front. Opened again it has the
+// board at once, and what the student did last, even with the coach's device out
+// of reach. Checked as strictly as what comes over the network.
+
+const KEY = 'live-visit'
+/** Any later and it's another lesson. */
+const KEPT_FOR = 3600_000
+
+function keep(room: string, save: GuestSave | null) {
+  try {
+    if (save) sessionStorage.setItem(KEY, JSON.stringify({ room, ...save }))
+    else sessionStorage.removeItem(KEY)
+  } catch {
+    // then the board comes from the coach's device
+  }
+}
+function kept(room: string): GuestSave | null {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(KEY) ?? 'null')
+    const ago = Date.now() - raw?.heardAt
+    if (raw?.room !== room || !(ago >= 0 && ago < KEPT_FOR)) return null
+    const state = parse(raw.state)
+    const acts = parse({ v: VERSION, t: 'acts', me: raw.me, list: raw.pending })
+    return state?.t === 'state' && acts?.t === 'acts' ? { me: acts.me, state, heardAt: raw.heardAt, pending: acts.list } : null
+  } catch {
+    return null
+  }
+}
+
 /** `own`: the coach's own look at the page. */
 export function createVisit(server: WireServer | null, room: string, own: boolean) {
   const listeners = new Set<() => void>()
@@ -30,24 +60,28 @@ export function createVisit(server: WireServer | null, room: string, own: boolea
   let usedAt = 0
   let view: VisitView
 
+  const inSight = () => document.visibilityState === 'visible'
+  const keepWhileHidden = () => keep(room, inSight() ? null : guest.save())
+
   function refresh() {
     view = { ...guest.view(), closed: wire === null }
+    if (!inSight()) keepWhileHidden()
     listeners.forEach((fn) => fn())
   }
 
   function join() {
     if (wire) return
-    guest = createGuest({ me: newId(), own, now: () => Date.now(), send: (msg) => wire?.send(msg), onChange: refresh })
+    guest = createGuest({ me: newId(), own, before: kept(room), now: () => Date.now(), send: (msg) => wire?.send(msg), onChange: refresh })
     wire = openWire(server, room, {
       joined: (on) => guest.wire(on),
       message: (raw) => {
         const msg = parse(raw)
         if (msg) guest.receive(msg)
       },
-      // What the student did since is only here, and gone with the page.
-      stuck: () => !guest.view().sending && void freshStart(server),
+      stuck: (connect) => void freshStart(server, connect),
     })
-    guest.away(document.visibilityState !== 'visible')
+    guest.away(!inSight())
+    keepWhileHidden()
     usedAt = Date.now()
     rest = onTick(() => {
       guest.tick()
@@ -66,15 +100,18 @@ export function createVisit(server: WireServer | null, room: string, own: boolea
   }
 
   const looked = () => {
-    const visible = document.visibilityState === 'visible'
-    guest.away(!visible)
-    if (!visible) return
+    guest.away(!inSight())
+    keepWhileHidden()
+    if (!inSight()) return
     usedAt = Date.now()
     join()
   }
   document.addEventListener('visibilitychange', looked)
   window.addEventListener('pageshow', looked)
-  window.addEventListener('pagehide', () => guest.away(true))
+  window.addEventListener('pagehide', () => {
+    guest.away(true)
+    keep(room, guest.save())
+  })
   join()
 
   return {

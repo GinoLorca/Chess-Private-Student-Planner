@@ -221,7 +221,7 @@ export function createLive(server: WireServer | null, storage: { device: () => S
         const msg = parse(raw)
         if (msg) s.host.receive(msg)
       },
-      stuck: () => s === current && void freshStart(server),
+      stuck: (connect) => s === current && void freshStart(server, connect),
     })
     s.host.away(document.visibilityState !== 'visible')
     resting ??= onTick(tick)

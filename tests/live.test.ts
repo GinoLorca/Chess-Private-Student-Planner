@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Chess } from 'chess.js'
 import { boardId, fenOf, followsAnswer, isFen, marksAt, movesOf, newBoard, placeOf, playMove, shareFen, stepTo, withMarks, type LiveBoard, type Marks } from '../src/lib/live/board.ts'
-import { createGuest, type Guest } from '../src/lib/live/guest.ts'
+import { createGuest, type Guest, type GuestSave } from '../src/lib/live/guest.ts'
 import { createHost, type Host, type HostSave, type HostStart } from '../src/lib/live/host.ts'
 import { parse, type Msg } from '../src/lib/live/protocol.ts'
 
@@ -110,12 +110,16 @@ class Student extends Device {
     this.own = own
     this.guest = this.load()
   }
-  load() {
-    return createGuest({ me: newId('s'), own: this.own, now: this.now, send: this.say })
+  load(before: GuestSave | null = null) {
+    return createGuest({ me: newId('s'), own: this.own, before, now: this.now, send: this.say })
   }
-  reload() {
+  /** What the page puts by when it goes out of sight (lib/live/visit.ts). */
+  put(): GuestSave | null {
+    return JSON.parse(JSON.stringify(this.guest.save()))
+  }
+  reload(kept: GuestSave | null = null) {
     this.drop()
-    this.guest = this.load()
+    this.guest = this.load(kept)
     this.connect()
   }
   hear(msg: Msg) {
@@ -862,6 +866,90 @@ test('the student’s page reloads: the board comes straight back', () => {
   assert.deepEqual(coach.view.board.sans, ['e4', 'c5'])
 })
 
+test('a phone shut the student’s page down behind Zoom: opened again it has the board and what they did, with nobody there', () => {
+  const { world, coach, student, host } = lesson()
+  host.play('e4')
+  host.look({ skin: 'uptown' })
+  world.run(200)
+  host.away(true)
+  world.run(200)
+  coach.sleep()
+  world.run(20_000)
+  assert(student.guest.play('e5'))
+  assert(student.guest.play('Nf3'))
+  assert(student.guest.marks(drawing(arrow('f3', 'e5'))))
+  world.run(10 * 60_000)
+  const kept = student.put()
+  student.drop()
+  student.guest = student.load(kept)
+  assert.deepEqual(student.board.sans, ['e4', 'e5', 'Nf3'], 'from the first moment')
+  assert.equal(student.view.phase, 'reconnecting')
+  assert.deepEqual(student.view.look, { skin: 'uptown' })
+  assert(student.view.sending)
+  student.connect()
+  world.run(5000)
+  assert.equal(student.view.phase, 'quiet')
+  assert.equal(student.view.coachAway, true)
+  assert(student.guest.play('Nc6'), 'and they play on')
+  coach.wake()
+  coach.host?.away(false)
+  world.run(2500)
+  together(coach, student)
+  assert.deepEqual(coach.view.board.sans, ['e4', 'e5', 'Nf3', 'Nc6'])
+  assert.equal(marksAt(coach.view.board, 'student', 3).arrows.length, 1)
+  assert.equal(student.view.sending, false)
+})
+
+test('a move the student’s page had said before it loaded again is never played twice', () => {
+  const { world, coach, student, host } = lesson()
+  host.play('e4')
+  world.run(200)
+  // It arrives, but the word that it did doesn't.
+  world.stop = (m, from) => m.t === 'state' && from === coach
+  assert(student.guest.play('e5'))
+  world.run(300)
+  assert.deepEqual(coach.view.board.sans, ['e4', 'e5'])
+  const kept = student.put()
+  student.drop()
+  world.stop = null
+  // The coach starts over, and it stands where it was played once more.
+  host.reset()
+  host.play('e4')
+  student.guest = student.load(kept)
+  assert(student.view.sending)
+  student.connect()
+  world.run(3000)
+  together(coach, student)
+  assert.deepEqual(coach.view.board.sans, ['e4'])
+  assert.equal(student.view.sending, false)
+  // And what they do next counts.
+  assert(student.guest.play('c5'))
+  world.run(300)
+  together(coach, student)
+  assert.deepEqual(coach.view.board.sans, ['e4', 'c5'])
+})
+
+test('a page that loads again after the lesson moved on, or was over, shows how things are now', () => {
+  const { world, coach, student, host } = lesson()
+  host.play('e4')
+  world.run(200)
+  const old = student.put()
+  host.show(position(1))
+  world.run(200)
+  student.reload(old)
+  world.run(400)
+  together(coach, student)
+  assert.equal(student.board.id, position(1).id)
+  host.end()
+  world.run(300)
+  assert.equal(student.view.phase, 'ended')
+  assert.equal(student.put(), null, 'a lesson that’s over isn’t kept')
+  // Shut down just before the end came.
+  student.reload(old)
+  world.run(1500)
+  assert.equal(student.view.phase, 'ended')
+})
+
 // ---------- More than one device ----------
 
 test('a second device asks before taking over, and carries on from the same board', () => {
@@ -1244,6 +1332,7 @@ function chaos(seed: number, devices: number) {
   coaches[0].goLive(position(roll.below(4)))
   students.forEach((s) => s.connect())
   const kept: LiveBoard[] = []
+  const old = new Map<Student, GuestSave | null>()
 
   const coachDoes = (c: Coach) => {
     const h = c.host
@@ -1285,7 +1374,8 @@ function chaos(seed: number, devices: number) {
   const trouble = (d: Coach | Student) => {
     const what = roll.below(5)
     if (!d.awake) return d.wake()
-    if (what === 0) d.reload()
+    // The student's page has put by where it was, just now or a while ago, or it hasn't.
+    if (what === 0) d instanceof Student ? d.reload(roll.pick([null, d.put(), old.get(d) ?? null])) : d.reload()
     else if (what === 1) d.sleep()
     else if (d.up) d.drop()
     else d.connect()
@@ -1299,6 +1389,7 @@ function chaos(seed: number, devices: number) {
     if (roll.chance(0.02)) {
       const s = roll.pick(students)
       if (s.awake) studentDoes(s)
+      if (roll.chance(0.1)) old.set(s, s.put())
     }
     if (roll.chance(0.002)) trouble(roll.pick<Coach | Student>([...coaches, ...students]))
     if (world.t % 1000 < STEP)

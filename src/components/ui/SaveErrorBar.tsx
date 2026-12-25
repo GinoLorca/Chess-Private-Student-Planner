@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { reshapeErrorText } from '../../lib/reshape'
+import { REFUSED_AFTER } from '../../lib/queries'
 
 /** The changes this bar speaks for: a position's dot, and its saves (arrows, notes, edits). */
 const WATCHED = new Set(['puzzle', 'puzzle-status'])
 /** And a place of its own, and a regular lesson changed: these sit among the schedule's changes, so only these of them. */
-const PLACE_CHANGES = new Set(['saveVenue', 'updateVenue', 'removeVenue', 'reshapeSlot', 'addSlot'])
+const PLACE_CHANGES = new Set(['saveVenue', 'updateVenue', 'removeVenue', 'reshapeSlot', 'addSlot', 'updateSlot', 'removeSlot'])
 
 /** Which change a message is about, so the same change going through later clears it. */
 interface Shown {
@@ -31,6 +32,11 @@ export function SaveErrorBar() {
         if (event.type !== 'updated') return
         const key = event.mutation.options.mutationKey?.[0]
         const kind = event.mutation.options.mutationKey?.[1]
+        // Any schedule change queued after a regular lesson's change that was refused (lib/queries).
+        if (event.action.type === 'error' && key === 'schedule' && (event.action.error as { name?: unknown } | null)?.name === REFUSED_AFTER) {
+          setShown({ key: 'schedule', kind: String(kind), text: `A change to the schedule didn’t save. ${(event.action.error as Error).message}` })
+          return
+        }
         const place = key === 'schedule' && typeof kind === 'string' && PLACE_CHANGES.has(kind)
         if (!place && (typeof key !== 'string' || !WATCHED.has(key))) return
         const k = String(key)
@@ -42,7 +48,7 @@ export function SaveErrorBar() {
         if (event.action.type !== 'error') return
         const error = event.action.error
         const why = error instanceof Error ? error.message : typeof error === 'object' && error && 'message' in error ? String((error as { message: unknown }).message) : String(error)
-        if (sub === 'reshapeSlot') {
+        if (sub === 'reshapeSlot' || sub === 'updateSlot' || sub === 'removeSlot') {
           setShown({ key: k, kind: sub, text: `A change to a regular lesson didn’t go through. ${reshapeErrorText(error)}` })
           return
         }

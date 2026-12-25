@@ -27,6 +27,7 @@ import type {
 } from '../types/domain'
 import { rankByUse } from './rank'
 import type { ReshapeVars } from './reshape'
+import { addDays, weekStart } from './schedule'
 
 // ---------------------------------------------------------------------------
 // students
@@ -736,7 +737,48 @@ export const SLOT_DATES_MIGRATION = '0016_slot_dates.sql'
 /** True when the database lacks 0016 (a regular lesson's first and last weeks, and the function that changes one). */
 export async function slotDatesMissing(): Promise<boolean> {
   const { error } = await supabase.from('schedule_slots').select('starts_on, ends_on, next_slot_id').limit(1)
-  return Boolean(error && (error.code === '42703' || /starts_on|ends_on|next_slot_id/.test(error.message)))
+  if (!error) return false
+  if (error.code === '42703' || /starts_on|ends_on|next_slot_id/.test(error.message)) return true
+  // Never reached the server (offline): no answer yet, so it's asked again rather than taken as there.
+  throw error
+}
+
+/**
+ * Where a lesson of a regular lesson that has ended went (0016): to the regular lesson that took
+ * over, on its day of the same week, if it's the same student's, as the database's follow-slot
+ * triggers send a late change or paid tick. The same lesson when it hasn't ended.
+ */
+async function followLesson(slot: string, date: string): Promise<{ slot: string; date: string }> {
+  let at = { slot, date }
+  for (let hops = 0; hops < 20; hops++) {
+    const { data: s, error } = await supabase.from('schedule_slots').select('id, student_id, ends_on, next_slot_id').eq('id', at.slot).maybeSingle()
+    if (error) {
+      if (error.code === '42703' || /ends_on|next_slot_id/.test(error.message)) return at // before 0016: nothing ends
+      throw error
+    }
+    if (!s || !s.ends_on || at.date < s.ends_on || !s.next_slot_id) return at
+    // Its own lesson kept from before the end stays where it is.
+    const { data: own, error: e2 } = await supabase.from('schedule_changes').select('id').eq('slot_id', s.id).eq('original_date', at.date).limit(1)
+    if (e2) throw e2
+    if (own && own.length) return at
+    const { data: n, error: e3 } = await supabase.from('schedule_slots').select('id, student_id, weekday').eq('id', s.next_slot_id).maybeSingle()
+    if (e3) throw e3
+    if (!n || n.student_id !== s.student_id) return at
+    at = { slot: n.id, date: addDays(weekStart(at.date), (n.weekday + 6) % 7) }
+  }
+  return at
+}
+
+/** A regular lesson's change on a date, wherever it is now (one sent late may have followed its lesson). */
+export async function findScheduleChange(slotId: string, date: string): Promise<ScheduleChange | null> {
+  for (let i = 0; i < 2; i++) {
+    const at = i === 0 ? { slot: slotId, date } : await followLesson(slotId, date)
+    if (i === 1 && at.slot === slotId && at.date === date) return null
+    const { data, error } = await supabase.from('schedule_changes').select().eq('slot_id', at.slot).eq('original_date', at.date).maybeSingle()
+    if (error) throw error
+    if (data) return data as ScheduleChange
+  }
+  return null
 }
 
 /**
@@ -944,6 +986,14 @@ export async function markPaid(input: PaymentInput) {
 }
 
 export async function markUnpaid(lessonKey: string) {
-  const { error } = await supabase.from('lesson_payments').delete().eq('lesson_key', lessonKey)
+  const { data, error } = await supabase.from('lesson_payments').delete().eq('lesson_key', lessonKey).select('id')
   if (error) throw error
+  if (data && data.length) return
+  // Not there: its regular lesson may have changed on another device, and the tick moved with it.
+  const m = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):(\d{4}-\d{2}-\d{2})$/.exec(lessonKey)
+  if (!m) return
+  const at = await followLesson(m[1], m[2])
+  if (at.slot === m[1] && at.date === m[2]) return
+  const { error: e2 } = await supabase.from('lesson_payments').delete().eq('lesson_key', `${at.slot}:${at.date}`)
+  if (e2) throw e2
 }

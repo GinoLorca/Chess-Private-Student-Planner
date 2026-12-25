@@ -511,22 +511,49 @@ alter table public.schedule_slots add column if not exists starts_on date;
 alter table public.schedule_slots add column if not exists ends_on date;
 alter table public.schedule_slots add column if not exists next_slot_id uuid references public.schedule_slots (id) on delete set null;
 
--- An ended regular lesson is history: the app reads it but can't change or delete it (an older
--- copy of the app on another device would otherwise edit the past). Deleting a student still
--- takes their regular lessons with them: that goes past these rules.
+-- Each coach's own regular lessons, as before (one rule per kind of request).
 drop policy if exists "schedule_slots are owned by their user" on public.schedule_slots;
 drop policy if exists "schedule_slots: read own" on public.schedule_slots;
 drop policy if exists "schedule_slots: add own" on public.schedule_slots;
 drop policy if exists "schedule_slots: change own live" on public.schedule_slots;
 drop policy if exists "schedule_slots: remove own live" on public.schedule_slots;
+drop policy if exists "schedule_slots: change own" on public.schedule_slots;
+drop policy if exists "schedule_slots: remove own" on public.schedule_slots;
 create policy "schedule_slots: read own" on public.schedule_slots
   for select using (user_id = auth.uid());
 create policy "schedule_slots: add own" on public.schedule_slots
   for insert with check (user_id = auth.uid());
-create policy "schedule_slots: change own live" on public.schedule_slots
-  for update using (user_id = auth.uid() and ends_on is null) with check (user_id = auth.uid());
-create policy "schedule_slots: remove own live" on public.schedule_slots
-  for delete using (user_id = auth.uid() and ends_on is null);
+create policy "schedule_slots: change own" on public.schedule_slots
+  for update using (user_id = auth.uid()) with check (user_id = auth.uid());
+create policy "schedule_slots: remove own" on public.schedule_slots
+  for delete using (user_id = auth.uid());
+
+-- An ended regular lesson is history: changing or deleting it is refused out loud, so an older
+-- copy of the app on another device (which doesn't know of the end) gets an error and undoes
+-- what it did alongside, instead of being told it worked. What the database does by itself
+-- goes through: deleting a student (or the account) takes their lessons, and deleting the lesson
+-- that took over clears next_slot_id.
+create or replace function public.schedule_slots_keep_ended()
+returns trigger
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+begin
+  if old.ends_on is not null and pg_trigger_depth() <= 1 then
+    raise exception using errcode = 'P0001', message = 'slot_changed_elsewhere',
+      detail = format('This regular lesson ended on %s and stays as it was.', old.ends_on);
+  end if;
+  if tg_op = 'DELETE' then
+    return old;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists schedule_slots_keep_ended on public.schedule_slots;
+create trigger schedule_slots_keep_ended before update or delete on public.schedule_slots
+  for each row execute function public.schedule_slots_keep_ended();
 
 -- Change or end a regular lesson from the week starting p_cut, all at once (or not at all). A
 -- change made offline can be sent again safely: running it twice does nothing more.
@@ -563,6 +590,7 @@ declare
   v_to date;
   v_key text;
   v_date date;
+  v_end date;
   v_paid boolean := to_regclass('public.lesson_payments') is not null;
   v_pattern text := '^' || p_slot::text || ':\d{4}-\d{2}-\d{2}$';
   r record;
@@ -572,11 +600,7 @@ begin
   end if;
   select * into v_old from public.schedule_slots where id = p_slot for update;
   if not found then
-    -- An ended one can't be locked by the app (row level security): read it.
-    select * into v_old from public.schedule_slots where id = p_slot;
-    if not found then
-      return; -- deleted already
-    end if;
+    return; -- deleted already
   end if;
   v_id := nullif(p_next ->> 'id', '')::uuid;
   if v_old.ends_on is not null then
@@ -588,6 +612,9 @@ begin
   end if;
   -- Its weekday, as isodow: what's set ahead is moved or ended only on that day.
   v_iso := (v_old.weekday + 6) % 7 + 1;
+  -- Where it ends (and the new one starts): the cut, or its own first week if that's later, so a
+  -- lesson that hadn't started yet gets no lesson before its start.
+  v_end := greatest(p_cut, coalesce(v_old.starts_on, p_cut));
 
   -- A lesson the earlier app kept as it was ('Kept as it was', moved to its own date) is the
   -- regular lesson itself: from the cut it takes the new shape (or goes).
@@ -612,7 +639,7 @@ begin
       where c.slot_id = p_slot and c.kind <> 'extra' and c.original_date >= p_cut
         and not (c.kind = 'moved' and c.new_date is not null
           and (c.new_date < p_cut or (p_now is not null and c.new_date + coalesce(c.new_time, v_old.start_time)::time <= p_now)));
-    update public.schedule_slots set ends_on = p_cut where id = p_slot;
+    update public.schedule_slots set ends_on = v_end where id = p_slot;
     return;
   end if;
 
@@ -646,7 +673,7 @@ begin
 
   if v_split then
     insert into public.schedule_slots (id, user_id, student_id, weekday, start_time, duration_min, starts_on, created_at)
-      values (v_id, v_old.user_id, v_student, v_weekday, v_start, v_duration, p_cut, v_created)
+      values (v_id, v_old.user_id, v_student, v_weekday, v_start, v_duration, v_end, v_created)
       on conflict (id) do nothing;
     v_target := v_id;
   else
@@ -718,7 +745,7 @@ begin
   end if;
 
   if v_split then
-    update public.schedule_slots set ends_on = p_cut, next_slot_id = v_id where id = p_slot;
+    update public.schedule_slots set ends_on = v_end, next_slot_id = v_id where id = p_slot;
   end if;
 end;
 $$;
@@ -746,6 +773,14 @@ begin
   end if;
   if tg_op = 'UPDATE' and new.slot_id is not distinct from old.slot_id and new.original_date is not distinct from old.original_date then
     return new;
+  end if;
+  -- An older copy of the app keeps a lesson as it was by moving it to its own date. For a week
+  -- after the end there's nothing to keep (the new lesson is that week's): it isn't saved.
+  if new.kind = 'moved' and new.note = 'Kept as it was' and new.new_date = new.original_date then
+    select * into s from public.schedule_slots where id = new.slot_id;
+    if found and s.ends_on is not null and new.original_date >= s.ends_on then
+      return null;
+    end if;
   end if;
   loop
     -- Waits for a change to the regular lesson that's under way.
@@ -828,5 +863,5 @@ begin
 end;
 $$;
 
--- Ask PostgREST to pick up the new columns and function straight away.
+-- Ask PostgREST to pick up the new columns and functions straight away.
 notify pgrst, 'reload schema';

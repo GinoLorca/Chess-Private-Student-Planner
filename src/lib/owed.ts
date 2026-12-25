@@ -235,11 +235,10 @@ export function ranBefore(a: {
   const start = a.past.starts[slot.id]
   // No first day known (no date it was added, nothing on record): taken as having run, to be safe.
   if (!start) return true
-  if (start >= cut) return false
   const firstOwn = addDays(start, (slot.weekday - weekdayOf(start) + 7) % 7)
   if (firstOwn < cut) return true
-  // Its first lesson on its day is from `cut` on, but one may have been moved to before it (or
-  // pulled forward and taught already), or marked.
+  // Its first lesson on its day is from `cut` on (or it starts later still), but one may have been
+  // moved to before it (or pulled forward and taught already), or marked: as the server decides.
   const taught = (c: ScheduleChange) =>
     c.kind === 'moved' && c.new_date !== null && localDateTime(c.new_date, c.new_time ?? slot.start_time).getTime() <= a.now.getTime()
   if (a.changes.some((c) => c.slot_id === slot.id && c.kind !== 'extra' && ((c.original_date ?? cut) < cut || (c.new_date ?? cut) < cut || taught(c)))) return true

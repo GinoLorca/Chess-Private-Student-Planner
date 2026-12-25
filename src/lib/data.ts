@@ -64,6 +64,7 @@ export { SLOT_DATES_MIGRATION } from './api'
 export const listScheduleChanges = impl.listScheduleChanges
 export const saveScheduleChange = impl.saveScheduleChange
 export const deleteScheduleChange = impl.deleteScheduleChange
+export const findScheduleChange = impl.findScheduleChange
 export const listReminders = impl.listReminders
 export const createReminder = impl.createReminder
 export const updateReminder = impl.updateReminder

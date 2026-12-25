@@ -309,8 +309,8 @@ export function SchedulePage() {
     }
     const slot = o.slot!
     const from = originalDate(o)
-    // Moved back to its own day and time: that's just the regular lesson again.
-    if (v.date === from && v.time === slot.start_time && v.duration === slot.duration_min) {
+    // Moved back to its own day and time: that's just the regular lesson again (if it still has that week).
+    if (v.date === from && v.time === slot.start_time && v.duration === slot.duration_min && inWindow(slot, from)) {
       if (o.change) await commit(m.undo, { id: o.change.id, slot_id: o.change.slot_id, original_date: o.change.original_date })
       return
     }
@@ -374,6 +374,8 @@ export function SchedulePage() {
     if (weekStart(v.date) !== start) setStart(weekStart(v.date))
   }
 
+  // Not known yet whether the database has 0016 (no connection since this device last asked).
+  const notChecked = "The app couldn't check the database yet (no connection?). Try again once you're online."
   const needsDates = `Changing or removing a regular lesson that has run needs one database update first (${SLOT_DATES_MIGRATION}, on this page), so its past weeks stay as they were.`
 
   /**
@@ -384,20 +386,20 @@ export function SchedulePage() {
    */
   const planFor = (slot: ScheduleSlot, v: SlotValues | null) => {
     const at = new Date()
+    const reminders0 = reminders.data
     const allSlots = slots.data ?? []
     const chs = changes.data ?? []
     const pays = paymentsQ.data
     const weeks = pastSchedule({ slots: allSlots, changes: chs, payments: pays ?? [], today: isoDate(at), remembered: memory.starts })
     const { cut, first } = cutWeek({ slot, next: v && { weekday: v.weekday, start_time: v.time }, past: weeks, now: at })
     const ran = !isPending(slot.id) && ranBefore({ slot, cut, past: weeks, changes: chs, payments: pays ?? [], now: at })
-    // Given to a student who already has this very lesson: the first student's just ends.
-    const twin =
-      v !== null &&
-      v.studentId !== slot.student_id &&
-      allSlots.some(
-        (s) => !hasEnded(s) && s.id !== slot.id && s.student_id === v.studentId && s.weekday === v.weekday && s.start_time === v.time && s.duration_min === v.duration,
-      )
-    const vars = (id: string): ReshapeVars => ({
+    // Given to a student who already has this very lesson: the first student's just ends. One of
+    // theirs that starts later doesn't cover the weeks between: that's said, and not saved (twinLater).
+    const same = (s: ScheduleSlot) =>
+      v !== null && v.studentId !== slot.student_id && !hasEnded(s) && s.id !== slot.id && s.student_id === v.studentId && s.weekday === v.weekday && s.start_time === v.time && s.duration_min === v.duration
+    const twin = allSlots.some((s) => same(s) && (!s.starts_on || s.starts_on <= cut))
+    const twinLater = twin ? undefined : allSlots.find((s) => same(s))
+    const base = (id: string, reminders?: ReshapeVars['reminders']): ReshapeVars => ({
       slot: slot.id,
       cut,
       now: localNow(at),
@@ -405,10 +407,11 @@ export function SchedulePage() {
         v && !twin
           ? { id, student_id: v.studentId, weekday: v.weekday, start_time: v.time, duration_min: v.duration, in_place: !ran, created_at: parseDate(cut).toISOString() }
           : null,
+      ...(reminders ? { reminders } : {}),
     })
     let out: ReshapeState | null = null
     try {
-      out = applyReshape({ slots: allSlots, changes: chs, payments: pays }, vars('next'))
+      out = applyReshape({ slots: allSlots, changes: chs, payments: pays }, base('next'))
     } catch {
       out = null
     }
@@ -418,10 +421,25 @@ export function SchedulePage() {
       c.kind === 'cancelled' ? (c.original_date ?? '') >= isoDate(at) : localDateTime(c.new_date!, c.new_time ?? slot.start_time).getTime() > at.getTime()
     const mine = chs.filter((c) => c.slot_id === slot.id && c.kind !== 'extra' && ahead(c))
     const gone = mine.filter((c) => !after.has(c.id))
-    const moved = mine.flatMap((c) => {
+    // What went over to the new lesson (its reminders say the new day or time), and what of it changed day.
+    const followed = mine.flatMap((c) => {
       const to = after.get(c.id)
-      return to && to.original_date !== c.original_date ? [{ from: c, to }] : []
+      return to && (to.slot_id !== c.slot_id || to.original_date !== c.original_date) ? [{ from: c, to }] : []
     })
+    const moved = followed.filter((x) => x.to.original_date !== x.from.original_date)
+    // Their open reminders, written again for where they are now (only those that read differently).
+    const rewrites: NonNullable<ReshapeVars['reminders']> =
+      v && out
+        ? followed.flatMap(({ to }) =>
+            (reminders0 ?? []).flatMap((r) => {
+              if (r.change_id !== to.id || r.done) return []
+              const fresh = reminderFor(to, nameOf(to.student_id), { start_time: v.time }, at)
+              const patch = { title: fresh.title, notes: fresh.notes, due_at: fresh.due_at }
+              return patch.title === r.title && patch.notes === r.notes && patch.due_at === r.due_at ? [] : [{ id: r.id, patch }]
+            }),
+          )
+        : []
+    const vars = (id: string) => base(id, rewrites.length ? rewrites : undefined)
     const left = new Set((out?.payments ?? []).map((x) => x.id))
     const marksGone = out?.payments ? (pays ?? []).filter((x) => x.lesson_key.startsWith(`${slot.id}:`) && !left.has(x.id)) : []
     // The old regular lesson's last lesson before the cut, as the weeks show it.
@@ -432,9 +450,13 @@ export function SchedulePage() {
         .map((o) => o.date)
         .sort()
         .pop() ?? null
-    return { cut, first, ran, twin, vars, gone, moved, marksGone, last }
+    return { cut, first, ran, twin, twinLater, vars, gone, moved, rewrites, marksGone, last }
   }
   type Plan = ReturnType<typeof planFor>
+
+  /** A student's matching regular lesson that starts in a later week: the weeks before it would have no lesson. */
+  const twinLaterText = (s: ScheduleSlot) =>
+    `${shortName(nameOf(s.student_id))} already has ${weekdayName(s.weekday)}s at ${fmtTime(s.start_time)}, from ${fmtDay(addDays(s.starts_on!, (s.weekday + 6) % 7))}. Remove that one first, or pick another day or time.`
 
   /** The live regular lesson that took over from an ended one, for the same student. */
   const successorOf = (slot: ScheduleSlot): ScheduleSlot | undefined => {
@@ -455,17 +477,6 @@ export function SchedulePage() {
     for (let w = from; ; w = addDays(w, 7)) if (localDateTime(addDays(w, (weekday + 6) % 7), time).getTime() > at.getTime()) return w
   }
 
-  /** The open reminders of what moved to the new day, written again for it (quietly: nothing new for the family). */
-  function rewriteReminders(p: Plan, v: SlotValues) {
-    for (const { to } of p.moved) {
-      for (const r of reminders.data ?? []) {
-        if (r.change_id !== to.id || r.done) continue
-        const fresh = reminderFor(to, nameOf(to.student_id), { start_time: v.time })
-        m.updateReminder.mutate({ id: r.id, patch: { title: fresh.title, notes: fresh.notes, due_at: fresh.due_at } })
-      }
-    }
-  }
-
   async function removeSlot(slot: ScheduleSlot) {
     try {
       // Made offline by an earlier version and not sent yet: it has nothing to keep.
@@ -476,7 +487,8 @@ export function SchedulePage() {
       if (!slots.data || !changes.data) throw new Error("The schedule hasn't finished loading. Try again in a moment.")
       const p = planFor(slot, null)
       if (slotDatesMissing.data !== false) {
-        if (p.ran || slotDatesMissing.data === undefined) throw new Error(needsDates)
+        if (slotDatesMissing.data === undefined) throw new Error(notChecked)
+        if (p.ran) throw new Error(needsDates)
         await commit(m.removeSlot, slot.id)
         return
       }
@@ -508,16 +520,17 @@ export function SchedulePage() {
     const p = planFor(slot, v)
     if (slotDatesMissing.data !== false) {
       // Before 0016 only one that hasn't run can change, as it is.
-      if (p.ran || slotDatesMissing.data === undefined) throw new Error(needsDates)
+      if (slotDatesMissing.data === undefined) throw new Error(notChecked)
+      if (p.ran) throw new Error(needsDates)
       await commit(m.updateSlot, { id: slot.id, patch: input })
       return
     }
+    if (p.twinLater) throw new Error(twinLaterText(p.twinLater))
     try {
       await commit(m.reshapeSlot, p.vars(newId()))
     } catch (e) {
       throw new Error(reshapeErrorText(e))
     }
-    rewriteReminders(p, v)
   }
 
   const moveInitial = (o: Occurrence): LessonTimeValues => ({
@@ -659,13 +672,15 @@ export function SchedulePage() {
   const consequences = (p: Plan, was: string): string[] => {
     const out: string[] = []
     const what = (c: ScheduleChange) => `${c.kind === 'cancelled' ? 'cancellation' : 'move'} of ${fmtDay(c.original_date!)}`
-    if (p.moved.length) {
-      out.push(`Set ahead, the ${p.moved.map((x) => `${what(x.from)} moves to ${fmtDay(x.to.original_date!)}`).join(', the ')}.`)
-      if (p.moved.some((x) => (reminders.data ?? []).some((r) => r.change_id === x.from.id && !r.done))) out.push(`${p.moved.length === 1 ? 'Its reminder is' : 'Their reminders are'} updated to match.`)
-    }
+    if (p.moved.length) out.push(`Set ahead, the ${p.moved.map((x) => `${what(x.from)} moves to ${fmtDay(x.to.original_date!)}`).join(', the ')}.`)
+    if (p.rewrites.length) out.push(`${p.rewrites.length === 1 ? 'The reminder for what’s set ahead is' : 'The reminders for what’s set ahead are'} updated to match.`)
     if (p.gone.length === 1) out.push(`The ${what(p.gone[0])} is removed, with its reminder.`)
     else if (p.gone.length > 1) out.push(`${p.gone.length} cancellations and moves set for later weeks are removed, with their reminders.`)
-    const sent = [...p.moved.map((x) => x.from), ...p.gone].filter((c) => (reminders.data ?? []).some((r) => r.change_id === c.id && r.shared_at && !r.done))
+    const rewritten = new Set(p.rewrites.map((r) => r.id))
+    const sent = [
+      ...(reminders.data ?? []).filter((r) => rewritten.has(r.id) && r.shared_at),
+      ...p.gone.flatMap((c) => (reminders.data ?? []).filter((r) => r.change_id === c.id && r.shared_at && !r.done)),
+    ]
     if (sent.length) out.push(`If you sent ${sent.length === 1 ? 'its reminder' : 'those reminders'} to Apple Reminders, change ${sent.length === 1 ? 'it' : 'them'} there too.`)
     if (showEarnings && p.marksGone.length)
       out.push(
@@ -681,13 +696,14 @@ export function SchedulePage() {
     const newDay = v.weekday !== slot.weekday
     if (!newStudent && !newDay && v.time === slot.start_time && v.duration === slot.duration_min) return null
     const p = planFor(slot, v)
-    if (p.ran && slotDatesMissing.data !== false) return needsDates
+    if (p.ran && slotDatesMissing.data !== false) return slotDatesMissing.data === undefined ? notChecked : needsDates
     const was = shortName(nameOf(slot.student_id))
     const now = shortName(nameOf(v.studentId))
     const first = fmtDay(p.first ?? p.cut)
     const upTo = p.last ? `up to ${fmtDay(p.last)}` : 'up to now'
     const span = (time: string, mins: number) => `${fmtTime(time)} – ${fmtTime(addMinutes(time, mins))}`
     let lead: string
+    if (p.twinLater) return twinLaterText(p.twinLater)
     if (newStudent) {
       if (p.twin)
         lead = `${now} already has ${weekdayName(v.weekday)}s at ${fmtTime(v.time)}, so this just ends ${was}'s${p.last ? `: the last one ${p.last < today ? 'was' : 'is'} ${fmtDay(p.last)}` : ''}.`
@@ -705,7 +721,7 @@ export function SchedulePage() {
     const who = `${nameOf(slot.student_id)} on ${weekdayName(slot.weekday)}s at ${fmtTime(slot.start_time)}`
     if (!changes.data || !slots.data) return `${who} stops repeating.`
     const p = planFor(slot, null)
-    if (p.ran && slotDatesMissing.data !== false) return needsDates
+    if (p.ran && slotDatesMissing.data !== false) return slotDatesMissing.data === undefined ? notChecked : needsDates
     const was = shortName(nameOf(slot.student_id))
     if (!p.ran) return [`${who} is removed. It hasn't had a lesson yet.`, ...consequences(p, was)].join(' ')
     const lead = p.last ? `${who} stops: the last lesson ${p.last < today ? 'was' : 'is'} ${fmtDay(p.last)}.` : `${who} stops repeating.`

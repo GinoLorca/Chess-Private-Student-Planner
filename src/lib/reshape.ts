@@ -10,7 +10,7 @@
 // screen, to show the change at once. Keep the two the same.
 // ---------------------------------------------------------------------------
 
-import type { LessonPayment, ScheduleChange, ScheduleSlot } from '../types/domain'
+import type { LessonPayment, Reminder, ScheduleChange, ScheduleSlot } from '../types/domain'
 import { addDays, inWindow, weekStart } from './schedule'
 
 export { inWindow }
@@ -36,6 +36,8 @@ export interface ReshapeVars {
   next: SlotNext | null
   /** The coach's local date and time when they made the change ("YYYY-MM-DDTHH:MM"): what was taught by then stays. */
   now?: string | null
+  /** Open reminders of what's set ahead, written again for the new day or time: sent once the change has gone through. */
+  reminders?: { id: string; patch: Pick<Reminder, 'title' | 'notes' | 'due_at'> }[]
 }
 
 export interface ReshapeState {
@@ -90,6 +92,8 @@ export function applyReshape(state: ReshapeState, v: ReshapeVars, now = new Date
     if ((!next && !old.next_slot_id) || (next && next.id === old.next_slot_id)) return state
     throw new Error(CHANGED_ELSEWHERE)
   }
+  // Where it ends and the new one starts: the cut, or its own first week if later (no lesson before its start).
+  const end = old.starts_on && old.starts_on > cut ? old.starts_on : cut
 
   /** A lesson of the weeks before the cut although set for a later one: moved to before it, or already taught. */
   const kept = (c: ScheduleChange) =>
@@ -124,7 +128,7 @@ export function applyReshape(state: ReshapeState, v: ReshapeVars, now = new Date
 
   if (!next) {
     dropAhead()
-    slots = slots.map((s) => (s.id === old.id ? { ...s, ends_on: cut } : s))
+    slots = slots.map((s) => (s.id === old.id ? { ...s, ends_on: end } : s))
     return { slots, changes, payments }
   }
 
@@ -146,7 +150,7 @@ export function applyReshape(state: ReshapeState, v: ReshapeVars, now = new Date
           start_time: next.start_time,
           duration_min: next.duration_min,
           created_at: next.created_at ?? now,
-          starts_on: cut,
+          starts_on: end,
           ends_on: null,
           next_slot_id: null,
         },
@@ -192,6 +196,6 @@ export function applyReshape(state: ReshapeState, v: ReshapeVars, now = new Date
     }
   }
 
-  if (split) slots = slots.map((s) => (s.id === old.id ? { ...s, ends_on: cut, next_slot_id: next.id } : s))
+  if (split) slots = slots.map((s) => (s.id === old.id ? { ...s, ends_on: end, next_slot_id: next.id } : s))
   return { slots, changes, payments }
 }

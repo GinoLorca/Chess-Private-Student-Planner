@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tansta
 import * as api from './data'
 import type { LessonPayment, FolderKind, LessonPlan, LessonSection, LessonStatus, LessonTemplate, NewLessonInit, Note, Puzzle, Reminder, ScheduleChange, ScheduleSlot, Student, StudentPlace, Venue } from '../types/domain'
 import { reminderFor, todayIso } from './schedule'
-import { applyReshape, type ReshapeVars } from './reshape'
+import { applyReshape, CHANGED_ELSEWHERE, type ReshapeVars } from './reshape'
 import { schedulePaidExport } from './paidExport'
 import { usePrivateFolders } from './privateFolders'
 import { isTeach, sendLessonToTeach, sendPositionsToTeach, type TeachDestination, type TeachResult } from './teach'
@@ -631,20 +631,65 @@ export const MUTATION_KEYS = {
   unpaid: ['payments', 'unpaid'],
 } as const
 
+/**
+ * New regular lessons whose change was refused (made on another device first, lib/reshape), kept
+ * on the device: what was queued after it for that lesson (a paid tick, a cancellation) is
+ * refused too, out loud, instead of landing on a lesson that doesn't exist.
+ */
+const REFUSED_KEY = 'refused-regular-lessons'
+const refusedSlots = (): string[] => {
+  try {
+    return JSON.parse(localStorage.getItem(REFUSED_KEY) ?? '[]') as string[]
+  } catch {
+    return []
+  }
+}
+function refuseSlot(id: string) {
+  try {
+    localStorage.setItem(REFUSED_KEY, JSON.stringify([...refusedSlots().filter((x) => x !== id), id].slice(-50)))
+  } catch {
+    // Private mode: this session only knows it from the error.
+  }
+}
+/** Marks the error so the save bar says what happened (code P0001: not tried again). */
+export const REFUSED_AFTER = 'RefusedAfterReshape'
+function notRefused(slotId: string | null | undefined) {
+  if (!slotId || !refusedSlots().includes(slotId)) return
+  const e = new Error("It was for a regular lesson whose change didn't go through (it had been changed on another device first), so it wasn't saved either.")
+  throw Object.assign(e, { name: REFUSED_AFTER, code: 'P0001' })
+}
+const keySlot = (lessonKey: string) => (lessonKey.startsWith('extra:') ? null : lessonKey.split(':')[0])
+
 /** What each change does on the server; shared by the hooks and by changes restored from the device. */
 function mutationFns(qc: QueryClient) {
   return {
     addSlot: (input: api.SlotInput) => api.createScheduleSlot(input),
-    // Change or end a regular lesson from a week on (lib/reshape); the paid marks set ahead may move with it.
+    // Change or end a regular lesson from a week on (lib/reshape); the paid marks set ahead may move with
+    // it, and the open reminders of what's set ahead are written again once it has gone through.
     reshapeSlot: async (v: ReshapeVars) => {
-      await api.reshapeScheduleSlot(v)
+      notRefused(v.slot)
+      try {
+        await api.reshapeScheduleSlot(v)
+      } catch (e) {
+        const msg = typeof e === 'object' && e && 'message' in e ? String((e as { message: unknown }).message) : String(e)
+        if (msg.includes(CHANGED_ELSEWHERE) && v.next && v.next.id !== v.slot) refuseSlot(v.next.id)
+        throw e
+      }
       schedulePaidExport()
+      for (const r of v.reminders ?? []) if (!isPending(r.id)) await api.updateReminder(r.id, r.patch)
     },
     // A slot or reminder made offline has no server id yet; its next sync replaces it.
-    updateSlot: async ({ id, patch }: SlotUpdateVars) => (isPending(id) ? undefined : api.updateScheduleSlot(id, patch)),
-    removeSlot: async (id: string) => (isPending(id) ? undefined : api.deleteScheduleSlot(id)),
+    updateSlot: async ({ id, patch }: SlotUpdateVars) => {
+      notRefused(id)
+      return isPending(id) ? undefined : api.updateScheduleSlot(id, patch)
+    },
+    removeSlot: async (id: string) => {
+      notRefused(id)
+      return isPending(id) ? undefined : api.deleteScheduleSlot(id)
+    },
     // No reminder: nothing changes for the family.
     quietChange: async ({ id, input, from }: QuietVars) => {
+      notRefused(input.slot_id)
       // A slot's change is saved by lesson and day, so a retry finds it without an id of its own.
       if (from === undefined) return api.saveScheduleChange(input, undefined, input.slot_id ? undefined : id)
       // An update. Made offline too: by now it has synced (changes go in order), so find it by lesson and day.
@@ -657,6 +702,7 @@ function mutationFns(qc: QueryClient) {
      * change's open reminder goes (the new one says where things stand).
      */
     change: async ({ input, id, studentName, slot }: ChangeVars) => {
+      notRefused(input.slot_id)
       const known = (qc.getQueryData<ScheduleChange[]>(keys.scheduleChanges) ?? []).filter((c) => !isPending(c.id))
       const realId = id && !isPending(id) ? id : undefined
       const replaced = realId
@@ -672,9 +718,10 @@ function mutationFns(qc: QueryClient) {
     },
     undo: async ({ id, slot_id, original_date }: UndoVars) => {
       if (!isPending(id)) return api.deleteScheduleChange(id)
-      // Made offline too: by now it has synced (changes go in order), so find it by lesson and date.
-      if (!slot_id) return
-      const real = (await api.listScheduleChanges()).find((c) => c.slot_id === slot_id && c.original_date === original_date)
+      // Made offline too: by now it has synced (changes go in order), so find it by lesson and date,
+      // wherever it went (sent late, it follows a regular lesson that ended to the one that took over).
+      if (!slot_id || !original_date) return
+      const real = await api.findScheduleChange(slot_id, original_date)
       if (real) await api.deleteScheduleChange(real.id)
     },
     updateReminder: async ({ id, patch }: ReminderVars) => (isPending(id) ? undefined : api.updateReminder(id, patch)),
@@ -684,10 +731,12 @@ function mutationFns(qc: QueryClient) {
     updateVenue: ({ id, patch }: { id: string; patch: api.VenuePatch }) => api.updateVenue(id, patch),
     removeVenue: (id: string) => api.deleteVenue(id),
     paid: async (input: api.PaymentInput) => {
+      notRefused(keySlot(input.lesson_key))
       await api.markPaid(input)
       schedulePaidExport()
     },
     unpaid: async (lessonKey: string) => {
+      notRefused(keySlot(lessonKey))
       await api.markUnpaid(lessonKey)
       schedulePaidExport()
     },
@@ -802,7 +851,12 @@ export function useScheduleMutations() {
       qc.setQueryData(keys.scheduleSlots, out.slots)
       qc.setQueryData(keys.scheduleChanges, out.changes)
       if (prev.payments) qc.setQueryData(keys.payments, out.payments)
-      if (prev.reminders) qc.setQueryData(keys.reminders, prev.reminders.filter((r) => !r.change_id || kept.has(r.change_id)))
+      const rewrite = new Map((v.reminders ?? []).map((r) => [r.id, r.patch]))
+      if (prev.reminders)
+        qc.setQueryData(
+          keys.reminders,
+          prev.reminders.filter((r) => !r.change_id || kept.has(r.change_id)).map((r) => (rewrite.has(r.id) ? { ...r, ...rewrite.get(r.id) } : r)),
+        )
       return [
         { key: keys.scheduleSlots, prev: prev.slots },
         { key: keys.scheduleChanges, prev: prev.changes },

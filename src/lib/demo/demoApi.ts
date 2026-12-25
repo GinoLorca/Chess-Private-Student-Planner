@@ -729,6 +729,22 @@ export async function saveScheduleChange(input: ChangeInput, id?: string, newId?
   return change
 }
 
+/** As the real one: where a lesson's change is now (one sent late follows its regular lesson to the one that took over). */
+export async function findScheduleChange(slotId: string, date: string): Promise<ScheduleChange | null> {
+  const store = sched()
+  let at = { slot: slotId, date }
+  for (let hops = 0; hops <= 20; hops++) {
+    const found = store.changes.find((c) => c.slot_id === at.slot && c.original_date === at.date)
+    if (found) return found
+    const s = store.slots.find((x) => x.id === at.slot)
+    if (!s || !s.ends_on || at.date < s.ends_on || !s.next_slot_id) return null
+    const n = store.slots.find((x) => x.id === s.next_slot_id)
+    if (!n || n.student_id !== s.student_id) return null
+    at = { slot: n.id, date: addDays(weekStart(at.date), (n.weekday + 6) % 7) }
+  }
+  return null
+}
+
 export async function deleteScheduleChange(id: string) {
   const store = sched()
   store.changes = store.changes.filter((c) => c.id !== id)

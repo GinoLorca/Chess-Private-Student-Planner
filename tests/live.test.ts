@@ -1,197 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Chess } from 'chess.js'
-import { boardId, fenOf, followsAnswer, isFen, marksAt, movesOf, newBoard, placeOf, playMove, shareFen, stepTo, withMarks, type LiveBoard, type Marks } from '../src/lib/live/board.ts'
-import { createGuest, type Guest, type GuestSave } from '../src/lib/live/guest.ts'
-import { createHost, type Host, type HostSave, type HostStart } from '../src/lib/live/host.ts'
+import { createHash } from 'node:crypto'
+import { fenOf, followsAnswer, isFen, marksAt, movesOf, newBoard, placeOf, playMove, shareFen, stepTo, withMarks, type LiveBoard } from '../src/lib/live/board.ts'
+import type { GuestSave } from '../src/lib/live/guest.ts'
+import type { Host } from '../src/lib/live/host.ts'
 import { parse, type Msg } from '../src/lib/live/protocol.ts'
+import { Coach, STEP, Student, World, arrow, dice, drawing, position, randomMarks, randomMove, randomSquare, sameNames } from './world.ts'
 
 // The shared board of a live lesson, with a network and a clock of our own:
 // messages get lost, late, doubled and out of order; pages reload, sleep and
 // lose their connection; a second device takes over. Whatever happens, once
 // things settle both sides must have the same board.  npm test
-
-// ---------- A world to run it in ----------
-
-function dice(seed: number) {
-  let a = seed | 0
-  const next = () => {
-    a = (a + 0x6d2b79f5) | 0
-    let t = Math.imul(a ^ (a >>> 15), 1 | a)
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-  return { next, below: (n: number) => Math.floor(next() * n), chance: (p: number) => next() < p, pick: <T>(list: T[]): T => list[Math.floor(next() * list.length)] }
-}
-
-const STEP = 20
-const TICK = 500
-
-abstract class Device {
-  name: string
-  world: World
-  /** Awake: its timers run. A sleeping device hears nothing. */
-  awake = true
-  /** Its connection is up. */
-  up = false
-  /** How far its clock is off. */
-  skew = 0
-  constructor(world: World, name: string) {
-    this.world = world
-    this.name = name
-    world.devices.push(this)
-  }
-  now = () => this.world.t + this.skew
-  say = (msg: Msg) => this.world.carry(this, msg)
-  abstract hear(msg: Msg): void
-  abstract tick(): void
-  abstract wire(on: boolean): void
-  connect() {
-    this.up = true
-    this.wire(true)
-  }
-  drop() {
-    this.up = false
-    this.wire(false)
-  }
-  /** The device dozes off: the page finds out only once it's back. */
-  sleep() {
-    this.awake = false
-  }
-  wake() {
-    this.awake = true
-    this.drop()
-    this.connect()
-  }
-}
-
-let ids = 0
-const newId = (kind: string) => `${kind}${(++ids).toString(36)}`
-
-/** One of the coach's devices: what the app does around the engine (keep, reload, go live). */
-class Coach extends Device {
-  host: Host | null = null
-  saved: HostSave | null = null
-  open(start: HostStart) {
-    this.host = createHost({ me: newId('h'), now: this.now, send: this.say, save: (s) => (this.saved = structuredClone(s)) }, start)
-    if (this.up) this.host.wire(true)
-    return this.host
-  }
-  goLive(board: LiveBoard) {
-    return this.open({ board, chosen: true })
-  }
-  reload() {
-    this.host = null
-    this.drop()
-    if (this.saved) this.open({ board: this.saved.board, saved: this.saved })
-    this.connect()
-  }
-  hear(msg: Msg) {
-    this.host?.receive(msg)
-  }
-  tick() {
-    this.host?.tick()
-  }
-  wire(on: boolean) {
-    this.host?.wire(on)
-  }
-  get view() {
-    assert(this.host)
-    return this.host.view()
-  }
-}
-
-/** The student's page (or the coach's `own` look at it). */
-class Student extends Device {
-  guest: Guest
-  own: boolean
-  constructor(world: World, name: string, own = false) {
-    super(world, name)
-    this.own = own
-    this.guest = this.load()
-  }
-  load(before: GuestSave | null = null) {
-    return createGuest({ me: newId('s'), own: this.own, before, now: this.now, send: this.say })
-  }
-  /** What the page puts by when it goes out of sight (lib/live/visit.ts). */
-  put(): GuestSave | null {
-    return JSON.parse(JSON.stringify(this.guest.save()))
-  }
-  reload(kept: GuestSave | null = null) {
-    this.drop()
-    this.guest = this.load(kept)
-    this.connect()
-  }
-  hear(msg: Msg) {
-    this.guest.receive(msg)
-  }
-  tick() {
-    this.guest.tick()
-  }
-  wire(on: boolean) {
-    this.guest?.wire(on)
-  }
-  get view() {
-    return this.guest.view()
-  }
-  get board() {
-    assert(this.view.board, `${this.name} has no board`)
-    return this.view.board
-  }
-}
-
-class World {
-  t = 1_798_000_000_000
-  devices: Device[] = []
-  post: { at: number; to: Device; raw: string }[] = []
-  net = { loss: 0, twice: 0, min: 20, max: 60 }
-  roll: ReturnType<typeof dice>
-  sent = 0
-  /** Stop one particular message on its way. */
-  stop: ((msg: Msg, from: Device, to: Device) => boolean) | null = null
-  constructor(seed = 1) {
-    this.roll = dice(seed)
-  }
-  carry(from: Device, msg: Msg) {
-    assert(from.up, `${from.name} spoke with no connection`)
-    const raw = JSON.stringify(msg)
-    this.sent += 1
-    assert.deepEqual(parse(JSON.parse(raw)), JSON.parse(raw), 'every message must arrive as it was sent')
-    for (const to of this.devices) {
-      if (to === from) continue
-      if (this.stop?.(msg, from, to)) continue
-      for (let copy = this.roll.chance(this.net.twice) ? 2 : 1; copy > 0; copy--) {
-        if (this.roll.chance(this.net.loss)) continue
-        this.post.push({ at: this.t + this.net.min + this.roll.next() * (this.net.max - this.net.min), to, raw })
-      }
-    }
-  }
-  run(ms: number, each?: () => void) {
-    const end = this.t + ms
-    while (this.t < end) {
-      this.t += STEP
-      const due = this.post.filter((p) => p.at <= this.t).sort((a, b) => a.at - b.at)
-      this.post = this.post.filter((p) => p.at > this.t)
-      for (const p of due) {
-        if (!p.to.up || !p.to.awake) continue
-        const msg = parse(JSON.parse(p.raw))
-        if (msg && msg.t !== 'newer') p.to.hear(msg)
-      }
-      if (this.t % TICK < STEP) for (const d of [...this.devices]) if (d.awake) d.tick()
-      each?.()
-    }
-  }
-}
-
-const POSITIONS = [
-  'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5Q2/PPPP1PPP/RNB1K1NR w KQkq - 0 1',
-  '6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1',
-  '4k3/P7/8/8/8/8/p7/4K3 b - - 0 1',
-  'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
-]
-const position = (n: number) => newBoard(boardId('room', `p${n}`, POSITIONS[n]), POSITIONS[n])
-const arrow = (from: string, to: string, color = '#2ecc71') => ({ startSquare: from, endSquare: to, color, auto: false as const, seq: 1 })
-const drawing = (...arrows: ReturnType<typeof arrow>[]): Marks => ({ arrows, highlights: [] })
 
 /** A coach live on a position with the student there. */
 function lesson(seed = 1, n = 3) {
@@ -1310,18 +1129,11 @@ test('the student is only ever told what is on the board', () => {
 
 // ---------- Anything can happen ----------
 
-function randomMove(roll: ReturnType<typeof dice>, board: LiveBoard | null): string | null {
-  if (!board) return null
-  const moves = new Chess(fenOf(board)).moves()
-  return moves.length ? roll.pick(moves) : null
-}
-const randomSquare = (roll: ReturnType<typeof dice>) => `${'abcdefgh'[roll.below(8)]}${1 + roll.below(8)}`
-const randomMarks = (roll: ReturnType<typeof dice>): Marks =>
-  roll.chance(0.3) ? { arrows: [], highlights: [] } : { arrows: Array.from({ length: roll.below(3) }, () => arrow(randomSquare(roll), randomSquare(roll))), highlights: Array.from({ length: roll.below(3) }, () => ({ square: randomSquare(roll), color: '#e5534b66' })) }
-
-/** A minute and a half of everything going wrong at once, then ten quiet seconds. */
-function chaos(seed: number, devices: number) {
+/** A minute and a half of everything going wrong at once, then ten quiet seconds. Every word said goes into `said`. */
+function chaos(seed: number, devices: number, said: (words: string) => void) {
+  sameNames()
   const world = new World(seed)
+  world.tap = (raw, from) => said(`${world.t} ${from.name} ${raw}\n`)
   const roll = dice(seed * 7919)
   world.net = { loss: roll.pick([0, 0.05, 0.2, 0.5]), twice: roll.pick([0, 0.1, 0.4]), min: 10, max: roll.pick([60, 400, 2500]) }
   const coaches = Array.from({ length: devices }, (_, i) => new Coach(world, `coach${i}`))
@@ -1425,16 +1237,29 @@ function chaos(seed: number, devices: number) {
   assert.equal(marksAt(live[0].view.board, 'student').arrows[0].endSquare, 'a8')
 }
 
+/**
+ * Everything both sides say in the hundred lessons below, to the letter and the
+ * moment, as it was before there were groups: nothing done for a group may
+ * change a lesson with one student. (Changed on purpose, the failing test
+ * says what to write here instead.)
+ */
+const SAID: Record<number, string> = {
+  1: 'd0608780b40723c81ac5ef8c',
+  2: '2d12c613e12181822e4593f9',
+  3: '75ff2afad0cb30d2e48807f3',
+}
 // RUNS=1000 FROM=5000 npm test: more of them, other ones.
 const RUNS = Number(process.env.RUNS ?? 100)
 const FROM = Number(process.env.FROM ?? 1)
 for (const devices of [1, 2, 3])
   test(`${RUNS} lessons where everything goes wrong, ${devices} coach device${devices > 1 ? 's' : ''}`, () => {
+    const said = createHash('sha256')
     for (let seed = FROM; seed < FROM + RUNS; seed++) {
       try {
-        chaos(seed, devices)
+        chaos(seed, devices, (words) => said.update(words))
       } catch (e) {
         throw new Error(`seed ${seed}, ${devices} devices: ${(e as Error).message}`, { cause: e })
       }
     }
+    if (RUNS === 100 && FROM === 1) assert.equal(said.digest('hex').slice(0, 24), SAID[devices], 'a lesson with one student says what it always did')
   })

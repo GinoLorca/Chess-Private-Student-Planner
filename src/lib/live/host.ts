@@ -270,8 +270,8 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
   const somePage = (test: (p: Page) => boolean) => [...pages.values()].some(test)
   /** The children worth waiting for: here, or in another app for less than a minute. */
   const present = () => new Set([...pages.values()].flatMap((p) => (p.seat !== null && (inFront(p) || (p.awayAt !== null && since(p.awayAt) < WAIT_FOR)) ? p.seat : [])))
-  /** The rows nobody else can have now. A device that has only just started can't tell who has gone: then that's all of them. */
-  const taken = () => (phase === 'live' && since(speaksSince) > CHILD_GONE_AFTER ? present() : new Set(group?.children.map((c) => c.seat)))
+  /** The rows nobody else can have now. A device that has only just started, or is back from a break, can't tell who has gone: then that's all of them. */
+  const taken = () => (phase === 'live' && joined && !mute && since(speaksSince) > CHILD_GONE_AFTER ? present() : new Set(group?.children.map((c) => c.seat)))
 
   // ---------- Saying things ----------
 

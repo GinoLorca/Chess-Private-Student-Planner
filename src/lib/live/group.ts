@@ -81,7 +81,7 @@ export interface RoundPart {
   in: Record<Seat, number>
   /** While it's open, how many have sent theirs; then how many moves count. */
   sent: number
-  /** How many are waited for: who is here, or has a move. */
+  /** How many are waited for: who is here, or has sent theirs (once it's closed: has a move). */
   of: number
   /** How many different moves there are; 0 while it's open. */
   kinds: number

@@ -779,11 +779,14 @@ function PuzzleView({
           } as CSSProperties
         }
       >
-        <div className="flex items-end gap-3 pl-3">
+        {/* (With a group what doesn't fit beside the tab goes above it, on a small screen.) */}
+        <div className={clsx('flex items-end gap-x-3 pl-3', group && 'max-lg:flex-wrap-reverse max-lg:items-start max-lg:gap-y-1')}>
           {/* On a phone the tab keeps to half the row and Coach view's links wrap beside it. In a live lesson it says who sees this board. */}
           <p
             className={clsx(
-              'folder-tab flex h-8 min-w-0 shrink-0 items-center gap-2 rounded-t-xl px-3.5 text-[12px] font-bold tracking-[0.08em] uppercase sm:max-w-none sm:shrink',
+              'folder-tab flex h-8 min-w-0 shrink-0 items-center gap-2 rounded-t-xl px-3.5 text-[12px] font-bold tracking-[0.08em] uppercase sm:max-w-none',
+              // (“Everyone sees this” is never cut short: the position's own name gives way.)
+              !group && 'sm:shrink',
               !onAir && 'max-w-[42%]',
             )}
             style={onAir ? { background: shared ? '#2e7d46' : '#8a5a00', color: '#fff' } : { background: color, color: onColor(color).inkSoft }}
@@ -791,8 +794,8 @@ function PuzzleView({
             <span className="block h-2 w-2 shrink-0 rounded-[2px]" style={{ background: onAir ? '#fff' : onColor(color).dot }} />
             <span className="truncate">{onAir ? (shared ? (seen ? (group ? 'Everyone sees this' : `${who} sees this`) : `${Who}’s board`) : 'Only you see this') : sectionTitle}</span>
           </p>
-          <div className="wall-plate ml-auto flex min-w-0 flex-wrap items-end justify-end gap-x-3">
-          <Caption className="hidden pb-1 lg:flex" dot={dot} position={position} label={revealed && !notesHidden ? puzzle.label : ''} toMove={turn?.over ? null : toMove} />
+          <div className={clsx('wall-plate ml-auto flex min-w-0 items-end justify-end gap-x-3', !group && 'flex-wrap')}>
+          <Caption className={clsx('hidden lg:flex', group ? 'mb-1 h-[29px]' : 'pb-1')} fits={group} dot={dot} position={position} label={revealed && !notesHidden ? puzzle.label : ''} toMove={turn?.over ? null : toMove} />
           {mode === 'coach' && !onAir && (
             <Link to={analyze} className="shrink-0 pb-1.5 text-[13px] font-medium text-on-bg-2 hover:text-on-bg">
               Analyze
@@ -1167,6 +1170,7 @@ function Caption({
   label,
   toMove,
   dot,
+  fits = false,
   className,
 }: {
   position: number
@@ -1174,12 +1178,14 @@ function Caption({
   /** Null when the game is over. */
   toMove: string | null
   dot?: ReactNode
+  /** One line of a set height, with as much as there's room for: the rest goes to a line below it that isn't seen. */
+  fits?: boolean
   className?: string
 }) {
   return (
-    <div className={clsx('min-w-0 items-center justify-between gap-3', className)}>
+    <div className={clsx('min-w-0 items-center gap-3', fits ? 'flex-wrap justify-end overflow-hidden' : 'justify-between', className)}>
       {dot}
-      <p className="min-w-0 flex-1 truncate text-[15px] font-semibold text-on-bg">
+      <p className={clsx('min-w-0 flex-1 truncate text-[15px] font-semibold text-on-bg', fits && 'max-w-max basis-22')}>
         <span className="text-on-bg-2">#{position}</span> <span className="move-name font-display text-[19px]">{label}</span>
       </p>
       {toMove && <p className="shrink-0 text-[12px] font-semibold tracking-[0.1em] text-on-bg-2 uppercase">{toMove} to play</p>}

@@ -175,11 +175,13 @@ function ChildRow({ child, line, atBoard, onTap }: { child: ChildView; line: Chi
       {atBoard ? (
         // One running text, so that all of their words can be read: under the name too, where the row is short of room.
         <span className="min-w-0 flex-1 text-[14px] leading-[19px] break-words text-ink-2">
-          <span className="float-right pl-2.5 text-[12px] font-bold text-accent-strong">at the board</span>
+          {/* (Read out, it's the button that is pressed.) */}
+          <span aria-hidden className="float-right pl-2.5 text-[12px] font-bold text-accent-strong">
+            at the board
+          </span>
           {light('mr-2.5 inline-block align-[-0.5px]')}
-          {name('mr-2.5 inline-block align-bottom')}
-          {played}
-          {(why || note) && <span className={clsx('ml-2.5', why && 'italic')}>{why ? `“${why}”` : note}</span>}
+          {name('mr-1.5 inline-block align-bottom')} {played && <span className="mr-1.5">{played}</span>}{' '}
+          {why ? <span className="italic">“{why}”</span> : note}
         </span>
       ) : (
         <>

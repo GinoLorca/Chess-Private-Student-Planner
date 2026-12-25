@@ -1,6 +1,6 @@
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
-import { page, doc, until, wait } from './wire-room.ts'
+import { page, doc, sleep, until, wait } from './wire-room.ts'
 import { fenOf, marksAt } from '../src/lib/live/board.ts'
 import { createGuest, type Guest } from '../src/lib/live/guest.ts'
 import { parse } from '../src/lib/live/protocol.ts'
@@ -486,6 +486,15 @@ test('a group lesson, as the app runs it', { concurrency: true }, async (t) => {
     assert(mia.play('e5', { id: mia.view().board!.id, at: 1, moves: 'e4' }))
     await until('Mia’s move on the board is on the coach’s', () => live.view()?.board.sans.join() === 'e4,e5', 1000)
     assert.deepEqual(live.view()?.undo, null)
+    // The pieces back, and the same question once more: both moves are still in place.
+    const { id } = live.view()!.group!.round!
+    assert(live.call(null))
+    await until('Mia has given the pieces back', () => mineOf(mia).turn === null, 1000)
+    assert(live.again())
+    await until('asked again', () => mineOf(mia).round?.open === true && mineOf(leo).round?.open === true, 1000)
+    const { round } = live.view()!.group!
+    assert.deepEqual([round?.id, round?.go, Object.values(round?.answers ?? {}).flatMap((a) => a.moves).sort()], [id, 2, ['d4', 'e4']])
+    assert(live.stop())
     assert(live.reveal('d4'))
     await until('the answer', () => mineOf(leo).round?.answer === 'd4', 1000)
 
@@ -608,6 +617,66 @@ test('a group lesson, as the app runs it', { concurrency: true }, async (t) => {
   })
 })
 
+// (Not among the others: every page in here has the same `document`.)
+const sight = (state: 'visible' | 'hidden') => {
+  doc.visibilityState = state
+  doc.dispatchEvent(new Event('visibilitychange'))
+}
+
+test('a child’s page out of sight: the coach’s light says so, and the child is waited for', async () => {
+  const room = newRoom()
+  const live = app(storage())
+  live.goLive({ student: GROUP, room, position: at(1) })
+  const mia = childPage(room)
+  await until('there', () => mia.view().group !== null, SOON)
+  // A phone's keyboard puts a space after a word it has finished by itself.
+  assert(mia.enter('Mia '))
+  assert.equal(mia.knownName(), 'Mia', 'next time one tap is enough')
+  const light = () => live.view()?.group?.children[0]?.light
+  await until('on the list', () => light() === 'here', 2000)
+  live.ask()
+  try {
+    sight('hidden')
+    await until('in another app', () => light() === 'away', 2000)
+    assert.equal(live.view()?.group?.of, 1)
+  } finally {
+    sight('visible')
+  }
+  await until('back', () => light() === 'here', 2000)
+  page.dispatchEvent(new Event('pagehide'))
+  await until('closed, or loading again', () => light() === 'away', 2000)
+  page.dispatchEvent(new Event('pageshow'))
+  live.end()
+})
+
+test('one student’s page: kept while it’s out of sight, and only then', async () => {
+  const [room, tab] = [newRoom(), storage()]
+  const live = app(storage())
+  live.goLive({ student: JOJO, room, position: at(1) })
+  const line = lines.length
+  const p = childPage(room, storage(), tab)
+  await until('there', () => p.view().board !== null && live.view()?.student === 'here', SOON)
+  assert.equal(tab.map.has('live-visit'), false)
+  try {
+    sight('hidden')
+    live.play('e4')
+    await until('the coach’s move, unseen', () => p.view().board?.sans.length === 1, 2000)
+    // The phone shuts it down, without a word.
+    goneSince(line)
+  } finally {
+    doc.visibilityState = 'visible'
+  }
+  const again = childPage(room, storage(), tab)
+  assert.deepEqual(again.view().board?.sans, ['e4'], 'at once, before a word was heard')
+  await until('there again', () => again.view().phase === 'live', SOON)
+  assert.equal(tab.map.has('live-visit'), false)
+  // Loaded again while it's being looked at.
+  page.dispatchEvent(new Event('pagehide'))
+  assert(tab.map.has('live-visit'))
+  page.dispatchEvent(new Event('pageshow'))
+  live.end()
+})
+
 test('a phone that shut the app down in the background', async () => {
   // Its storage for the visit comes back with the app (lib/resume.ts); a page out of sight waits a little longer before it speaks.
   const device = storage()
@@ -645,4 +714,24 @@ test('a student’s link', async () => {
   assert.equal(liveRoom(code.toUpperCase()), room)
   // Not a lesson: a puzzle's link, short or long; a room cut short or run on.
   for (const other of ['abc123', 'N4IgzgLgTg', code.slice(0, -1), `${code}x`, '', '%E0%A4%A']) assert.equal(liveRoom(other), null, other)
+})
+
+// (The last one: the clock is hours ahead after it.)
+test('a page left open hangs up after hours, not minutes, and joins again when it’s looked at', async () => {
+  const room = newRoom()
+  const line = lines.length
+  const p = childPage(room)
+  // The child is early, the coach very late.
+  sleep(2 * 3600_000)
+  await wait(1200)
+  assert.deepEqual([p.view().closed, lines[line].gone], [false, false])
+  sleep(2 * 3600_000)
+  await until('hung up', () => p.view().closed, 3000)
+  assert.equal(lines[line].gone, true)
+  const live = app(storage())
+  live.goLive({ student: GROUP, room, position: at(1) })
+  doc.dispatchEvent(new Event('visibilitychange'))
+  assert.equal(p.view().closed, false)
+  await until('there', () => p.view().group !== null, SOON)
+  live.end()
 })

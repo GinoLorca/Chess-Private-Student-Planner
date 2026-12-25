@@ -126,7 +126,8 @@ function asked(view: VisitView, { who, round, move, sent, isIn, elsewhere }: Gue
   const { go, sent: count, of } = round!
   const { tone, more: trouble } = down(view, now.back, move !== null && isIn)
   const say = (text: string, more: string): ChildWords => ({ tone, filled: true, text, more: trouble ?? more })
-  if (elsewhere) return say('Your move is in!', 'From your other screen. Play here to change it.')
+  // (It may be chosen there and not sent yet: this page can't tell.)
+  if (elsewhere) return say('Look at your other screen.', 'Or play your move here.')
   if (move === null || now.changing) return say(`Your turn, ${who!.name}!`, `${colour(turnOf(board).turn)} to move. What would you play?`)
   if (!sent) return go > 1 && !now.placed ? say(`Another go, ${who!.name}!`, `Keep ${move} or change it.`) : say(`Your move: ${move}`, 'Only your coach sees it for now.')
   if (!isIn && (now.late || trouble)) return say('On its way…', 'Keep this page open.')
@@ -135,10 +136,10 @@ function asked(view: VisitView, { who, round, move, sent, isIn, elsewhere }: Gue
 
 function down({ phase, coachAway }: VisitView, back: boolean, isIn: boolean): { tone: Words['tone']; more: string | null } {
   if (phase !== 'reconnecting' && phase !== 'quiet') return { tone: 'good', more: null }
-  if (phase === 'quiet' && coachAway) return { tone: 'good', more: 'Your coach is looking at Zoom. Keep going.' }
+  if (phase === 'quiet' && coachAway) return { tone: 'good', more: 'Your coach is in Zoom. Keep going.' }
   if (back) return { tone: 'wait', more: 'One moment…' }
-  if (phase === 'quiet') return { tone: 'wait', more: 'Your coach is reconnecting. Stay on this page.' }
-  return { tone: 'wait', more: isIn ? 'Your internet dropped, but your move is in.' : 'Internet dropped. Your move goes when it’s back.' }
+  if (phase === 'quiet') return { tone: 'wait', more: 'Your coach is reconnecting. Stay here.' }
+  return { tone: 'wait', more: isIn ? 'Internet dropped, but your move is in.' : 'No internet. Your move goes when it’s back.' }
 }
 
 // ---------- Why a move ----------

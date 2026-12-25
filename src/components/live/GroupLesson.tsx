@@ -110,7 +110,7 @@ function Door({
           <>
             <Title>{name} is already here.</Title>
             <p className="mt-1.5 text-[17px] text-ink">Is that you on another screen?</p>
-            <div className="mt-4 grid grid-cols-[auto_1fr] gap-2">
+            <div className="mt-4 grid grid-cols-[3fr_2fr] gap-2">
               <Big onClick={() => enter(name)}>Yes, that’s me</Big>
               <Button
                 size="lg"

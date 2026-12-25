@@ -36,7 +36,7 @@ Do 15 to 20 while a question is open.
 | 15 | Phone: go to Zoom for 10 seconds and come back | *in another app* on your card, then the green light again. Mia still has the question |
 | 16 | Phone: airplane mode, play a move, airplane mode off after 30 seconds | *lost connection*, then Mia's move on your card |
 | 17 | Phone: reload the page. Then tap the link in the Zoom chat once more | Still Mia both times, with the same move and nothing to type |
-| 18 | You: Zoom over the whole screen for a minute. Leo, meanwhile: change the move | Leo: *Your coach is looking at Zoom. Keep going.* (If you teach from a Mac, Leo may notice nothing.) When you're back, you have the new move |
+| 18 | You: Zoom over the whole screen for a minute. Leo, meanwhile: change the move | Leo: *Your coach is in Zoom. Keep going.* (If you teach from a Mac, Leo may notice nothing.) When you're back, you have the new move |
 | 19 | You: close Lesson Desk completely and open it again | The strip across the top, **Back to the board**: the question is still open, with everyone's move |
 | 20 | You, on another device of yours: any lesson in a Teach folder → **Coach view** → **Go live** → **A group** → **Take over** | The same board and the same question there. The moves come in again by themselves |
 | 21 | You: **End**, then **Go live** with the group again | *Lesson over. Nice work, Mia!* Then *Hi, Mia!*, and one tap is enough |

@@ -73,7 +73,7 @@ test('a group: the question, from the first look at it to “Sent!”', () => {
   // Alone with the coach there's nobody to count.
   assert.deepEqual(says({ ...move, sent: true, isIn: true, round: round({ sent: 1, of: 1 }) }), ['Sent! / You can still change it.', 'good filled'])
   // On this child's other screen.
-  assert.deepEqual(says({ round: open, elsewhere: true }), ['Your move is in! / From your other screen. Play here to change it.', 'good filled'])
+  assert.deepEqual(says({ round: open, elsewhere: true }), ['Look at your other screen. / Or play your move here.', 'good filled'])
 })
 
 test('a group: the same question once more', () => {
@@ -125,12 +125,12 @@ test('a group: trouble. With a question open that stays, and the second line say
   assert.deepEqual(says({}, { phase: 'reconnecting' }), ['Your internet dropped. / Trying again…', 'wait'])
   assert.deepEqual(says({}, { phase: 'quiet' }), ['Your coach is reconnecting. / Hang on, and stay on this page.', 'wait'])
   assert.deepEqual(says({}, { phase: 'idle' }), [`${NOBODY.text} / ${NOBODY.more}`, 'over'])
-  assert.deepEqual(says({ round: open }, { phase: 'reconnecting' }), ['Your turn, Mia! / Internet dropped. Your move goes when it’s back.', 'wait filled'])
-  assert.deepEqual(says({ round: open, move: 'e4', isIn: false }, { phase: 'reconnecting' }), ['Your move: e4 / Internet dropped. Your move goes when it’s back.', 'wait filled'])
-  assert.deepEqual(says({ round: open, move: 'e4', isIn: false, sent: true }, { phase: 'reconnecting' }), ['On its way… / Internet dropped. Your move goes when it’s back.', 'wait filled'])
-  assert.deepEqual(says({ round: open, move: 'e4', sent: true }, { phase: 'reconnecting' }), ['Sent! / Your internet dropped, but your move is in.', 'wait filled'].map((s, i) => (i ? s : s.replace('Sent!', 'Sent! 0 of 5 are in.'))))
-  assert.deepEqual(says({ round: open }, { phase: 'quiet' }), ['Your turn, Mia! / Your coach is reconnecting. Stay on this page.', 'wait filled'])
-  assert.deepEqual(says({ round: open }, { phase: 'quiet', coachAway: true }), ['Your turn, Mia! / Your coach is looking at Zoom. Keep going.', 'good filled'])
+  assert.deepEqual(says({ round: open }, { phase: 'reconnecting' }), ['Your turn, Mia! / No internet. Your move goes when it’s back.', 'wait filled'])
+  assert.deepEqual(says({ round: open, move: 'e4', isIn: false }, { phase: 'reconnecting' }), ['Your move: e4 / No internet. Your move goes when it’s back.', 'wait filled'])
+  assert.deepEqual(says({ round: open, move: 'e4', isIn: false, sent: true }, { phase: 'reconnecting' }), ['On its way… / No internet. Your move goes when it’s back.', 'wait filled'])
+  assert.deepEqual(says({ round: open, move: 'e4', sent: true }, { phase: 'reconnecting' }), ['Sent! / Internet dropped, but your move is in.', 'wait filled'].map((s, i) => (i ? s : s.replace('Sent!', 'Sent! 0 of 5 are in.'))))
+  assert.deepEqual(says({ round: open }, { phase: 'quiet' }), ['Your turn, Mia! / Your coach is reconnecting. Stay here.', 'wait filled'])
+  assert.deepEqual(says({ round: open }, { phase: 'quiet', coachAway: true }), ['Your turn, Mia! / Your coach is in Zoom. Keep going.', 'good filled'])
   assert.deepEqual(says({ round: open }, { phase: 'reconnecting' }, { back: true }), ['Your turn, Mia! / One moment…', 'wait filled'])
   // Nobody there any more: no question either.
   assert.deepEqual(says({ round: open }, { closed: true }), [`${NOBODY.text} / ${NOBODY.more}`, 'over'])

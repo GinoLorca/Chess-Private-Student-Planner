@@ -35,7 +35,7 @@ If something is different, write down what you did and what both screens said.
 
 ## Two more things to try, for the Zoom button
 
-They decide how Zoom gets built into the app (`2026-12-25-zoom-plan.md`).
+They decide some details of how Zoom gets built into the app (`2026-12-25-zoom-plan.md`).
 
 | | Do this | Write down |
 |---|---|---|

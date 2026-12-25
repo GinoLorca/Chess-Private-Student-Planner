@@ -1,5 +1,6 @@
 import { live } from '../../lib/live'
 import { marksAt, movesOf, type Marks } from '../../lib/live/board'
+import { goingRound } from '../../lib/live/group'
 import { namesOf } from '../../lib/live/names'
 import { livePosition, type LessonPlace } from '../../lib/live/positions'
 import { andHold } from '../../lib/holdTaps'
@@ -48,14 +49,17 @@ export function PrivateCard({ puzzle, place, look, onBack, className }: { puzzle
     live.marks({ arrows: [...mine.arrows, ...arrows], highlights: [...mine.highlights, ...highlights] })
   }
   const stepped = look.moves !== null && look.moves.length > 0
-  if (view?.group?.round?.open) {
+  const group = view?.group
+  // One green button at a time: with a question going it's the one on the group's card, which leads back too.
+  const first = group && (group.round?.open || goingRound(group, view.board)) ? 'soft' : 'primary'
+  if (group?.round?.open) {
     // The question goes on meanwhile. Sending anything ends it: that's never the button to press first, and no answer goes by accident.
     const where = info.at?.href.startsWith(`/students/${place.studentId}/lessons/${place.lessonPlanId}/`) ? info.at.name.replace(/^Lesson \d+, /, '') : info.at?.name
     return (
       <PaperCard className={className}>
         <div className="space-y-2 p-3">
           <p className="px-1 text-[14px] text-ink-2">Only you see this. The question {where && !at ? `on ${where} ` : ''}is still open.</p>
-          <Button variant="primary" size="lg" block icon={<ChevronLeft size={18} />} onClick={andHold(onBack)}>
+          <Button variant={first} size="lg" block icon={<ChevronLeft size={18} />} onClick={andHold(onBack)}>
             Back to {who}’s board
           </Button>
           {!at && (
@@ -75,11 +79,11 @@ export function PrivateCard({ puzzle, place, look, onBack, className }: { puzzle
           {last ? `, after ${last.label}` : ''}.
         </p>
         {same ? (
-          <Button variant="primary" size="lg" block icon={<ChevronLeft size={18} />} onClick={andHold(onBack)}>
+          <Button variant={first} size="lg" block icon={<ChevronLeft size={18} />} onClick={andHold(onBack)}>
             Back to {who}’s board
           </Button>
         ) : (
-          <Button variant="primary" size="lg" block onClick={andHold(send)}>
+          <Button variant={first} size="lg" block onClick={andHold(send)}>
             Send #{place.position} to {who}
           </Button>
         )}

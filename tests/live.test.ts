@@ -1146,8 +1146,8 @@ test('someone with the link who makes up messages can’t make it useless', () =
   world.tap = null
   const good = states.at(-1)
   assert(good?.t === 'state')
-  // The highest number that's let in, and as many page loads as there can be. There's still a way past them.
-  const top = Date.now() + 2 * 366 * 24 * 3600_000 - 1
+  // The highest number that was let in ten seconds ago, and as many page loads as there can be. There's still a way past them.
+  const top = Date.now() + 2 * 366 * 24 * 3600_000 - 10_000
   const made = parse({ ...good, host: 'someone', epoch: top, acks: Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`page${i}`, 1])) })
   assert(made?.t === 'state')
   for (const d of [coach, student]) d.hear(made)

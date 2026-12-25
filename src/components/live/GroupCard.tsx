@@ -1,7 +1,7 @@
 import { useRef, type CSSProperties } from 'react'
 import clsx from 'clsx'
 import { live } from '../../lib/live'
-import { answerFrom } from '../../lib/live/answer'
+import { answerFrom, replyIsNext } from '../../lib/live/answer'
 import { isAt, placeOf } from '../../lib/live/board'
 import { COLORS, childLine, stepWords, whyNotAsk, type ChildLine } from '../../lib/live/coachWords'
 import { goingRound, nextStep } from '../../lib/live/group'
@@ -57,6 +57,8 @@ export function GroupCard({
   const shown = position?.hidden ? null : answer
   const step = nextStep(group, board, answer?.san ?? null)
   const whyNot = whyNotAsk(group, board)
+  // One green button at a time: with the other side's reply to play next, that's the one (SharedCard).
+  const reply = step.do === 'ask' && position !== undefined && replyIsNext(board, position)
   const act = (todo: () => boolean) => {
     if (todo()) onShared?.()
   }
@@ -75,7 +77,7 @@ export function GroupCard({
         {position && <p className="move-name mb-2.5 px-1 font-display text-[18px] leading-[1.3] font-semibold text-ink">{position.question}</p>}
         {/* (On a board of their own the coach first sends a position, or goes back to the group's: then they ask.) */}
         {(step.do !== 'ask' || !onShared) && (
-          <BigButton stands={`${step.do}:${step.do === 'call' ? step.seat : ''}:${round?.id}:${round?.go}`} disabled={step.do === 'ask' && whyNot !== null} onPress={press}>
+          <BigButton stands={`${step.do}:${step.do === 'call' ? step.seat : ''}:${round?.id}:${round?.go}`} green={!reply} disabled={step.do === 'ask' && whyNot !== null} onPress={press}>
             {stepWords(step, group, shown?.label ?? null)}
           </BigButton>
         )}
@@ -122,10 +124,10 @@ export function GroupCard({
 }
 
 /** Always in the same place, always the next step: so a press only counts for what the button said when it began. */
-function BigButton({ stands, disabled, onPress, children }: { stands: string; disabled: boolean; onPress: () => void; children: string }) {
+function BigButton({ stands, green, disabled, onPress, children }: { stands: string; green: boolean; disabled: boolean; onPress: () => void; children: string }) {
   const { counts, onPointerDown } = useGuardedPress(stands)
   return (
-    <Button variant="primary" size="lg" block className="!text-[17px] !font-bold" disabled={disabled} onPointerDown={onPointerDown} onClick={(e) => counts(e) && onPress()}>
+    <Button variant={green ? 'primary' : 'secondary'} size="lg" block className="!text-[17px] !font-bold" disabled={disabled} onPointerDown={onPointerDown} onClick={(e) => counts(e) && onPress()}>
       <span className="truncate">{children}</span>
     </Button>
   )
@@ -143,6 +145,19 @@ function ChildRow({ child, line, atBoard, onTap }: { child: ChildView; line: Chi
   const { move, right, why, note } = line
   const { color, says } = LIGHTS[child.light]
   const tapped = useRef(-Infinity)
+  const light = (className: string) => <span role="img" aria-label={says} title={says} className={clsx('h-2.5 w-2.5 rounded-full', className)} style={{ background: color }} />
+  const name = (className: string) => <span className={clsx('max-w-[45%] min-w-[max(42px,min(45%,var(--name)))] truncate text-[15px] font-bold text-ink', className)}>{child.name}</span>
+  const played = move && (
+    <span className="shrink-0 font-mono text-[15px] font-semibold text-ink">
+      {move}
+      {right && (
+        // (Green in every theme: in a red one the theme's own colour would say “wrong”.)
+        <span role="img" aria-label="the recorded answer" className="ml-1.5 font-sans" style={{ color: COLORS.good }}>
+          ✓
+        </span>
+      )}
+    </span>
+  )
   return (
     <button
       type="button"
@@ -157,22 +172,25 @@ function ChildRow({ child, line, atBoard, onTap }: { child: ChildView; line: Chi
       title={onTap && (atBoard ? 'Take the pieces back' : `Give ${child.name} the pieces`)}
       className={clsx('flex min-h-11 w-full min-w-0 items-center gap-2.5 rounded-xl px-2.5 py-1 text-left', atBoard ? 'bg-accent-soft' : onTap && 'pointer-fine:hover:bg-surface-2')}
     >
-      <span role="img" aria-label={says} title={says} className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: color }} />
-      <span className="max-w-[45%] min-w-[max(42px,min(45%,var(--name)))] shrink-0 truncate text-[15px] font-bold text-ink">{child.name}</span>
-      {move && (
-        <span className="shrink-0 font-mono text-[15px] font-semibold text-ink">
-          {move}
-          {right && (
-            <span role="img" aria-label="the recorded answer" className="ml-1.5 font-sans text-accent-strong">
-              ✓
-            </span>
-          )}
+      {atBoard ? (
+        // One running text, so that all of their words can be read: under the name too, where the row is short of room.
+        <span className="min-w-0 flex-1 text-[14px] leading-[19px] break-words text-ink-2">
+          <span className="float-right pl-2.5 text-[12px] font-bold text-accent-strong">at the board</span>
+          {light('mr-2.5 inline-block align-[-0.5px]')}
+          {name('mr-2.5 inline-block align-bottom')}
+          {played}
+          {(why || note) && <span className={clsx('ml-2.5', why && 'italic')}>{why ? `“${why}”` : note}</span>}
         </span>
+      ) : (
+        <>
+          {light('shrink-0')}
+          {name('shrink-0')}
+          {played}
+          {note && <span className={clsx('min-w-0 truncate text-[14px] text-ink-2', !move && 'flex-1')}>{note}</span>}
+          {(move || !note) && <span className="min-w-0 flex-1 truncate text-[14px] text-ink-2 italic">{why && `“${why}”`}</span>}
+          {child.screens > 1 && <span className="shrink-0 text-[12px] text-ink-3">{child.screens} screens</span>}
+        </>
       )}
-      {note && <span className={clsx('text-[14px] text-ink-2', move ? 'shrink-0' : 'min-w-0 flex-1 truncate')}>{note}</span>}
-      {(move || !note) && <span className={clsx('min-w-0 flex-1 text-[14px] leading-[1.3] text-ink-2 italic', atBoard ? 'break-words' : 'truncate')}>{why && `“${why}”`}</span>}
-      {child.screens > 1 && !atBoard && <span className="shrink-0 text-[12px] text-ink-3">{child.screens} screens</span>}
-      {atBoard && <span className="shrink-0 text-[12px] font-bold text-accent-strong">at the board</span>}
     </button>
   )
 }

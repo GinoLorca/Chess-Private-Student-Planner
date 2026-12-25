@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import clsx from 'clsx'
 import { live } from '../../lib/live'
 import { answerFrom, answerOn } from '../../lib/live/answer'
 import { fenOf, marksAt, playMove, stepTo, turnOf, type LiveBoard } from '../../lib/live/board'
@@ -96,7 +97,7 @@ export function SharedCard({
           <IconButton label="Forward a move" className="h-12 w-12 shrink-0 border border-line-strong bg-surface-2" onClick={() => live.step(board.at + 1)} disabled={board.at >= board.sans.length}>
             <ChevronRight />
           </IconButton>
-          {later ? strip('min-w-0 flex-1 self-center') : position ? <AnswerButton {...position} board={board} name={who} /> : <span className="flex-1" />}
+          {later ? strip('min-w-0 flex-1 self-center') : position ? <AnswerButton {...position} board={board} name={who} group={Boolean(group)} /> : <span className="flex-1" />}
         </div>
         {!later && strip('mt-2')}
         <p className="px-1 pt-1 text-[13px] text-ink-3">
@@ -150,6 +151,7 @@ function AnswerButton({
   step,
   board,
   name,
+  group,
   hidden,
 }: {
   puzzle: Puzzle
@@ -158,6 +160,8 @@ function AnswerButton({
   step: number
   board: LiveBoard
   name: string
+  /** “the group”: too long for a phone's button. */
+  group: boolean
   hidden?: boolean
 }) {
   const { on, at } = answerOn(board, steps, step)
@@ -192,7 +196,8 @@ function AnswerButton({
       }}
     >
       <span className="truncate">
-        {!plays ? (hidden ? 'Show what comes next' : `Show it after ${move}`) : on ? (hidden ? 'Play the next move' : `Play ${move} for ${name}`) : hidden ? 'Take back, play on' : `Take back, play ${move}`}
+        {!plays ? (hidden ? 'Show what comes next' : `Show it after ${move}`) : on ? (hidden ? 'Play the next move' : `Play ${move}`) : hidden ? 'Take back, play on' : `Take back, play ${move}`}
+        {plays && on && !hidden && <span className={clsx(group && 'max-sm:hidden')}> for {name}</span>}
       </span>
     </Button>
   )

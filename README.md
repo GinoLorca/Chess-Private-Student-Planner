@@ -95,6 +95,24 @@ and highlights, a quiz prompt, the answer line and the coach's explanation.
   taught lesson not yet paid shows its fee in amber, and the ledger adds paid and owed, and who
   owes what. Hide it all per device in Settings → Schedule (or the eye on
   the ledger).
+- **Owed** — a card at the top of the Schedule totals every lesson that's over and not marked
+  paid, this week's and earlier weeks' alike, so a lesson a parent forgot stays owed week after
+  week until it's marked paid. Tap it (or the ledger's "owed" figure) for the list: each
+  student's full name, then each unpaid lesson's day, time and amount, oldest first, with
+  **Mark paid** on each and **Mark all paid** for a student; a slip is undone with a second tap.
+  Counting starts at the week of the first lesson ever marked paid (at most a year back), and a
+  regular lesson never before the day it was added (or the first of its lessons marked paid,
+  if that's earlier); lessons are priced at the student's rate now. Past weeks keep the day,
+  time, length and student a regular lesson had then, and the week, the ledger and Owed always
+  agree. Changing a regular lesson's day, time or length leaves the lessons already taught as
+  they were (each one not yet on record is kept as it was, quietly, with no reminder); the new
+  day starts this week if this week's lesson hasn't begun and the new time is still ahead,
+  otherwise next week, and a cancellation, move or paid tick set ahead for the old day goes to
+  the new day of its week. The form says which. Removing a regular lesson keeps any of its
+  lessons not yet paid, as one-offs, so nothing owed is lost (the confirm says how much);
+  giving it to another student starts a new regular lesson for them from its next time, and
+  the first student's unpaid lessons stay theirs. The card shows only the total (names are a
+  tap away), hides with the same eye, and works offline like the paid ticks.
 - **Reminders** — cancelling or moving a lesson writes a reminder in the app (the Schedule's
   Reminders card, and a count on the calendar button). *Add to Reminders* sends it to Apple
   Reminders through the share sheet, or through a shortcut that fills in the due date too

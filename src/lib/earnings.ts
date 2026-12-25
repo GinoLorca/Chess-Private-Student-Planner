@@ -62,12 +62,20 @@ export function fmtMonth(month: string, today: string): string {
   return String(y) === today.slice(0, 4) ? name : `${name} ${y}`
 }
 
-/** Every lesson in a calendar month ("YYYY-MM"), with the changes applied. */
-export function monthOccurrences(month: string, slots: ScheduleSlot[], changes: ScheduleChange[]): Occurrence[] {
+/**
+ * Every lesson in a calendar month ("YYYY-MM"), with the changes applied.
+ * `weekOf` gives a week's lessons another way (the weeks as they were, lib/owed).
+ */
+export function monthOccurrences(
+  month: string,
+  slots: ScheduleSlot[],
+  changes: ScheduleChange[],
+  weekOf: (w: string) => Occurrence[] = (w) => weekOccurrences(w, slots, changes),
+): Occurrence[] {
   const first = `${month}-01`
   const out: Occurrence[] = []
   for (let w = weekStart(first); w.slice(0, 7) <= month; w = addDays(w, 7)) {
-    for (const o of weekOccurrences(w, slots, changes)) if (o.date.startsWith(month)) out.push(o)
+    for (const o of weekOf(w)) if (o.date.startsWith(month)) out.push(o)
   }
   return out
 }
@@ -106,6 +114,12 @@ export function tally(
   now: Date,
   /** Paid lessons: key → amount recorded (null when there was no rate then). */
   payments: Map<string, number | null> = new Map(),
+  /**
+   * The lessons that count as owed (lib/owed): given, only these are owed, so
+   * the ledger agrees with the Owed card (nothing before counting starts or
+   * before a lesson's slot was added). Left out, every unpaid lesson that's over.
+   */
+  owedKeys?: Set<string>,
 ): Tally {
   const t: Tally = { lessons: 0, minutes: 0, total: 0, earned: 0, paid: 0, owed: 0, owedBy: [], unpriced: [], cancelled: { lessons: 0, amount: 0 }, byStudent: [] }
   const shares = new Map<string, StudentShare>()
@@ -131,7 +145,7 @@ export function tally(
     t.total += fee
     if (lessonEnd(o) <= now.getTime()) {
       t.earned += fee
-      if (!isPaid) {
+      if (!isPaid && (owedKeys?.has(key!) ?? true)) {
         t.owed += fee
         const d = owing.get(o.studentId) ?? { studentId: o.studentId, lessons: 0, amount: 0 }
         d.lessons++

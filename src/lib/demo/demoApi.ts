@@ -242,6 +242,8 @@ export async function deleteStudent(id: string) {
     store.reminders = (store.reminders ?? []).filter((r) => r.student_id !== id)
     store.places = (store.places ?? []).filter((p) => p.student_id !== id)
   }
+  // Their paid marks go too (the database cascades them).
+  if (store.payments) store.payments = store.payments.filter((p) => p.student_id !== id)
   save()
 }
 
@@ -554,8 +556,9 @@ export { sortLibrary }
  */
 function seedSchedule(store: Store) {
   if (store.slots) return
-  const created = now()
   const mon = weekStart(todayIso())
+  // The regular week was set up six weeks ago, so the ledger and the Owed card have weeks to look back on.
+  const created = new Date(`${addDays(mon, -42)}T09:00:00`).toISOString()
   store.slots = [
     { id: 'slot_jojo', user_id: 'demo', student_id: 'stu_jojo', weekday: 2, start_time: '16:00', duration_min: 60, created_at: created },
     { id: 'slot_parker', user_id: 'demo', student_id: 'stu_parker', weekday: 4, start_time: '16:30', duration_min: 60, created_at: created },
@@ -578,6 +581,24 @@ function seedSchedule(store: Store) {
   store.reminders = [
     { id: 'rem_parker', user_id: 'demo', change_id: moved.id, done: false, shared_at: null, created_at: created, ...reminderFor(moved, 'Parker Downing', store.slots[1]) },
   ]
+  // Paid marks for most past lessons, with a few left unpaid (Jojo two weeks running, Parker last
+  // week), so the Owed card shows what it's for; Aria has no rate yet.
+  if (!store.payments) {
+    const paid = (slot: string, student: string, date: string, amount: number): LessonPayment => ({
+      id: `pay_${slot}_${date}`,
+      user_id: 'demo',
+      student_id: student,
+      lesson_key: `${slot}:${date}`,
+      lesson_date: date,
+      amount,
+      paid_on: date,
+      created_at: created,
+    })
+    store.payments = [
+      ...[6, 5, 4, 3].map((k) => paid('slot_jojo', 'stu_jojo', addDays(mon, 1 - 7 * k), 60)),
+      ...[6, 5, 4, 3, 2].map((k) => paid('slot_parker', 'stu_parker', addDays(mon, 3 - 7 * k), 45)),
+    ]
+  }
   store.places = [
     {
       student_id: 'stu_jojo',
@@ -637,7 +658,7 @@ export async function listScheduleSlots(): Promise<ScheduleSlot[]> {
 }
 
 export async function createScheduleSlot(input: SlotInput): Promise<ScheduleSlot> {
-  const slot: ScheduleSlot = { id: uid('slot'), user_id: 'demo', created_at: now(), ...input }
+  const slot: ScheduleSlot = { id: uid('slot'), user_id: 'demo', ...input, created_at: input.created_at ?? now() }
   sched().slots.push(slot)
   save()
   return slot
@@ -663,20 +684,22 @@ export async function listScheduleChanges(): Promise<ScheduleChange[]> {
   return [...sched().changes]
 }
 
-export async function saveScheduleChange(input: ChangeInput, id?: string): Promise<ScheduleChange> {
+export async function saveScheduleChange(input: ChangeInput, id?: string, newId?: string): Promise<ScheduleChange> {
   const store = sched()
   const existing = id
     ? store.changes.find((c) => c.id === id)
     : input.slot_id
       ? store.changes.find((c) => c.slot_id === input.slot_id && c.original_date === input.original_date)
-      : undefined
+      : newId
+        ? store.changes.find((c) => c.id === newId)
+        : undefined
   if (existing) {
     const next = { ...existing, ...input }
     store.changes = store.changes.map((c) => (c.id === existing.id ? next : c))
     save()
     return next
   }
-  const change: ScheduleChange = { id: uid('chg'), user_id: 'demo', created_at: now(), ...input }
+  const change: ScheduleChange = { id: newId ?? uid('chg'), user_id: 'demo', created_at: now(), ...input }
   store.changes.push(change)
   save()
   return change

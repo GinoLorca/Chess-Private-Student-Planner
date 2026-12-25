@@ -138,17 +138,27 @@ export interface Occurrence {
 export const isOn = (o: Occurrence) => o.state === 'regular' || o.state === 'moved-here' || o.state === 'extra'
 
 /** Every lesson in the week that starts on `start` (a Monday), sorted by day and time. */
+/**
+ * A lesson kept on record as it was when its regular lesson's day or time changed (lib/owed):
+ * a move to its own day under this note, told apart from a lesson moved to a later time that day.
+ */
+export const KEPT_NOTE = 'Kept as it was'
+export const isKept = (c: ScheduleChange) => c.kind === 'moved' && c.slot_id !== null && c.new_date === c.original_date && c.note === KEPT_NOTE
+
 export function weekOccurrences(start: string, slots: ScheduleSlot[], changes: ScheduleChange[]): Occurrence[] {
   const days = new Set(weekDates(start))
   const out: Occurrence[] = []
   for (const slot of slots) {
     const date = addDays(start, (slot.weekday + 6) % 7)
-    const change = changes.find((c) => c.slot_id === slot.id && c.original_date === date && c.kind !== 'extra') ?? null
+    const found = changes.find((c) => c.slot_id === slot.id && c.original_date === date && c.kind !== 'extra') ?? null
+    // A move to its own day: the lesson kept as it was when its regular lesson changed (lib/owed), so it's that lesson.
+    const kept = found && isKept(found) ? found : null
+    const change = kept ? null : found
     out.push({
       key: `${slot.id}:${date}`,
       date,
-      time: slot.start_time,
-      duration: slot.duration_min,
+      time: kept?.new_time ?? slot.start_time,
+      duration: kept?.duration_min ?? slot.duration_min,
       studentId: slot.student_id,
       state: !change ? 'regular' : change.kind === 'cancelled' ? 'cancelled' : 'moved-away',
       slot,
@@ -158,6 +168,8 @@ export function weekOccurrences(start: string, slots: ScheduleSlot[], changes: S
   for (const change of changes) {
     if (change.kind === 'cancelled' || !change.new_date || !days.has(change.new_date)) continue
     const slot = change.slot_id ? (slots.find((s) => s.id === change.slot_id) ?? null) : null
+    // Shown above as the lesson itself, when the week has its regular lesson on that day.
+    if (isKept(change) && slot && addDays(start, (slot.weekday + 6) % 7) === change.original_date) continue
     // A move whose regular slot has since been deleted has nothing to move.
     if (change.kind === 'moved' && !slot) continue
     out.push({

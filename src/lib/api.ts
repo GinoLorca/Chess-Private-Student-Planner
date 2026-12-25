@@ -687,7 +687,10 @@ export async function missingScheduleTables(): Promise<string[]> {
   return missing
 }
 
-export type SlotInput = Pick<ScheduleSlot, 'student_id' | 'weekday' | 'start_time' | 'duration_min'>
+export type SlotInput = Pick<ScheduleSlot, 'student_id' | 'weekday' | 'start_time' | 'duration_min'> & {
+  /** When it starts counting: set on the device, so one added offline keeps the day it was added. */
+  created_at?: string
+}
 
 export async function listScheduleSlots(): Promise<ScheduleSlot[]> {
   const { data, error } = await supabase.from('schedule_slots').select('*').order('weekday').order('start_time')
@@ -724,12 +727,15 @@ export async function listScheduleChanges(): Promise<ScheduleChange[]> {
  * cancelling a lesson that was moved (or moving one that was cancelled)
  * replaces the earlier change instead of stacking a second.
  */
-export async function saveScheduleChange(input: ChangeInput, id?: string): Promise<ScheduleChange> {
+export async function saveScheduleChange(input: ChangeInput, id?: string, newId?: string): Promise<ScheduleChange> {
+  // `newId`: an id made on the device, so a retry finds the same row instead of adding a second.
   const query = id
     ? supabase.from('schedule_changes').update(input).eq('id', id)
     : input.slot_id
       ? supabase.from('schedule_changes').upsert(input, { onConflict: 'slot_id,original_date' })
-      : supabase.from('schedule_changes').insert(input)
+      : newId
+        ? supabase.from('schedule_changes').upsert({ ...input, id: newId }, { onConflict: 'id' })
+        : supabase.from('schedule_changes').insert(input)
   const { data, error } = await query.select().single()
   if (error) throw error
   return data as ScheduleChange
@@ -883,9 +889,17 @@ export async function paymentsTableMissing(): Promise<boolean> {
 export type PaymentInput = Pick<LessonPayment, 'student_id' | 'lesson_key' | 'lesson_date' | 'amount'> & { paid_on?: string }
 
 export async function listPayments(): Promise<LessonPayment[]> {
-  const { data, error } = await supabase.from('lesson_payments').select('*')
-  if (error) throw error
-  return (data as LessonPayment[]).map((p) => ({ ...p, amount: p.amount == null ? null : Number(p.amount) }))
+  // Page by page: the server hands back at most 1,000 rows at a time, and every paid mark is needed
+  // (a mark missing would show its lesson as owed).
+  const all: LessonPayment[] = []
+  for (let from = 0, page = 0; page < 50; page++, from += 1000) {
+    const { data, error } = await supabase.from('lesson_payments').select('*').order('id').range(from, from + 999)
+    if (error) throw error
+    const rows = (data ?? []) as LessonPayment[]
+    all.push(...rows)
+    if (rows.length < 1000) break
+  }
+  return all.map((p) => ({ ...p, amount: p.amount == null ? null : Number(p.amount) }))
 }
 
 export async function markPaid(input: PaymentInput) {

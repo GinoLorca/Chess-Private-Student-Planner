@@ -281,3 +281,12 @@ body {
 .page-header .text-accent {
   color: var(--accent-on-bg);
 }
+
+/*
+ * Amber for words and figures (what's owed): the warn colour drawn toward the
+ * ink, so it stays readable on every skin. A light skin's warn on its own is
+ * too pale for small text; on a dark skin the ink is light, so this lightens it.
+ */
+@utility text-owed {
+  color: color-mix(in srgb, var(--color-warn) 55%, var(--color-ink));
+}

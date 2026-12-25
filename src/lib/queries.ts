@@ -566,14 +566,36 @@ export function useVenues(enabled = true) {
 
 type ChangeVars = { input: api.ChangeInput; id?: string; studentName: string; slot: ScheduleSlot | null }
 type SlotUpdateVars = { id: string; patch: Partial<api.SlotInput> }
+/**
+ * A change that tells the family nothing, so it writes no reminder: an unpaid lesson kept as a
+ * one-off (its regular lesson going), a lesson kept on record as it was, or a change set ahead
+ * following its lesson to a new day (`from`: the day it was for, to update it in place).
+ */
+type QuietVars = { id: string; input: api.ChangeInput; from?: string }
 type ReminderVars = { id: string; patch: api.ReminderPatch }
 type PlaceVars = { studentId: string; patch: api.PlacePatch }
 /** Which change to undo; the slot and date find it once a change made offline has its real id. */
 export type UndoVars = { id: string; slot_id: string | null; original_date: string | null }
 
+/**
+ * The same uuid for the same seed (a lesson kept for what's owed on it, say), so doing it twice
+ * (a retry, a second tap) lands on the same row instead of adding a second.
+ */
+export function stableId(seed: string): string {
+  // Four 32-bit FNV-1a style hashes with different offsets: 128 bits, formatted as a v4 uuid.
+  const parts = [0x811c9dc5, 0x01000193, 0x9e3779b9, 0x85ebca6b].map((h) => {
+    for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 0x01000193) >>> 0
+    h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 0
+    return (Math.imul(h ^ (h >>> 13), 0x297a2d39) ^ (h >>> 16)) >>> 0
+  })
+  const hex = parts.map((x) => x.toString(16).padStart(8, '0')).join('')
+  const v = ((parseInt(hex[16], 16) & 0x3) | 0x8).toString(16)
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${v}${hex.slice(17, 20)}-${hex.slice(20, 32)}`
+}
+
 /** Temporary ids given to things made offline, until the server gives real ones. */
 export const isPending = (id: string) => id.startsWith('pending-')
-const pendingId = () => `pending-${Math.random().toString(36).slice(2, 10)}`
+export const pendingId = () => `pending-${Math.random().toString(36).slice(2, 10)}`
 
 /**
  * A real id made on the device (a v4 uuid), for a row the server takes as it
@@ -594,6 +616,7 @@ export const MUTATION_KEYS = {
   addSlot: ['schedule', 'addSlot'],
   updateSlot: ['schedule', 'updateSlot'],
   removeSlot: ['schedule', 'removeSlot'],
+  quietChange: ['schedule', 'quietChange'],
   change: ['schedule', 'change'],
   undo: ['schedule', 'undo'],
   updateReminder: ['schedule', 'updateReminder'],
@@ -613,6 +636,14 @@ function mutationFns(qc: QueryClient) {
     // A slot or reminder made offline has no server id yet; its next sync replaces it.
     updateSlot: async ({ id, patch }: SlotUpdateVars) => (isPending(id) ? undefined : api.updateScheduleSlot(id, patch)),
     removeSlot: async (id: string) => (isPending(id) ? undefined : api.deleteScheduleSlot(id)),
+    // No reminder: nothing changes for the family.
+    quietChange: async ({ id, input, from }: QuietVars) => {
+      // A slot's change is saved by lesson and day, so a retry finds it without an id of its own.
+      if (from === undefined) return api.saveScheduleChange(input, undefined, input.slot_id ? undefined : id)
+      // An update. Made offline too: by now it has synced (changes go in order), so find it by lesson and day.
+      const realId = !isPending(id) ? id : (await api.listScheduleChanges()).find((c) => c.slot_id === input.slot_id && c.original_date === from)?.id
+      return realId ? api.saveScheduleChange(input, realId) : undefined
+    },
     /**
      * A week's change and the reminder it writes, together. A lesson has one
      * change per date, so an earlier change to it is replaced, and that
@@ -705,7 +736,7 @@ export function useScheduleMutations() {
     scope: IN_ORDER,
     mutationFn: fns.addSlot,
     onMutate: (input) =>
-      patchList<ScheduleSlot>(qc, keys.scheduleSlots, (l) => [...l, { id: pendingId(), user_id: '', created_at: now(), ...input }]),
+      patchList<ScheduleSlot>(qc, keys.scheduleSlots, (l) => [...l, { id: pendingId(), user_id: '', ...input, created_at: input.created_at ?? now() }]),
     onError: restore(qc),
     onSettled: refresh('scheduleSlots'),
   })
@@ -727,6 +758,25 @@ export function useScheduleMutations() {
     ],
     onError: restore(qc),
     onSettled: refresh('scheduleSlots', 'scheduleChanges', 'reminders'),
+  })
+
+  /** A change with no reminder (see QuietVars): a one-off kept for what's owed, a lesson kept as it was, a change following its lesson. */
+  const quietChange = useMutation({
+    mutationKey: MUTATION_KEYS.quietChange,
+    scope: IN_ORDER,
+    mutationFn: fns.quietChange,
+    onMutate: ({ id, input, from }) =>
+      patchList<ScheduleChange>(qc, keys.scheduleChanges, (l) =>
+        from !== undefined
+          ? l.map((c) => (c.id === id ? { ...c, ...input } : c))
+          : [
+              // Saved like the server does: one change per lesson and day, or the same row by id.
+              ...l.filter((c) => c.id !== id && !(input.slot_id && c.slot_id === input.slot_id && c.original_date === input.original_date)),
+              { id, user_id: '', created_at: now(), ...input },
+            ],
+      ),
+    onError: restore(qc),
+    onSettled: refresh('scheduleChanges'),
   })
 
   const change = useMutation({
@@ -799,7 +849,7 @@ export function useScheduleMutations() {
     onSettled: refresh('places'),
   })
 
-  return { addSlot, updateSlot, removeSlot, change, undo, updateReminder, removeReminder, savePlace }
+  return { addSlot, updateSlot, removeSlot, quietChange, change, undo, updateReminder, removeReminder, savePlace }
 }
 
 /**
@@ -862,14 +912,28 @@ export function usePaymentsMissing(enabled = true) {
 }
 
 export function usePayments(enabled = true) {
-  return useQuery({ queryKey: keys.payments, queryFn: api.listPayments, enabled, retry: 1 })
+  const qc = useQueryClient()
+  // Not read again while marks are still being sent: the server's copy would lack them, and those
+  // lessons would show as owed for a moment (the last mark's settle reads them in the end).
+  return useQuery({
+    queryKey: keys.payments,
+    queryFn: api.listPayments,
+    enabled,
+    retry: 1,
+    refetchOnMount: () => qc.isMutating({ mutationKey: ['payments'] }) === 0,
+    refetchOnWindowFocus: () => qc.isMutating({ mutationKey: ['payments'] }) === 0,
+    refetchOnReconnect: () => qc.isMutating({ mutationKey: ['payments'] }) === 0,
+  })
 }
 
 /** Mark a lesson paid or not; the tick shows at once (online or not) and rolls back if the save fails. */
 export function usePaymentMutations() {
   const qc = useQueryClient()
   const fns = mutationFns(qc)
-  const settle = () => qc.invalidateQueries({ queryKey: keys.payments })
+  // Read the marks again only after the last one in a run is sent: reading between them brings back
+  // the server's copy without the later marks, and those lessons flash back to owed (Mark all paid).
+  // (The one settling is still counted while it settles, hence > 1.)
+  const settle = () => (qc.isMutating({ mutationKey: ['payments'] }) > 1 ? undefined : qc.invalidateQueries({ queryKey: keys.payments }))
   const paid = useMutation({
     mutationKey: MUTATION_KEYS.paid,
     scope: IN_ORDER,

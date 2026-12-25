@@ -88,7 +88,8 @@ async function prefetchSchedule(qc: QueryClient) {
     qc.prefetchQuery({ queryKey: keys.rateMissing, queryFn: api.rateColumnMissing, ...hour }),
   ])
   const paymentsMissing = await qc.fetchQuery({ queryKey: keys.paymentsMissing, queryFn: api.paymentsTableMissing, ...hour }).catch(() => true)
-  if (!paymentsMissing) await qc.prefetchQuery({ queryKey: keys.payments, queryFn: api.listPayments, ...fresh })
+  // Not while paid marks are still being sent (after a reconnect): the server's copy would lack them.
+  if (!paymentsMissing && qc.isMutating({ mutationKey: ['payments'] }) === 0) await qc.prefetchQuery({ queryKey: keys.payments, queryFn: api.listPayments, ...fresh })
   // Places with codes that aren't a student's (0015), once their table is there.
   const venuesMissing = await qc.fetchQuery({ queryKey: keys.venuesMissing, queryFn: api.venuesTableMissing, ...hour }).catch(() => true)
   if (!venuesMissing) await qc.prefetchQuery({ queryKey: keys.venues, queryFn: api.listVenues, ...fresh })

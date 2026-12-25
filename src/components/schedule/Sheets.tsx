@@ -419,6 +419,7 @@ export function SlotModal({
   onClose,
   onSubmit,
   onDelete,
+  noteFor,
 }: {
   open: boolean
   title: string
@@ -427,10 +428,14 @@ export function SlotModal({
   onClose: () => void
   onSubmit: (v: SlotValues) => Promise<void>
   onDelete?: () => void
+  /** A line on what saving these values will do, when it's more than an edit (another student). */
+  noteFor?: (v: SlotValues) => string | null
 }) {
   return (
     <Modal open={open} onClose={onClose} title={title}>
-      {open && <SlotForm key={JSON.stringify(initial)} initial={initial} students={students} onClose={onClose} onSubmit={onSubmit} onDelete={onDelete} />}
+      {open && (
+        <SlotForm key={JSON.stringify(initial)} initial={initial} students={students} onClose={onClose} onSubmit={onSubmit} onDelete={onDelete} noteFor={noteFor} />
+      )}
     </Modal>
   )
 }
@@ -441,14 +446,17 @@ function SlotForm({
   onClose,
   onSubmit,
   onDelete,
+  noteFor,
 }: {
   initial: SlotValues
   students: Student[]
   onClose: () => void
   onSubmit: (v: SlotValues) => Promise<void>
   onDelete?: () => void
+  noteFor?: (v: SlotValues) => string | null
 }) {
   const [v, setV] = useState(initial)
+  const note = noteFor?.(v) ?? null
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const ready = Boolean(v.studentId && /^\d\d:\d\d$/.test(v.time))
@@ -473,6 +481,7 @@ function SlotForm({
       <div>
         <GroupLabel>Student</GroupLabel>
         <StudentPicker students={students} value={v.studentId} onChange={(studentId) => setV({ ...v, studentId })} />
+        {note && <p className="mt-2 rounded-xl bg-surface-2 px-3.5 py-2.5 text-[13.5px] leading-snug text-ink-2">{note}</p>}
       </div>
       <div>
         <GroupLabel>Every</GroupLabel>

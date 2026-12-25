@@ -23,6 +23,7 @@ export function LedgerCard({
   notice,
   onSetRate,
   onHide,
+  onOwed,
 }: {
   week: Tally
   month: Tally
@@ -33,6 +34,8 @@ export function LedgerCard({
   notice?: ReactNode
   onSetRate: (studentId: string) => void
   onHide: () => void
+  /** Given, the owed figure opens the list of who owes what (the Owed card's). */
+  onOwed?: () => void
 }) {
   return (
     <section
@@ -55,9 +58,9 @@ export function LedgerCard({
         <div className="px-4 pb-4 sm:px-5">{notice}</div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2">
-          <Side title={weekTitle} t={week} students={students} onSetRate={onSetRate} />
+          <Side title={weekTitle} t={week} students={students} onSetRate={onSetRate} onOwed={onOwed} />
           <div className="relative border-t-2 border-dashed border-line sm:border-t-0 sm:border-l-2">
-            <Side title={monthTitle} t={month} students={students} onSetRate={onSetRate} />
+            <Side title={monthTitle} t={month} students={students} onSetRate={onSetRate} onOwed={onOwed} />
           </div>
         </div>
       )}
@@ -65,7 +68,19 @@ export function LedgerCard({
   )
 }
 
-function Side({ title, t, students, onSetRate }: { title: string; t: Tally; students: Map<string, Student>; onSetRate: (id: string) => void }) {
+function Side({
+  title,
+  t,
+  students,
+  onSetRate,
+  onOwed,
+}: {
+  title: string
+  t: Tally
+  students: Map<string, Student>
+  onSetRate: (id: string) => void
+  onOwed?: () => void
+}) {
   const toCome = Math.max(0, t.total - t.earned)
   const earnedPct = t.total > 0 ? Math.round((t.earned / t.total) * 100) : 0
   return (
@@ -124,11 +139,21 @@ function Side({ title, t, students, onSetRate }: { title: string; t: Tally; stud
               <Check size={12} strokeWidth={3} /> {fmtMoney(t.paid)} paid
             </span>
           )}
-          {t.owed > 0 && (
-            <span className="inline-flex items-center rounded-full bg-warn-soft px-2.5 py-0.5 text-[12.5px] font-bold text-warn tabular-nums">
-              {fmtMoney(t.owed)} owed
-            </span>
-          )}
+          {t.owed > 0 &&
+            (onOwed ? (
+              <button
+                type="button"
+                onClick={onOwed}
+                aria-label={`${fmtMoney(t.owed)} owed: show who owes what`}
+                className="inline-flex items-center rounded-full bg-warn-soft px-2.5 py-0.5 text-[12.5px] font-bold text-warn tabular-nums underline-offset-2 hover:underline"
+              >
+                {fmtMoney(t.owed)} owed
+              </button>
+            ) : (
+              <span className="inline-flex items-center rounded-full bg-warn-soft px-2.5 py-0.5 text-[12.5px] font-bold text-warn tabular-nums">
+                {fmtMoney(t.owed)} owed
+              </span>
+            ))}
           {t.owedBy.length > 0 && (
             <span className="text-[12.5px] text-ink-3">
               {t.owedBy

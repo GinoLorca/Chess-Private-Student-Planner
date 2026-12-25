@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { marksAt, movesOf, newBoard, playMove, stepTo, type LiveBoard } from '../src/lib/live/board.ts'
 import { MAX_CHILDREN, again, ask, call, canAsk, carryOver, cleanName, cleanWhy, countIn, facing, isName, moveOn, newGroup, nextStep, reveal, seatOf, sit, stop, take, tell, type Answer, type Group, type Said } from '../src/lib/live/group.ts'
+import { groupEars } from '../src/lib/live/coachWords.ts'
 import type { GuestSave } from '../src/lib/live/guest.ts'
 import { parse, parseClaim, parseGroup, type HelloMsg, type Msg } from '../src/lib/live/protocol.ts'
 import { Coach, STEP, Student, World, arrow, dice, drawing, position, randomMarks, randomMove, randomSquare } from './world.ts'
@@ -866,12 +867,66 @@ test('pressed right after a reload, before anyone has answered: it counts', () =
   world.run(4000)
   assert.deepEqual([my(mia).turn, my(leo).round?.answer], [null, 'Qxf7#'])
   together(coach, ...pages)
-  // A question needs someone here, and that isn't known yet.
   assert(coach.host?.show(position(2)))
   coach.reload()
-  assert.equal(coach.host?.ask(), false)
+  assert(coach.host?.ask(), 'the next question')
   world.run(4000)
-  assert(coach.host?.ask())
+  assert.deepEqual([my(mia).round?.open, my(leo).round?.open], [true, true])
+  together(coach, ...pages)
+  // With nobody there any more it counts too, until that's known. Then a question needs someone here.
+  assert(coach.host?.stop())
+  for (const p of pages) p.drop()
+  world.run(20_000)
+  assert.equal(coach.host?.ask(), false)
+  coach.reload()
+  world.run(8000)
+  assert.equal(coach.host?.ask(), false)
+})
+
+test('loaded again in the middle of a question: nobody is forgotten in the count', () => {
+  const { world, coach, host, pages } = lesson()
+  const [mia, leo, zoe, ben, ava] = pages
+  const count = () => `${coach.view.group?.sent} of ${coach.view.group?.of}`
+  const sends = (p: Student, san: string) => assert(p.guest.answer(san) && p.guest.done(), p.name)
+  host.ask()
+  world.run(300)
+  sends(mia, 'Qxf7')
+  sends(leo, 'd3')
+  world.run(2000)
+  assert.equal(count(), '2 of 5')
+  // Neither the coach nor a child reads anything else, from the first moment on: “both are in” would end the question.
+  coach.reload()
+  let ears = groupEars(coach.view.group!)
+  const heard: string[] = []
+  const listen = () => {
+    const sound = ears(coach.view.group!, world.t)
+    if (sound) heard.push(sound)
+  }
+  const [seen, read] = [new Set([count()]), new Set<string>()]
+  world.run(9000, () => {
+    listen()
+    seen.add(count())
+    read.add(`${my(mia).round?.sent} of ${my(mia).round?.of}`)
+  })
+  assert.deepEqual([[...seen], [...read], heard], [['2 of 5'], ['2 of 5'], []])
+  // And the sound for “everyone’s in” comes when they are.
+  for (const p of [zoe, ben, ava]) sends(p, 'Nh3')
+  world.run(2000, listen)
+  assert.deepEqual([count(), heard], ['5 of 5', ['in']])
+  coach.reload()
+  ears = groupEars(coach.view.group!)
+  world.run(9000, listen)
+  assert.deepEqual([count(), heard], ['5 of 5', ['in']], 'not a second time')
+  // One who has gone counts until it's sure.
+  assert(coach.host?.stop() && coach.host.show(position(2)) && coach.host.ask())
+  world.run(300)
+  ava.drop()
+  world.run(20_000)
+  assert.equal(count(), '0 of 4')
+  coach.reload()
+  assert.deepEqual([count(), coach.view.group?.children.at(-1)?.light], ['0 of 5', 'wait'])
+  world.run(9000)
+  assert.deepEqual([count(), coach.view.group?.children.at(-1)?.light], ['0 of 4', 'lost'])
 })
 
 test('another device takes over in the middle of a question: the answers come in again by themselves', () => {

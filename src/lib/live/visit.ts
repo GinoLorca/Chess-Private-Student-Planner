@@ -1,7 +1,7 @@
 import type { Marks, Place } from './board.ts'
 import { freshStart } from './fresh.ts'
-import { isName, seatOf } from './group.ts'
-import { createGuest, type Guest, type GuestSave, type GuestView } from './guest.ts'
+import { isName, seatOf, type ChildPart } from './group.ts'
+import { createGuest, type ChildName, type Guest, type GuestSave, type GuestView } from './guest.ts'
 import { VERSION, parse, parseChild } from './protocol.ts'
 import { onTick } from './ticker.ts'
 import { openWire, type Wire, type WireServer } from './wire.ts'
@@ -56,6 +56,16 @@ const NAME = 'live-name'
 /** Until the lesson is over: who the child on this device is in it, and their answer. For the next page of it: the link tapped again in the chat opens a new one each time. */
 const CHILD = 'live-child'
 
+function parsePutBy(raw: string | null): ChildPart | null {
+  try {
+    return parseChild(JSON.parse(raw ?? 'null'))
+  } catch {
+    return null
+  }
+}
+/** It's about the child who's on this page. */
+const isSame = (child: ChildPart | null, who: ChildName | undefined): child is ChildPart => child !== null && child.lesson === who?.lesson && seatOf(child.name) === who.seat
+
 /** `own`: the coach's own look at the page. */
 export function createVisit(server: WireServer | null, room: string, own: boolean, storage: { device: () => Storage; tab: () => Storage } = { device: () => localStorage, tab: () => sessionStorage }) {
   const listeners = new Set<() => void>()
@@ -63,6 +73,8 @@ export function createVisit(server: WireServer | null, room: string, own: boolea
   let wire: Wire | null = null
   let rest: (() => void) | null = null
   let usedAt = 0
+  /** Hung up because the child is on another page of this device. */
+  let aside = false
   let view: VisitView
 
   const inSight = () => document.visibilityState === 'visible'
@@ -86,11 +98,12 @@ export function createVisit(server: WireServer | null, room: string, own: boolea
   const keepIfNeeded = () => keep(inSight() && !guest.view().group ? null : guest.save())
 
   // (Not on a device of the coach's: there every tab is a child of its own, to try things out.)
-  /** What this page has put by about its child for the others on this device. */
+  /** What this page has put by about its child for the others on this device, with its mark: the page in front puts it by last. */
   let told = { lesson: '', text: '' }
+  const mark = newId()
   function onDevice() {
     try {
-      return parseChild(JSON.parse(storage.device().getItem(CHILD) ?? 'null'))
+      return parsePutBy(storage.device().getItem(CHILD))
     } catch {
       return null
     }
@@ -102,7 +115,10 @@ export function createVisit(server: WireServer | null, room: string, own: boolea
       if (view.phase === 'ended') {
         if (told.lesson && onDevice()?.lesson === told.lesson) storage.device().removeItem(CHILD)
       } else if (who && inSight()) {
-        const text = JSON.stringify({ lesson: who.lesson, name: who.name, answer: mine ?? null })
+        // (A page from before may not have heard of the latest question yet. What was answered to it isn't lost then.)
+        const there = onDevice()
+        const newer = isSame(there, who) && (there.answer?.k ?? 0) > (mine?.k ?? 0)
+        const text = JSON.stringify({ lesson: who.lesson, name: who.name, answer: newer ? there.answer : (mine ?? null), page: mark })
         if (text !== told.text) storage.device().setItem(CHILD, text)
         told = { lesson: who.lesson, text }
       }
@@ -116,14 +132,19 @@ export function createVisit(server: WireServer | null, room: string, own: boolea
   }
 
   function refresh() {
-    view = { ...guest.view(), closed: wire === null }
+    // (While the child is on another page nobody sees this one; looked at, it's back before anything is drawn.)
+    view = { ...guest.view(), closed: wire === null && !aside }
     if (!inSight() || view.group) keepIfNeeded()
-    if (view.group) tellDevice()
+    const group = view.group
+    // (What was answered on another page of this device is known here too, before this one puts by that it has no answer.)
+    if (group?.who && group.round && (group.elsewhere || group.move === null)) askDevice()
+    if (group) tellDevice()
     listeners.forEach((fn) => fn())
   }
 
   function join() {
     if (wire) return
+    aside = false
     guest = createGuest({ me: newId(), own, before: kept(), now: () => Date.now(), send: (msg) => wire?.send(msg), onChange: refresh })
     wire = openWire(server, room, {
       joined: (on) => guest.wire(on),
@@ -156,12 +177,23 @@ export function createVisit(server: WireServer | null, room: string, own: boolea
   const looked = () => {
     guest.away(!inSight())
     keepIfNeeded()
-    if (!inSight()) return
+    if (!inSight()) {
+      told.text = ''
+      return
+    }
     usedAt = Date.now()
     join()
     askDevice()
+    if (view.group) tellDevice()
   }
   document.addEventListener('visibilitychange', looked)
+  // The link tapped again opens another tab. On a computer the one behind it stays awake, and costs everybody's line as
+  // much as one more child would: once the same child is on another page it hangs up, until it's looked at again.
+  window.addEventListener('storage', (e) => {
+    if (own || !wire || e.key !== CHILD || inSight() || !isSame(parsePutBy(e.newValue), guest.save()?.who)) return
+    aside = true
+    hangUp()
+  })
   window.addEventListener('pageshow', looked)
   window.addEventListener('pagehide', () => {
     guest.away(true)

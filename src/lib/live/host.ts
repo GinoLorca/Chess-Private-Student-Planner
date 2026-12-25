@@ -99,7 +99,7 @@ export interface GroupView {
   /** How many are still at the door, giving their name; and how many came when the group was full, and only watch. */
   joining: number
   watching: number
-  /** How many are worth waiting for: here, or in another app for less than a minute. */
+  /** How many are worth waiting for: here, or in another app for less than a minute, or not heard yet by a device that has only just started up. */
   present: number
   /** The child whose page the trouble in `oops` is from. */
   trouble: string | null
@@ -277,8 +277,18 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
   const isHere = (p: Page) => hears(p) && !(p.deaf !== null && quietFor(p.deaf) > DEAF_AFTER * (group ? 2 : 1))
   const inFront = (p: Page) => isHere(p) && !p.away
   const somePage = (test: (p: Page) => boolean) => [...pages.values()].some(test)
-  /** The children worth waiting for: here, or in another app for less than a minute. */
-  const present = () => new Set([...pages.values()].flatMap((p) => (p.seat !== null && (inFront(p) || (p.awayAt !== null && quietFor(p.awayAt) < WAIT_FOR)) ? p.seat : [])))
+  /** This device has only just started up and hasn't heard this child yet. */
+  const unheard = (seat: Seat) => (phase === 'starting' || since(speaksSince) < 2 * BEAT) && !somePage((p) => p.seat === seat)
+  /**
+   * The children worth waiting for: here, or in another app for less than a
+   * minute; also one who hasn't been heard yet. Left out of the count, they'd
+   * make it “everyone’s in” each time the coach's page loads again.
+   */
+  const present = () =>
+    new Set([
+      ...[...pages.values()].flatMap((p) => (p.seat !== null && (inFront(p) || (p.awayAt !== null && quietFor(p.awayAt) < WAIT_FOR)) ? p.seat : [])),
+      ...(group?.children ?? []).flatMap((c) => (unheard(c.seat) ? c.seat : [])),
+    ])
   /** The rows nobody else can have now. A device that has only just started, or is back from a break, can't tell who has gone: then that's all of them. */
   const taken = () => (phase === 'live' && joined && !mute && since(speaksSince) > CHILD_GONE_AFTER ? present() : new Set(group?.children.map((c) => c.seat)))
 
@@ -881,11 +891,11 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
     if (!group) return null
     const all = [...pages.values()]
     const strangers = all.filter((p) => !p.own && p.seat === null && inFront(p))
-    const lightOf = (theirs: Page[]): ChildView['light'] => {
+    const lightOf = (seat: Seat, theirs: Page[]): ChildView['light'] => {
       if (!joined) return 'wait'
       if (theirs.some(inFront)) return 'here'
       if (theirs.at(-1)?.away) return 'away'
-      return !theirs.length && (phase === 'starting' || since(speaksSince) < 2 * BEAT) ? 'wait' : 'lost'
+      return unheard(seat) ? 'wait' : 'lost'
     }
     const wentAt = (theirs: Page[]) => theirs.at(-1)?.awayAt ?? theirs.at(-1)?.heard ?? speaksSince
     const troubled = all.findLast((p) => p.oops && inFront(p))
@@ -893,7 +903,7 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
       lesson: group.lesson,
       children: group.children.flatMap((c) => {
         const theirs = all.filter((p) => p.seat === c.seat)
-        const light = lightOf(theirs)
+        const light = lightOf(c.seat, theirs)
         return c.name ? { ...c, light, lately: light !== 'here' && quietFor(wentAt(theirs)) < WAIT_FOR, screens: theirs.filter(inFront).length } : []
       }),
       // (A page that has only passed the board on, to a device starting up, hasn't said yet whose it is.)

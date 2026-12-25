@@ -86,9 +86,8 @@ export function SharedCard({
   // Going round the group, the answer comes from the group's card: until it has been shown there's no playing it here.
   const round = group && goingRound(group, board)
   const later = round && position ? answerFrom(round.base, position) !== null : false
-  // (In a group a child can move only once their name is tapped.)
-  const none = `No moves yet: play one, or ${!group ? 'let them' : atBoard ? `let ${atBoard}` : 'tap a name'}.`
-  const strip = (className: string) => <MoveStrip board={board} onGo={live.step} empty={none} className={className} />
+  // (In a group the line below says who has the pieces; a name would make this one too long for a phone.)
+  const strip = (className: string) => <MoveStrip board={board} onGo={live.step} empty={group ? 'No moves yet.' : 'No moves yet: play one, or let them.'} className={className} />
   return (
     <PaperCard className={className}>
       <div className="p-3">

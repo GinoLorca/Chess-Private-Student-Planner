@@ -398,7 +398,8 @@ export function createGuest({ me, own = false, before = null, now, send, onChang
     recall: ({ lesson, name, answer }: ChildPart) => {
       const seat = seatOf(name)
       if ((state && !state.group) || (who && (who.lesson !== lesson || who.seat !== seat))) return
-      const newer = answer !== null && answer.k > (mine?.k ?? 0)
+      // (Not an answer to a question this page hasn't heard of yet: the page asks again once it has.)
+      const newer = answer !== null && answer.k > (mine?.k ?? 0) && (!state?.group || answer.round === state.group.round?.id)
       if (who && !newer) return
       who ??= { lesson, name, seat }
       if (newer) mine = answer

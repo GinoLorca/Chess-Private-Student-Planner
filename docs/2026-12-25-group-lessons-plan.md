@@ -25,6 +25,7 @@ On the coach's screen:
 - Once a move has been played on the board, the button says whose move it asks for now: “Ask for White’s move”.
 - What a child has drawn on the board is gone when the next question starts: it would be a hint for the others. The coach's own arrows stay.
 - When the coach's own connection is down, the children's rows turn grey and the count stays as it was. It says nothing about them. (A child is gone after 16 seconds of silence, not 12: by then the coach's device knows whether it's its own line that's dead.)
+- When the coach's page loads again during a question, everybody still counts until it's clear who has gone: “2 of 5 are in” from the first moment, not “both are in” because only two have been heard.
 - When the coach's device has died in the middle of a lesson, “Go live” on another one offers “Take over”, with everyone's name, the question and the moves. Only when nobody has that lesson any more, or the coach ended it on this very device, does a new one start.
 
 On the children's screens:
@@ -35,7 +36,7 @@ On the children's screens:
 - Names get their capital, and lose what can't be seen (an emoji leaves something behind). Written differently on two devices (“Zoë”, “zoe”), a name is shown as the last one wrote it. “Is that you on another screen?” is asked also when that child has gone meanwhile: the page can't tell.
 - Once the coach has played on from the question's position it says “Watch the board.”, also when they step back to it.
 - The coach's own look can go on without a name: “just look on”.
-- The link tapped again in the Zoom chat, in the same lesson: the new page goes straight on, with the name, the move and the words. The door is only for the next lesson.
+- The link tapped again in the Zoom chat, in the same lesson: the new page goes straight on, with the name, the move and the words. The door is only for the next lesson. The tab from before hangs up behind it, so it costs no messages, and is there again as soon as it's looked at.
 - In a small window that's wider than tall (a phone that shares its screen with Zoom) the page stays in one column, with a board of 240 pixels at least. A one-to-one lesson does the same now.
 - A browser that translates the page may do so: the moves keep their notation.
 - When something is wrong during a question, the second line is short enough to stay one line from 360 pixels up, so the board doesn't move under a finger: “No internet. Your move goes when it’s back.”, “Your coach is in Zoom. Keep going.” The same child's second screen says “Look at your other screen. / Or play your move here.”: it can't tell whether the move there was sent or only chosen.
@@ -244,7 +245,7 @@ Tray: “Play one move. Only your coach sees it for now.”
 
 After the move: “Your move: Nxf7” / “Only your coach sees it for now.” Tray: wide button “Send my move”, small “Change my move”, then “Why this move? (You can skip this.)” with six buttons: “It wins something”, “It makes a threat”, “It stops a threat”, “It defends”, “My piece gets better”, “Just a feeling” (the coach’s to reword), and a box “Or write a few words” (80 letters). The words go by themselves as they are written; the keyboard never opens by itself.
 
-Sent: “Sent! 3 of 5 are in.” / “You can still change it.” Not there yet after a moment: “On its way…” / “Keep this page open.” On the same child's second screen: “Your move is in, from your other screen.” Asked again: “Another go, Mia!” / “Keep Nxf7 or change it.”
+Sent: “Sent! 3 of 5 are in.” / “You can still change it.” Not there yet after a moment: “On its way…” / “Keep this page open.” On the same child's second screen: “Look at your other screen.” / “Or play your move here.” Asked again: “Another go, Mia!” / “Keep Nxf7 or change it.”
 
 ### Child: after Time's up
 
@@ -360,7 +361,7 @@ In onState, after today's `said = m.n`:
   if (newest && m.group && !alike(m.group, state.group)) state = { ...state, group: m.group }
 because who is here and what is confirmed change without a new seq. Then who = null if the lesson differs, mine = null if the round differs or is gone.
 enter(name); put(san), only with a name and an open question: mine = { round, k, moves: [san], sent: false, why: '' }; done(): sent = true; why(text): as long as the round is the current one (the box waits about 0.8 s after the last letter).
-Every change: k = max(floor(now), mine.k + 1, in[seat] + 1). Confirmed: in[seat] >= mine.k. in[seat] > mine.k: another screen of this child has answered since. in[seat] without a mine of its own: “Your move is in”.
+Every change: k = max(floor(now), mine.k + 1, in[seat] + 1). Confirmed: in[seat] >= mine.k. in[seat] > mine.k: another screen of this child has answered since. in[seat] without a mine of its own: “Look at your other screen.”
 The child's own board = state.board, plus mine's move. play, marks and pick only with the turn and no question open. view.sending is also true while an answer isn't confirmed, so the page doesn't restart itself then.
 The star: mine.moves[0] === round.answer, worked out here.
 

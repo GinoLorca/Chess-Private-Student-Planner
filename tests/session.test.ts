@@ -56,6 +56,17 @@ const goneSince = (n: number) => {
   }
 }
 
+/** One connection is down for a while, as on a page a phone has put to sleep. What comes back brings it up again. */
+const cutOff = (n: number) => {
+  const line = lines[n]
+  const hears = line.onmessage
+  goneSince(n)
+  return () => {
+    line.gone = false
+    line.onmessage = hears
+  }
+}
+
 function storage() {
   const map = new Map<string, string>()
   return {
@@ -487,6 +498,7 @@ test('a group lesson, as the app runs it', { concurrency: true }, async (t) => {
     live.resume()
     assert.deepEqual([live.info()?.group, live.info()?.phase, namesOf(live)], [true, 'starting', namesOf(live)])
     assert.equal(namesOf(live).length, 2)
+    assert.deepEqual([live.view()?.group?.sent, live.view()?.group?.of], [1, 2], 'Leo hasn’t been heard yet, but isn’t forgotten')
     assert(leo.answer('d4'))
     await until('live again, with both moves', () => is(live, 'live') && live.view()?.group?.of === 2 && Object.keys(live.view()?.group?.round?.answers ?? {}).length === 2, SOON)
     assert(live.stop())
@@ -699,6 +711,101 @@ test('a child’s page out of sight: the coach’s light says so, and the child 
   page.dispatchEvent(new Event('pagehide'))
   await until('closed, or loading again', () => light() === 'away', 2000)
   page.dispatchEvent(new Event('pageshow'))
+  live.end()
+})
+
+test('back on the tab that was opened first, after the next question was answered on the second', async () => {
+  for (const [reached, asleep] of [
+    [true, true],
+    [false, true],
+    [true, false],
+  ]) {
+    const [room, phone, tab] = [newRoom(), storage(), storage()]
+    const live = app(storage())
+    live.goLive({ student: GROUP, room, position: at(1) })
+    const firstLine = lines.length
+    let first = childPage(room, phone, tab)
+    await until('there', () => first.view().group !== null, SOON)
+    assert(first.enter('Mia'))
+    await until('on the list', () => namesOf(live).length === 1, 2000)
+    assert(live.ask())
+    await until('the first question', () => mineOf(first).round?.open === true, 1000)
+    assert(first.answer('e4'))
+    assert(first.done())
+    await until('the first answer is in', () => live.view()?.group?.sent === 1, 2000)
+
+    // The phone puts that tab to sleep, or shuts it down; the link in the chat is tapped again.
+    const wake = cutOff(firstLine)
+    const secondLine = lines.length
+    const second = childPage(room, phone)
+    await until('Mia goes on there', () => second.view().group?.who?.name === 'Mia', SOON)
+    assert(live.stop())
+    assert(live.ask())
+    await until('the next question', () => mineOf(second).round?.open === true && mineOf(second).move === null, 2000)
+    if (!reached) goneSince(secondLine)
+    assert(second.answer('d4'))
+    assert(second.done())
+    if (reached) await until('the second answer is in', () => live.view()?.group?.sent === 1, 2000)
+    goneSince(secondLine)
+
+    // The first one asks the device while it hasn't heard of that question yet, and again once it has. Until then what's there stays as it is.
+    if (asleep) {
+      wake()
+      doc.dispatchEvent(new Event('visibilitychange'))
+    } else first = childPage(room, phone, tab)
+    await until(reached ? 'the answer is known there' : 'the answer that never left the other tab is known there', () => mineOf(first).move === 'd4', SOON)
+    await until('and is in', () => mineOf(first).isIn && live.view()?.group?.sent === 1, 2000)
+    assert.equal(mineOf(first).elsewhere, false)
+    assert(live.stop())
+    live.end()
+  }
+})
+
+test('the link tapped again: the tab behind hangs up, and joins again when it’s looked at', async () => {
+  const [room, laptop, tab] = [newRoom(), storage(), storage()]
+  const live = app(storage())
+  live.goLive({ student: GROUP, room, position: at(1) })
+  const line = lines.length
+  const first = childPage(room, laptop, tab)
+  await until('there', () => first.view().group !== null, SOON)
+  assert(first.enter('Mia'))
+  await until('on the list', () => namesOf(live).length === 1, 2000)
+  assert(live.ask())
+  await until('the question', () => mineOf(first).round?.open === true, 1000)
+  assert(first.answer('e4'))
+  const child = () => JSON.parse(laptop.map.get('live-child') ?? 'null') as { lesson: string; name: string; answer: { k: number; moves: string[] } | null }
+  /** Another page of this device puts something by: every page but that one hears of it. */
+  const elsewhere = (x: unknown, key = 'live-child') => {
+    const newValue = typeof x === 'string' ? x : JSON.stringify(x)
+    laptop.map.set(key, newValue)
+    page.dispatchEvent(Object.assign(new Event('storage'), { key, newValue }))
+  }
+  const good = child()
+  assert.deepEqual([good.name, good.answer?.moves], ['Mia', ['e4']])
+  try {
+    // In sight it stays, whatever goes on elsewhere (two windows side by side).
+    elsewhere({ ...good, page: 'other' })
+    assert.equal(lines[line].gone, false)
+    sight('hidden')
+    // Another child on the same computer, another lesson, another app's business, nonsense: no reason to go.
+    for (const x of [{ ...good, name: 'Leo' }, { ...good, lesson: 'someotherlesson' }, 'null', '{', '7']) elsewhere(x)
+    elsewhere(good, 'live-name')
+    assert.equal(lines[line].gone, false)
+    // The same child, with another move by now.
+    const newer = { ...good, page: 'other', answer: { ...good.answer!, k: good.answer!.k + 1000, moves: ['d4'] } }
+    elsewhere(newer)
+    assert.equal(lines[line].gone, true, 'hung up')
+    assert.equal(first.view().closed, false, 'but it doesn’t look closed: it isn’t seen until it has joined again')
+    elsewhere(newer)
+  } finally {
+    sight('visible')
+  }
+  // Back: joined again, with the newer move, which it hasn't written over.
+  assert.equal(lines.length, line + 2)
+  await until('the newer move', () => mineOf(first).move === 'd4' && mineOf(first).isIn, SOON)
+  assert.deepEqual(child().answer?.moves, ['d4'])
+  // Now the other tab is the one behind, and is told so.
+  assert.notDeepEqual(child(), { ...good, page: 'other', answer: child().answer })
   live.end()
 })
 

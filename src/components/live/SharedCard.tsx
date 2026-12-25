@@ -76,7 +76,7 @@ export function SharedCard({
       <PaperCard className={className}>
         <div className="px-3 py-2">
           <div className="flex flex-wrap items-center gap-x-4 px-1">{arrows}</div>
-          <p className="px-1 pb-1 text-[13px] text-ink-3">What you draw now is a hint for everyone.</p>
+          <p className="px-1 pb-1 text-[13px] text-ink-3">The board stands still until time’s up. What you draw is a hint for everyone.</p>
           {trouble}
         </div>
       </PaperCard>
@@ -86,7 +86,9 @@ export function SharedCard({
   // Going round the group, the answer comes from the group's card: until it has been shown there's no playing it here.
   const round = group && goingRound(group, board)
   const later = round && position ? answerFrom(round.base, position) !== null : false
-  const strip = (className: string) => <MoveStrip board={board} onGo={live.step} empty="No moves yet: play one, or let them." className={className} />
+  // (In a group a child can move only once their name is tapped.)
+  const none = `No moves yet: play one, or ${!group ? 'let them' : atBoard ? `let ${atBoard}` : 'tap a name'}.`
+  const strip = (className: string) => <MoveStrip board={board} onGo={live.step} empty={none} className={className} />
   return (
     <PaperCard className={className}>
       <div className="p-3">

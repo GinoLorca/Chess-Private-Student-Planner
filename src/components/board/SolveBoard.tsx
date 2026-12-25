@@ -67,7 +67,8 @@ export function SolveStatus({
           Solved
         </span>
       )}
-      <p className="min-w-[8rem] flex-1 font-mono text-[15px] leading-snug font-semibold text-ink-2">
+      {/* (Never translated: a browser that does it puts its own text in place of React's, and the first move would stay the only one.) */}
+      <p translate="no" className="min-w-[8rem] flex-1 font-mono text-[15px] leading-snug font-semibold text-ink-2">
         {steps
           .slice(1, step + 1)
           .map((s) => `${label(s.index)} ${s.san}`)

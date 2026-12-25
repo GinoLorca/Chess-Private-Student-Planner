@@ -110,7 +110,7 @@ function Door({
           <>
             <Title>{name} is already here.</Title>
             <p className="mt-1.5 text-[17px] text-ink">Is that you on another screen?</p>
-            <div className="mt-4 grid grid-cols-2 gap-2">
+            <div className="mt-4 grid grid-cols-[auto_1fr] gap-2">
               <Big onClick={() => enter(name)}>Yes, that’s me</Big>
               <Button
                 size="lg"
@@ -171,7 +171,7 @@ function Door({
         <div role="status" className="mx-auto mt-3 flex w-full max-w-sm items-center gap-3 rounded-xl border border-line bg-surface px-4 py-2.5 text-[14px] leading-snug text-ink-2 shadow-card">
           <Light tone={trouble.tone} className={clsx('h-3 w-3 shrink-0 rounded-full', trouble.tone === 'wait' && 'animate-pulse')} />
           <p>
-            <span className="font-semibold text-ink">{trouble.text}</span> {trouble.more}
+            <span className="font-semibold text-ink">{trouble.text}</span> <span>{trouble.more}</span>
           </p>
           {view.closed && (
             <Button variant="primary" className="ml-auto" onClick={visit.join}>
@@ -258,9 +258,9 @@ function Lesson({ visit, view, board, group, onBroken, asleep, onName }: Omit<Pr
       className={clsx(
         // As in a one-to-one lesson (LiveStudentPage): the board as wide as it goes, no zooming with two fingers.
         'flex min-h-svh touch-pan-y flex-col items-center gap-x-4 gap-y-2.5 pt-[max(0.5rem,env(safe-area-inset-top))] pr-[max(0.5rem,env(safe-area-inset-right))] pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))]',
-        'landscape:grid landscape:grid-cols-[min(calc(100svh-1rem),calc(100vw-17.5rem))_15.5rem] landscape:grid-rows-[auto_1fr] landscape:content-start landscape:items-start landscape:justify-center',
+        'side:grid side:grid-cols-[min(calc(100svh-1rem),calc(100vw-17.5rem))_15.5rem] side:grid-rows-[auto_1fr] side:content-start side:items-start side:justify-center',
       )}
-      style={{ '--board': 'min(calc(100vw - 1rem), calc(100svh - 13.5rem))' } as CSSProperties}
+      style={{ '--board': 'min(calc(100vw - 1rem), max(15rem, calc(100svh - 13.5rem)))' } as CSSProperties}
     >
       <Strip words={words}>
         {view.closed && !over && (
@@ -271,7 +271,7 @@ function Lesson({ visit, view, board, group, onBroken, asleep, onName }: Omit<Pr
       </Strip>
 
       {/* (On a phone on its side the reasons scroll past it.) */}
-      <div className="w-(--board) landscape:sticky landscape:top-[max(0.5rem,env(safe-area-inset-top))] landscape:col-start-1 landscape:row-span-2 landscape:row-start-1 landscape:w-full">
+      <div className="w-(--board) side:sticky side:top-[max(0.5rem,env(safe-area-inset-top))] side:col-start-1 side:row-span-2 side:row-start-1 side:w-full">
         <SharedBoard
           board={shown}
           who="student"
@@ -289,7 +289,7 @@ function Lesson({ visit, view, board, group, onBroken, asleep, onName }: Omit<Pr
       </div>
 
       {/* From "Send my move" until the answer is shown nothing moves under a child's finger, and a half-written word survives: the reasons keep their place, here and on the screen. */}
-      <div className="w-[max(20rem,var(--board))] max-w-full space-y-2.5 landscape:col-start-2 landscape:w-full">
+      <div className="w-[max(20rem,var(--board))] max-w-full space-y-2.5 side:col-start-2 side:w-full">
         {asked && choosing && <Line>{moved ? 'Play another move, or keep the one you had.' : 'Play one move. Only your coach sees it for now.'}</Line>}
         {asked && choosing && moved && (
           <Big
@@ -298,7 +298,7 @@ function Lesson({ visit, view, board, group, onBroken, asleep, onName }: Omit<Pr
               if (keeps) visit.done()
             })}
           >
-            Keep {move}
+            {`Keep ${move}`}
           </Big>
         )}
         {asked && !choosing && (sent ? <Sent isIn={isIn || !late} /> : <Big onClick={visit.done}>{keeps ? `Keep ${move}` : 'Send my move'}</Big>)}
@@ -364,7 +364,7 @@ function Strip({ words, children }: { words: ChildWords; children?: ReactNode })
     <div
       className={clsx(
         'sticky top-[env(safe-area-inset-top)] z-10 flex min-h-[3.875rem] w-[max(20rem,var(--board))] max-w-full items-center gap-3 rounded-xl border px-4 py-2 shadow-card transition-colors',
-        'landscape:static landscape:col-start-2 landscape:min-h-[5.25rem] landscape:w-full',
+        'side:static side:col-start-2 side:min-h-[5.25rem] side:w-full',
         filled ? 'border-accent bg-accent text-accent-ink' : 'border-line bg-surface text-ink',
       )}
     >
@@ -391,16 +391,11 @@ const Line = ({ children }: { children: ReactNode }) => (
   </p>
 )
 
-/** Where "Send my move" was: a second tap there does nothing. */
+/** Where "Send my move" was: a second tap there does nothing. (Words that change have an element of their own, here and everywhere on this page: a browser that translates it puts its own text in place of React's.) */
 const Sent = ({ isIn }: { isIn: boolean }) => (
   <p className="flex h-13 items-center justify-center gap-2 rounded-xl border border-accent/30 bg-accent-soft text-[17px] font-bold text-accent-strong">
-    {isIn ? (
-      <>
-        <Check size={20} /> Sent
-      </>
-    ) : (
-      'On its way…'
-    )}
+    {isIn && <Check size={20} />}
+    <span>{isIn ? 'Sent' : 'On its way…'}</span>
   </p>
 )
 

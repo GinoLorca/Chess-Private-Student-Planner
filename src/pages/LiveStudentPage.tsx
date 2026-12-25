@@ -170,11 +170,11 @@ function Lesson({ visit, view, board }: { visit: Visit; view: VisitView; board: 
         // No zooming with two fingers: the board can't be pinched, so a page zoomed in beside it couldn't be put back.
         'grid min-h-svh touch-pan-y grid-cols-[minmax(0,max(20rem,var(--board)))] content-start justify-center gap-x-4 gap-y-2.5 pt-[max(0.5rem,env(safe-area-inset-top))] pr-[max(0.5rem,env(safe-area-inset-right))] pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))]',
         // On its side: the board takes the height, the rest goes beside it.
-        'landscape:grid-cols-[min(calc(100svh-1rem),calc(100vw-17.5rem))_15.5rem] landscape:grid-rows-[auto_1fr]',
+        'side:grid-cols-[min(calc(100svh-1rem),calc(100vw-17.5rem))_15.5rem] side:grid-rows-[auto_1fr]',
       )}
-      style={{ '--board': 'min(calc(100vw - 1rem), calc(100svh - 13.5rem))' } as React.CSSProperties}
+      style={{ '--board': 'min(calc(100vw - 1rem), max(15rem, calc(100svh - 13.5rem)))' } as React.CSSProperties}
     >
-      <div className="flex min-h-[3.75rem] items-center gap-3 rounded-xl border border-line bg-surface px-4 py-2 shadow-card landscape:col-start-2">
+      <div className="flex min-h-[3.75rem] items-center gap-3 rounded-xl border border-line bg-surface px-4 py-2 shadow-card side:col-start-2">
         <Light tone={words.tone} className={clsx('h-3 w-3 shrink-0 rounded-full', words.tone === 'wait' && 'animate-pulse')} />
         <p role="status" className="min-w-0 leading-snug text-ink">
           <span className="block text-[18px] font-bold">{words.text}</span>
@@ -187,7 +187,7 @@ function Lesson({ visit, view, board }: { visit: Visit; view: VisitView; board: 
         )}
       </div>
 
-      <div className="w-(--board) justify-self-center landscape:col-start-1 landscape:row-span-2 landscape:row-start-1 landscape:w-full">
+      <div className="w-(--board) justify-self-center side:col-start-1 side:row-span-2 side:row-start-1 side:w-full">
         <SharedBoard
           board={board}
           who="student"
@@ -202,7 +202,7 @@ function Lesson({ visit, view, board }: { visit: Visit; view: VisitView; board: 
         />
       </div>
 
-      <div className="space-y-2.5 landscape:col-start-2">
+      <div className="space-y-2.5 side:col-start-2">
         {(!over || board.sans.length > 0) && (
           <div className="rounded-xl border border-line bg-surface px-2 py-1 shadow-card">
             <MoveStrip

@@ -348,16 +348,18 @@ show the answer: those two are a tap on the screen.
 While a question is open you can look at the answer or another position: **Just me**, Next, Previous
 and the dots are then your own look, and the question goes on. *Send #5 to the group* ends it.
 
-**When something drops.** A child who loses the connection, reloads the page or goes to Zoom comes back
-to the same line, with their move still there and nothing to type. Nobody waits for them: after a
-minute at most they aren't counted any more. A move played without internet arrives when it's back. Your own
-device can reload in the middle of a question, or another one can **take over**: the moves come in
-again by themselves. Someone who joins late needs the link again: tap the light, copy, paste.
+**When something drops.** A child who loses the connection, reloads the page, goes to Zoom or taps the
+link in the chat once more comes back to the same line, with their move still there and nothing to
+type. Nobody waits for them: after a minute at most they aren't counted any more. A move played
+without internet arrives when it's back. When it's your own connection that drops, their lines turn
+grey and the count stays as it was. Your own device can reload in the middle of a question, or another
+one can **take over**: the moves come in again by themselves. Someone who joins late needs the link
+again: tap the light, copy, paste.
 
 **What is sent and kept.** Names, moves and words are on your device until you press End, and nowhere
-on a server. Each child's own first name stays on their device for the next lesson. The other children
-read a first name and a move only when you go to that child, never what they wrote and never who is
-missing.
+on a server. Each child's own first name stays on their device for the next lesson, and their own move
+until this one is over. The other children read a first name and a move only when you go to that child,
+never what they wrote and never who is missing.
 
 **Good to know.**
 

@@ -189,7 +189,7 @@ function Solve({ share }: { share: NonNullable<ReturnType<typeof decodeSolve>> }
             <h1 className="min-w-0 text-[22px] leading-tight font-bold text-ink">{prompt}</h1>
             <span className="flex shrink-0 items-center gap-1.5 text-[12.5px] font-semibold text-ink-3" title={live ? 'Your coach can see your moves' : 'Connecting…'}>
               <span className={live ? 'h-2.5 w-2.5 rounded-full bg-[#2e9b4e]' : 'h-2.5 w-2.5 rounded-full bg-ink-3/50'} />
-              {live ? 'Live' : '…'}
+              <span>{live ? 'Live' : '…'}</span>
             </span>
           </div>
           <div className="rounded-xl border border-line bg-surface px-4 py-2.5 shadow-card">

@@ -42,11 +42,11 @@ export function MoveStrip({
       className={clsx(
         // (Safari would let two fingers in here zoom the page, whatever the page itself says.)
         'relative flex h-9 touch-pan-x touch-pan-y items-center gap-0.5 overflow-x-auto [scrollbar-width:none]',
-        beside && 'landscape:h-auto landscape:max-h-[38svh] landscape:min-h-9 landscape:flex-wrap landscape:overflow-y-auto',
+        beside && 'side:h-auto side:max-h-[38svh] side:min-h-9 side:flex-wrap side:overflow-y-auto',
         className,
       )}
     >
-      {moves.length === 0 && <span className={clsx('truncate px-1 text-[14px] text-ink-2', beside && 'landscape:whitespace-normal')}>{empty}</span>}
+      {moves.length === 0 && <span className={clsx('truncate px-1 text-[14px] text-ink-2', beside && 'side:whitespace-normal')}>{empty}</span>}
       {moves.map((m, i) => {
         // "1." before White's moves, "1..." before Black's only when it comes first.
         const number = m.color === 'w' || i === 0 ? m.label.slice(0, m.label.length - m.san.length) : ''
@@ -58,12 +58,13 @@ export function MoveStrip({
         )
         const here = i + 1 === board.at
         const look = clsx(chip, here ? 'bg-accent text-accent-ink' : i + 1 > board.at ? 'text-ink-2' : 'text-ink')
+        // (Never translated: a browser that does it puts its own text in place of React's, and the strip would go on showing an old move.)
         return onGo ? (
-          <button key={i} type="button" aria-current={here ? 'step' : undefined} onClick={() => onGo(i + 1)} className={clsx(look, !here && 'hover:bg-surface-2')}>
+          <button key={i} type="button" translate="no" aria-current={here ? 'step' : undefined} onClick={() => onGo(i + 1)} className={clsx(look, !here && 'hover:bg-surface-2')}>
             {text}
           </button>
         ) : (
-          <span key={i} aria-current={here ? 'step' : undefined} className={look}>
+          <span key={i} translate="no" aria-current={here ? 'step' : undefined} className={look}>
             {text}
           </span>
         )

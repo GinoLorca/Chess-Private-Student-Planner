@@ -1,6 +1,6 @@
 import type { SolveLook } from '../shareSolve.ts'
 import { isAt, marksAt, placeOf, playMove, withMarks, type LiveBoard, type Marks, type Place } from './board.ts'
-import { cleanName, cleanWhy, seatOf, type RoundPart, type Said, type Seat } from './group.ts'
+import { cleanName, cleanWhy, seatOf, type ChildPart, type RoundPart, type Said, type Seat } from './group.ts'
 import { ANSWER_AFTER, DEAF_AFTER, GONE_AFTER, STALE_AFTER } from './host.ts'
 import { GROUP_VERSION, VERSION, applyAct, compareClaims, compareStates, type Act, type Heard, type HelloMsg, type Msg, type StateMsg } from './protocol.ts'
 
@@ -389,6 +389,22 @@ export function createGuest({ me, own = false, before = null, now, send, onChang
       hello()
       refresh()
       return true
+    },
+    /**
+     * What this device knows of its child from another page: the link tapped
+     * again in the chat opens a new one each time, and it goes on where the
+     * last one was. Only within the same lesson (settleGroup).
+     */
+    recall: ({ lesson, name, answer }: ChildPart) => {
+      const seat = seatOf(name)
+      if ((state && !state.group) || (who && (who.lesson !== lesson || who.seat !== seat))) return
+      const newer = answer !== null && answer.k > (mine?.k ?? 0)
+      if (who && !newer) return
+      who ??= { lesson, name, seat }
+      if (newer) mine = answer
+      settleGroup()
+      if (state) speak()
+      refresh()
     },
     /** Their move for the open question, on their own board; it takes the place of the last one. */
     answer: (san: string) => {

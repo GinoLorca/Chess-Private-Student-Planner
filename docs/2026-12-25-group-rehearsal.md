@@ -2,7 +2,7 @@
 
 About 30 minutes, once, before the first group lesson. The rehearsal for lessons with one student (`2026-12-25-zoom-rehearsal.md`) comes first: what it checks isn't repeated here.
 
-**You need** the iPad or Mac you'll teach from, and two devices to be the children: a phone, and a tablet or a computer, both on a Zoom call with you. For more children open the link in more tabs on the computer, each with a name of its own.
+**You need** the iPad or Mac you'll teach from, and two devices to be the children: a phone, and a tablet or a computer, both on a Zoom call with you. For more children open the link in more tabs on the computer, each with a name of its own. (If a tab comes up as the child before, press *Not Mia?* under the board there.)
 
 **First**, on the device you'll teach from: Lesson Desk → Settings → About → **Check for updates**. Then pick a lesson in a Teach folder with at least three positions that have an answer. (**Send to Teach** puts a student's position there.)
 
@@ -35,7 +35,7 @@ Do 15 to 20 while a question is open.
 |---|---|---|
 | 15 | Phone: go to Zoom for 10 seconds and come back | *in another app* on your card, then the green light again. Mia still has the question |
 | 16 | Phone: airplane mode, play a move, airplane mode off after 30 seconds | *lost connection*, then Mia's move on your card |
-| 17 | Phone: reload the page | Still Mia, with the same move and nothing to type |
+| 17 | Phone: reload the page. Then tap the link in the Zoom chat once more | Still Mia both times, with the same move and nothing to type |
 | 18 | You: Zoom over the whole screen for a minute. Leo, meanwhile: change the move | Leo: *Your coach is looking at Zoom. Keep going.* (If you teach from a Mac, Leo may notice nothing.) When you're back, you have the new move |
 | 19 | You: close Lesson Desk completely and open it again | The strip across the top, **Back to the board**: the question is still open, with everyone's move |
 | 20 | You, on another device of yours: any lesson in a Teach folder → **Coach view** → **Go live** → **A group** → **Take over** | The same board and the same question there. The moves come in again by themselves |

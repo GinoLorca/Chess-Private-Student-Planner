@@ -1,4 +1,6 @@
 @import 'tailwindcss';
+/* A student's page on its side: the board on the left, the rest beside it. Only where that leaves the board 15rem at least: a phone that shares its screen with Zoom is often wider than it's tall, too. */
+@custom-variant side (@media (orientation: landscape) and (min-width: 32.5rem));
 @import './skins.arcade.css';
 @import './skins.css';
 

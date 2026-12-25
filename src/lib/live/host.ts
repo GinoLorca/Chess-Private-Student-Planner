@@ -50,10 +50,12 @@ const TELL_THE_END = 10 * 60_000
 
 // In a group everything said goes to everyone, so everyone says less: the
 // pages speak every four seconds, and what they say is answered together.
-/** Nothing heard from a child's page for this long: it isn't there. */
-const CHILD_GONE_AFTER = 12_000
+/** Nothing heard from a child's page for this long: it isn't there. (Long enough for this device to notice first when it's its own line that's dead: wire.ts, SILENT.) */
+const CHILD_GONE_AFTER = 16_000
 /** A child in another app is waited for this long. */
 const WAIT_FOR = 60_000
+/** Nothing happened on this device for this long: it was asleep (as in wire.ts). */
+const SLEPT = 8000
 /** Several who need an answer get one between them, this often at most. */
 const TOGETHER = 500
 
@@ -265,13 +267,18 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
   let toldGroup = ''
 
   const shown = () => aside ?? board
-  const hears = (p: Page) => since(p.heard) < (group ? CHILD_GONE_AFTER : GONE_AFTER)
+  /** With a group: the last word that came in before this device's own line went down. Nobody can be heard since, so nothing is known of them: they stay as they were. */
+  let cut: number | null = null
+  let awakeAt = now()
+  /** Time gone since `t` in what's heard of a page. */
+  const quietFor = (t: number) => (cut === null ? since(t) : Math.max(0, cut - t))
+  const hears = (p: Page) => quietFor(p.heard) < (group ? CHILD_GONE_AFTER : GONE_AFTER)
   // (In a group a page back from a break says only seconds later that it hears again.)
-  const isHere = (p: Page) => hears(p) && !(p.deaf !== null && since(p.deaf) > DEAF_AFTER * (group ? 2 : 1))
+  const isHere = (p: Page) => hears(p) && !(p.deaf !== null && quietFor(p.deaf) > DEAF_AFTER * (group ? 2 : 1))
   const inFront = (p: Page) => isHere(p) && !p.away
   const somePage = (test: (p: Page) => boolean) => [...pages.values()].some(test)
   /** The children worth waiting for: here, or in another app for less than a minute. */
-  const present = () => new Set([...pages.values()].flatMap((p) => (p.seat !== null && (inFront(p) || (p.awayAt !== null && since(p.awayAt) < WAIT_FOR)) ? p.seat : [])))
+  const present = () => new Set([...pages.values()].flatMap((p) => (p.seat !== null && (inFront(p) || (p.awayAt !== null && quietFor(p.awayAt) < WAIT_FOR)) ? p.seat : [])))
   /** The rows nobody else can have now. A device that has only just started, or is back from a break, can't tell who has gone: then that's all of them. */
   const taken = () => (phase === 'live' && joined && !mute && since(speaksSince) > CHILD_GONE_AFTER ? present() : new Set(group?.children.map((c) => c.seat)))
 
@@ -624,6 +631,7 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
   // ---------- What the app calls ----------
 
   function receive(m: Heard) {
+    noticeSleep()
     if (m.t === 'state') onState(m)
     else if (m.t === 'hello') onHello(m)
     else if (m.t === 'acts') onActs(m)
@@ -637,11 +645,16 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
 
   /** The connection came up or went down. */
   function wire(on: boolean) {
+    noticeSleep()
     if (on === joined) return
     joined = on
-    if (!on) sure = false
-    else {
+    if (!on) {
+      sure = false
+      if (group && pages.size) cut = Math.max(...[...pages.values()].map((p) => p.heard))
+    } else {
       joinedAt = now()
+      if (cut !== null) excuse(since(cut))
+      cut = null
       if (phase === 'live') mute = true
       if (phase === 'ended') say()
       else ask()
@@ -649,8 +662,26 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
     refresh()
   }
 
+  /** The time this device couldn't hear anyone doesn't count: whoever was here before has the usual while to be heard again. */
+  function excuse(gone: number) {
+    if (gone === Infinity) return
+    for (const p of pages.values()) {
+      p.heard += gone
+      if (p.deaf !== null) p.deaf += gone
+      if (p.awayAt !== null) p.awayAt += gone
+    }
+  }
+
+  /** First on anything that happens: was this device asleep until now? */
+  function noticeSleep() {
+    const slept = since(awakeAt)
+    awakeAt = now()
+    if (group && cut === null && slept > SLEPT) excuse(slept)
+  }
+
   /** A couple of times a second. */
   function tick() {
+    noticeSleep()
     if (joined) {
       if (phase === 'starting' || (phase === 'live' && mute) || taking !== null) {
         const patience = phase === 'starting' ? (start.patience ?? 0) : 0
@@ -851,6 +882,7 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
     const all = [...pages.values()]
     const strangers = all.filter((p) => !p.own && p.seat === null && inFront(p))
     const lightOf = (theirs: Page[]): ChildView['light'] => {
+      if (!joined) return 'wait'
       if (theirs.some(inFront)) return 'here'
       if (theirs.at(-1)?.away) return 'away'
       return !theirs.length && (phase === 'starting' || since(speaksSince) < 2 * BEAT) ? 'wait' : 'lost'
@@ -862,7 +894,7 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
       children: group.children.flatMap((c) => {
         const theirs = all.filter((p) => p.seat === c.seat)
         const light = lightOf(theirs)
-        return c.name ? { ...c, light, lately: light !== 'here' && since(wentAt(theirs)) < WAIT_FOR, screens: theirs.filter(inFront).length } : []
+        return c.name ? { ...c, light, lately: light !== 'here' && quietFor(wentAt(theirs)) < WAIT_FOR, screens: theirs.filter(inFront).length } : []
       }),
       // (A page that has only passed the board on, to a device starting up, hasn't said yet whose it is.)
       joining: strangers.filter((p) => p.n > 0 && p.name === null).length,

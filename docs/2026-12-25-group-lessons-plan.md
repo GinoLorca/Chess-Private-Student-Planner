@@ -24,6 +24,7 @@ On the coach's screen:
 - “1 is joining”, not “1 is typing a name”: a child who has been here before only has “I’m in!” to press.
 - Once a move has been played on the board, the button says whose move it asks for now: “Ask for White’s move”.
 - What a child has drawn on the board is gone when the next question starts: it would be a hint for the others. The coach's own arrows stay.
+- When the coach's own connection is down, the children's rows turn grey and the count stays as it was. It says nothing about them. (A child is gone after 16 seconds of silence, not 12: by then the coach's device knows whether it's its own line that's dead.)
 - When the coach's device has died in the middle of a lesson, “Go live” on another one offers “Take over”, with everyone's name, the question and the moves. Only when nobody has that lesson any more, or the coach ended it on this very device, does a new one start.
 
 On the children's screens:
@@ -34,6 +35,9 @@ On the children's screens:
 - Names get their capital, and lose what can't be seen (an emoji leaves something behind). Written differently on two devices (“Zoë”, “zoe”), a name is shown as the last one wrote it. “Is that you on another screen?” is asked also when that child has gone meanwhile: the page can't tell.
 - Once the coach has played on from the question's position it says “Watch the board.”, also when they step back to it.
 - The coach's own look can go on without a name: “just look on”.
+- The link tapped again in the Zoom chat, in the same lesson: the new page goes straight on, with the name, the move and the words. The door is only for the next lesson.
+- In a small window that's wider than tall (a phone that shares its screen with Zoom) the page stays in one column, with a board of 240 pixels at least. A one-to-one lesson does the same now.
+- A browser that translates the page may do so: the moves keep their notation.
 - A page left open after the lesson falls silent instead of hanging up, and is there again by itself when the next lesson starts. (After three hours with nobody there it does hang up, as in a one-to-one lesson, until someone looks at it.)
 
 Known limits, besides the one at the end of the rules:
@@ -379,7 +383,7 @@ Not tried: `first` in point 4, the kept copies, hanging up, every screen, the re
 
 16. AS BUILT, where it differs from the points above
 Messages. The group part has `seats` for `here`, and `full`. A round also has `go` (1, one more with every “Ask again”); an answer's `sent` is the go it was sent in, 0 for not yet. The hello's part is nested as `child`. Ids and answer numbers from more than two years ahead are refused, as a claim's are.
-Rows. For 12 s after the coach's device has started, taken over or come back from a break nobody's row is given away: it can't tell yet who has gone. The spelling of a name follows the last hello.
+Rows. A page is gone after 16 s without a word: longer than the coach's own line needs to notice that it's dead (12 s, wire.ts). The time that line was down, or the device asleep, doesn't count. For as long after the coach's device has started, taken over or come back from a break nobody's row is given away: it can't tell yet who has gone. The spelling of a name follows the last hello.
 Take-over. `held` is what the device before had, by number: said again after the answer is out, it's no late move. The move that's up comes from the state.
 Late. After the answer is out a move that only then arrives counts as no move, on whichever device.
 Pace. A page doesn't hang up sooner than today: after the end it says nothing; with no sign of the coach for a quarter of an hour (an hour, if they were behind Zoom) it says one hello a minute. While the coach's device doesn't answer it repeats its answer every 4 s instead of every second.

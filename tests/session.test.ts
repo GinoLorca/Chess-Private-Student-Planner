@@ -467,6 +467,17 @@ test('a group lesson, as the app runs it', { concurrency: true }, async (t) => {
     assert(mia.done())
     await until('Mia’s move is in', () => live.view()?.group?.sent === 1 && mineOf(mia).isIn, 2000)
 
+    // The link tapped again in the chat: a page of its own, in another tab of the same phone.
+    const twice = childPage(room, phone, storage())
+    await until('Mia goes on there', () => twice.view().group !== null, SOON)
+    assert.deepEqual([mineOf(twice).who?.name, mineOf(twice).move, mineOf(twice).why, mineOf(twice).sent, mineOf(twice).isIn], ['Mia', 'e4', 'It takes the middle', true, true])
+    goneSince(lines.length - 1)
+    // On a device of the coach's every tab is another child, to try things out.
+    const look = createVisit(null, room, true, { device: () => phone, tab: storage })
+    await until('the coach’s own look', () => look.view().group !== null, SOON)
+    assert.equal(look.view().group?.who, null)
+    goneSince(lines.length - 1)
+
     // Both pages gone from one moment to the next.
     goneSince(miaLine)
     mia = childPage(room, phone, phoneTab)
@@ -620,7 +631,7 @@ test('a group lesson, as the app runs it', { concurrency: true }, async (t) => {
     live.end()
   })
 
-  await t.test('what a page finds in its tab is checked', async () => {
+  await t.test('what a page finds in its tab, or on its device, is checked', async () => {
     const room = newRoom()
     const [device, tab] = [storage(), storage()]
     const live = app(storage())
@@ -635,7 +646,7 @@ test('a group lesson, as the app runs it', { concurrency: true }, async (t) => {
       const store = storage()
       store.map.set('live-visit', typeof x === 'string' ? x : JSON.stringify(x))
       const n = lines.length
-      const page = childPage(where, device, store)
+      const page = childPage(where, storage(), store)
       goneSince(n)
       return page.view().group?.who?.name
     }
@@ -645,6 +656,16 @@ test('a group lesson, as the app runs it', { concurrency: true }, async (t) => {
     for (const who of [null, 7, { lesson: 'x', name: '<b>' }, { lesson: '', name: 'Ben' }, { lesson: 'someotherlesson', name: 'Ben' }]) assert.equal(again({ ...good, who }), undefined, JSON.stringify(who))
     device.map.set('live-name', '<img>')
     assert.equal(childPage(newRoom(), device).knownName(), null)
+
+    const child = JSON.parse(device.map.get('live-child')!) as Record<string, unknown>
+    const knows = (x: unknown) => {
+      const store = storage()
+      store.map.set('live-child', typeof x === 'string' ? x : JSON.stringify(x))
+      return childPage(room, store)
+    }
+    const pages = [child, '{', 'null', '7', '[]', { ...child, name: '<b>' }, { ...child, name: undefined }, { ...child, lesson: 'a b' }, { ...child, lesson: 'someotherlesson' }, { ...child, answer: { round: 1 } }, { ...child, answer: 'e4' }].map(knows)
+    await until('all of them there', () => pages.every((p) => p.view().group !== null), SOON)
+    assert.deepEqual(pages.map((p) => p.view().group?.who?.name), ['Ben', ...pages.slice(1).map(() => undefined)])
     live.end()
   })
 })

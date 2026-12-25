@@ -1008,7 +1008,7 @@ test('another name while at the board, with a second screen open: the pieces go 
   together(coach, ...pages, phone)
 })
 
-test('who is waited for: a page in the background for a minute, one that’s gone for twelve seconds', () => {
+test('who is waited for: a page in the background for a minute, one that’s gone for sixteen seconds', () => {
   const { world, host, pages, g, row } = lesson()
   const [mia, leo, zoe, ben, ava] = pages
   host.ask()
@@ -1021,9 +1021,9 @@ test('who is waited for: a page in the background for a minute, one that’s gon
   zoe.guest.away(true)
   world.run(7000)
   assert.deepEqual([row('Ben').light, row('Ava').light, row('Zoe').light, g().of], ['away', 'here', 'away', 5])
-  world.run(6000)
+  world.run(10_000)
   assert.deepEqual([row('Ava').light, row('Ava').screens, g().of, my(mia).round?.of], ['lost', 0, 4, 4])
-  world.run(44_000)
+  world.run(40_000)
   assert.deepEqual([row('Zoe').light, g().of], ['away', 4], 'for a whole minute')
   world.run(6000)
   // (A page that was closed said it was out of sight, and nothing after that: the two can't be told apart.)
@@ -1060,7 +1060,7 @@ test('a ninth child watches, and gets a row once one is free', () => {
   world.run(2000)
   assert.deepEqual([my(kim).isIn, g().round?.answers], [false, {}])
   pages[3].drop()
-  world.run(15_000)
+  world.run(18_000)
   assert.deepEqual([names(g())[3], g().watching, my(kim).full, my(kim).isIn], ['Kim', 0, false, true])
   assert.deepEqual(g().round?.answers[seatOf('Kim')].moves, ['d3'])
   pages[3].connect()
@@ -1180,7 +1180,7 @@ test('the child’s page loads again: name, move and words are still there', () 
   world.run(1000)
   assert.deepEqual([my(mia).elsewhere, my(mia).move, said('Mia')?.moves], [true, null, ['Qxf7#']])
   together(coach, ...pages)
-  world.run(12_000)
+  world.run(17_000)
   assert.equal(row('Mia').screens, 1)
 })
 
@@ -1250,7 +1250,7 @@ test('a child who leaves with a move they hadn’t sent holds nobody up', () => 
   world.run(1000)
   assert.deepEqual([g().sent, g().of], [2, 3])
   zoe.drop()
-  world.run(14_000)
+  world.run(17_000)
   assert.deepEqual([g().sent, g().of], [2, 2])
   // It still counts when time's up.
   host.stop()
@@ -1265,14 +1265,14 @@ test('back after a break: here, and it stays that way', () => {
     world.run(ms, lights(coach, 'Mia', seen))
     pages[0].connect()
     world.run(20_000, lights(coach, 'Mia', seen))
-    assert.deepEqual(seen, ms < 12_000 ? ['here'] : ['here', 'lost', 'here'], `after ${ms / 1000} seconds`)
+    assert.deepEqual(seen, ms < 16_000 ? ['here'] : ['here', 'lost', 'here'], `after ${ms / 1000} seconds`)
   }
   // Even when one of the first words between the two gets lost.
   for (let nth = 1; nth <= 5; nth++) {
     const { world, coach, pages } = lesson(['Mia', 'Leo'], nth)
     const seen: string[] = []
     pages[0].drop()
-    world.run(15_000, lights(coach, 'Mia', seen))
+    world.run(17_000, lights(coach, 'Mia', seen))
     let said = 0
     world.stop = (_, from, to) => (from === pages[0] ? to === coach : from === coach && to === pages[0]) && ++said === nth
     pages[0].connect()
@@ -1305,7 +1305,7 @@ test('nine names: a reload or another device never gives a present child’s row
     mac.sleep()
     const missed: Msg[] = []
     world.stop = (m, _from, to) => to === mac && missed.push(m) > 0
-    world.run(15_000 + seed * 1000)
+    world.run(17_000 + seed * 1000)
     world.stop = null
     mac.awake = true
     mac.host?.wire(false)
@@ -1313,7 +1313,7 @@ test('nine names: a reload or another device never gives a present child’s row
     mac.up = false
     mac.connect()
     mac.host?.away(false)
-    world.run(14_000)
+    world.run(18_000)
     assert.deepEqual([names(mac.view.group as Group), my(kim).full], [eight, true], `back after a break, lesson ${seed}`)
     // One of them does go: then it's Kim's, on the device that took over as well.
     pages[3].drop()
@@ -1607,6 +1607,99 @@ test('the coach’s device has died in the middle of a question: “Go live” o
   together(mac, mia, leo)
 })
 
+test('the coach’s own line is down, or their device asleep: that says nothing about the children, and the count stays', () => {
+  const { world, coach, host, pages, g } = lesson(FIVE)
+  const lights = () => coach.view.group?.children.map((c) => c.light)
+  const all = (light: string) => FIVE.map(() => light)
+  host.ask()
+  world.run(300)
+  for (const p of pages.slice(0, 3)) {
+    p.guest.answer('d3')
+    p.guest.done()
+  }
+  world.run(2000)
+  /** Whatever is heard and said meanwhile, nobody is ever told of fewer. */
+  const steady = () => {
+    assert(!lights()?.includes('lost'), `${lights()}`)
+    assert.deepEqual([coach.view.group?.sent, coach.view.group?.of, coach.view.group?.present], [3, 5, 5])
+    for (const p of pages) assert.deepEqual([my(p).round?.sent, my(p).round?.of], [3, 5], p.name)
+  }
+  steady()
+  coach.drop()
+  world.run(60_000, steady)
+  assert.deepEqual([lights(), coach.view.joined], [all('wait'), false])
+  coach.connect()
+  world.run(20_000, steady)
+  assert.deepEqual(lights(), all('here'))
+  // Ten minutes behind Zoom, with nothing running; the clock may tick once more before the line is seen to be dead.
+  for (const ms of [0, 1000]) {
+    coach.sleep()
+    world.run(600_000)
+    coach.awake = true
+    if (ms) world.run(ms, steady)
+    coach.wake()
+    world.run(20_000, steady)
+    assert.deepEqual(lights(), all('here'))
+  }
+  // Someone who goes for good meanwhile is missed soon after.
+  coach.drop()
+  world.run(5000)
+  pages[4].drop()
+  world.run(30_000, steady)
+  coach.connect()
+  world.run(18_000)
+  assert.deepEqual([lights(), g().sent, g().of], [['here', 'here', 'here', 'here', 'lost'], 3, 4])
+})
+
+test('the link tapped again in the chat: the new page goes on where the last one was', () => {
+  const { world, coach, host, pages, g, said } = lesson(['Mia', 'Leo'])
+  const [mia, leo] = pages
+  const says = (p: Student) => {
+    const { lesson = '', name = '' } = p.guest.save()?.who ?? {}
+    return { lesson, name, answer: p.guest.save()?.mine ?? null }
+  }
+  host.ask()
+  world.run(300)
+  mia.guest.answer('Qxf7')
+  mia.guest.why('mate')
+  mia.guest.done()
+  world.run(1000)
+  const before = said('Mia') ?? null
+  // The first page goes out of sight, as a new one opens in front of it.
+  mia.guest.away(true)
+  const again = new Student(world, 'Mia again')
+  again.guest.recall(says(mia))
+  again.connect()
+  world.run(1000)
+  assert.deepEqual([my(again).who?.name, my(again).move, my(again).why, my(again).sent, my(again).isIn, my(again).elsewhere], ['Mia', 'Qxf7#', 'mate', true, true, false])
+  assert.deepEqual([names(g()), g().joining, g().sent, said('Mia')], [['Mia', 'Leo'], 0, 1, does(before)])
+  assert.deepEqual(coach.view.group?.children.map((c) => [c.light, c.screens]), [['here', 1], ['here', 1]])
+  // She thinks again, on the new page; back on the first one, that's her move there too.
+  again.guest.answer('d3')
+  world.run(1000)
+  mia.guest.recall(says(again))
+  mia.guest.away(false)
+  world.run(1000)
+  assert.deepEqual([my(mia).move, my(mia).isIn, my(mia).elsewhere, said('Mia')?.moves], ['d3', true, false, ['d3']])
+  // An older one, or another child's, changes nothing.
+  mia.guest.recall({ ...says(mia), answer: { round: g().round!.id, ...does(before) } })
+  mia.guest.recall({ ...says(leo), answer: { round: g().round!.id, k: world.t + 5000, moves: ['Nh3'], sent: 1, why: '' } })
+  assert.deepEqual([my(mia).who?.name, my(mia).move], ['Mia', 'd3'])
+
+  // An answer to another question is over with it; and in another lesson the page is at the door.
+  const open = (child: ReturnType<typeof says>) => {
+    const p = new Student(world, 'one more')
+    p.guest.recall(child)
+    p.connect()
+    world.run(1500)
+    return p
+  }
+  assert.deepEqual([my(open({ ...says(mia), answer: { round: 7, k: world.t, moves: ['Nh3'], sent: 1, why: '' } })).move], [null])
+  const old = open({ ...says(mia), lesson: 'lastweek' })
+  assert.deepEqual([my(old).who, my(old).move, g().joining], [null, null, 1])
+  together(coach, mia, leo, again)
+})
+
 test('the coach’s app loaded again dozens of times: what it keeps can be read back', () => {
   const { world, coach } = lesson(['Mia'])
   const leo = page(world, 'Leo')
@@ -1678,7 +1771,7 @@ test('what the coach’s card is told: how many are there, who has only just gon
   leo.guest.oops(null)
   leo.drop()
   zoe.guest.away(true)
-  world.run(14_000)
+  world.run(17_000)
   assert.deepEqual([g().present, g().trouble], [2, null])
   assert.deepEqual([row('Leo').light, row('Leo').lately, row('Zoe').light, row('Zoe').lately], ['lost', true, 'away', true])
   // After a minute it's no news any more, and nobody waits.

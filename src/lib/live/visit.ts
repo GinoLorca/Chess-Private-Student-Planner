@@ -53,6 +53,8 @@ function parseSave(raw: unknown, room: string): GuestSave | null {
 
 /** The first name typed last on this device: for the next group lesson one tap is enough. */
 const NAME = 'live-name'
+/** Until the lesson is over: who the child on this device is in it, and their answer. For the next page of it: the link tapped again in the chat opens a new one each time. */
+const CHILD = 'live-child'
 
 /** `own`: the coach's own look at the page. */
 export function createVisit(server: WireServer | null, room: string, own: boolean, storage: { device: () => Storage; tab: () => Storage } = { device: () => localStorage, tab: () => sessionStorage }) {
@@ -83,9 +85,40 @@ export function createVisit(server: WireServer | null, room: string, own: boolea
   }
   const keepIfNeeded = () => keep(inSight() && !guest.view().group ? null : guest.save())
 
+  // (Not on a device of the coach's: there every tab is a child of its own, to try things out.)
+  /** What this page has put by about its child for the others on this device. */
+  let told = { lesson: '', text: '' }
+  function onDevice() {
+    try {
+      return parseChild(JSON.parse(storage.device().getItem(CHILD) ?? 'null'))
+    } catch {
+      return null
+    }
+  }
+  function tellDevice() {
+    if (own) return
+    const { who, mine } = guest.save() ?? {}
+    try {
+      if (view.phase === 'ended') {
+        if (told.lesson && onDevice()?.lesson === told.lesson) storage.device().removeItem(CHILD)
+      } else if (who && inSight()) {
+        const text = JSON.stringify({ lesson: who.lesson, name: who.name, answer: mine ?? null })
+        if (text !== told.text) storage.device().setItem(CHILD, text)
+        told = { lesson: who.lesson, text }
+      }
+    } catch {
+      // then the next page asks for the name
+    }
+  }
+  function askDevice() {
+    const child = own ? null : onDevice()
+    if (child) guest.recall(child)
+  }
+
   function refresh() {
     view = { ...guest.view(), closed: wire === null }
     if (!inSight() || view.group) keepIfNeeded()
+    if (view.group) tellDevice()
     listeners.forEach((fn) => fn())
   }
 
@@ -101,6 +134,7 @@ export function createVisit(server: WireServer | null, room: string, own: boolea
       stuck: (connect) => void freshStart(server, connect),
     })
     guest.away(!inSight())
+    askDevice()
     keepIfNeeded()
     usedAt = Date.now()
     rest = onTick(() => {
@@ -125,6 +159,7 @@ export function createVisit(server: WireServer | null, room: string, own: boolea
     if (!inSight()) return
     usedAt = Date.now()
     join()
+    askDevice()
   }
   document.addEventListener('visibilitychange', looked)
   window.addEventListener('pageshow', looked)

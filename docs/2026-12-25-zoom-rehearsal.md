@@ -33,6 +33,15 @@ About 30 minutes, once, before the first lesson. It checks the few things that c
 
 If something is different, write down what you did and what both screens said.
 
+## Two more things to try, for the Zoom button
+
+They decide how Zoom gets built into the app (`2026-12-25-zoom-plan.md`).
+
+| | Do this | Write down |
+|---|---|---|
+| A | Student's phone: in the Zoom call with sound, leave the board in front for 10 minutes and keep talking | Do you still hear each other? Back in Zoom, does the camera come on again? |
+| B | Your iPad: tap your own Zoom link, the one you send to others | Does Zoom open, and are you the host? |
+
 ## The day before
 
 - Send the parent the link (**Go live** → **Copy …'s link** → **End**) and ask them to open it once on the device the student will use. *You're in! Waiting for your coach* means that device is fine. If nothing opens, it needs an update, or another device.

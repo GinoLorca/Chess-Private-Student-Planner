@@ -3,7 +3,7 @@ import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { live } from '../lib/live'
 import { useLiveInfo, useLiveView } from '../hooks/useLive'
 import { useDrawMode } from '../hooks/useDrawMode'
-import { useFlip } from '../hooks/useFlip'
+import { useFlipOf } from '../hooks/useFlip'
 import { useClicker } from '../hooks/useClicker'
 import { LinkSheet } from '../components/live/LinkSheet'
 import { firstName } from '../components/live/LiveLight'
@@ -23,8 +23,8 @@ export function LivePage() {
   const info = useLiveInfo()
   const view = useLiveView()
   const [link, setLink] = useState(false)
-  const [flipped, flip] = useFlip()
   const board = view?.board
+  const [flipped, flip] = useFlipOf(board?.id ?? '')
   const [drawing, toggleDrawing] = useDrawMode(board?.id)
   useClicker({
     next: () => board && live.step(board.at + 1),

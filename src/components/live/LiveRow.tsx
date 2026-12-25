@@ -98,7 +98,8 @@ export function LiveRow({
         </>
       ) : (
         <>
-          {goLive}
+          {/* (No room for it beside the light on a phone: there the lesson that's on is ended first.) */}
+          {goLive && <span className="contents max-sm:hidden">{goLive}</span>}
           {onShared && (
             <div role="group" aria-label={`What ${name} sees`} className="flex shrink-0 rounded-xl bg-surface-2 p-0.5">
               <button type="button" aria-pressed={seen} onClick={onShared} className={clsx(half, seen ? 'bg-[#2e7d46] text-white' : 'text-ink')}>

@@ -272,7 +272,7 @@ live* asks who with.
 **Two boards.** The tab above the board says which one you're looking at, and **Shared / Just me**
 in the top bar switches between them.
 
-- *Mia sees this* (green) is the shared board. Either of you plays any legal move, for either side.
+- *Mia sees this* (green; *Mia's board* while she isn't looking) is the shared board. Either of you plays any legal move, for either side.
   The card with it steps back and forward, goes to any move played (tap it), and plays the answer's
   next move when you say so (*Play 2. Ke5 for Mia*). *Undo* takes back whatever was done last, *Start
   over* clears the board. **Next** and **Previous** take Mia along.

@@ -8,7 +8,7 @@ import type { SolveLook } from '../lib/shareSolve'
 import { holdUpdates, updateNow } from '../lib/updates'
 import { useEventSound } from '../analysis/sound'
 import { useDrawMode } from '../hooks/useDrawMode'
-import { useFlip } from '../hooks/useFlip'
+import { useFlipOf } from '../hooks/useFlip'
 import { useWakeLock } from '../hooks/useWakeLock'
 import { PublicVisualsProvider } from '../state/PieceSetContext'
 import { MoveStrip } from '../components/live/MoveStrip'
@@ -216,7 +216,8 @@ function Lobby({ visit, view }: { visit: Visit; view: VisitView }) {
 }
 
 function Lesson({ visit, view, board }: { visit: Visit; view: VisitView; board: LiveBoard }) {
-  const [flipped, flip] = useFlip()
+  // (With another position, or the other colour, it faces their side again.)
+  const [flipped, flip] = useFlipOf(`${board.id}:${board.side}`)
   const [drawing, toggleDrawing] = useDrawMode(board.id)
   const fresh = useFresh(board.id)
   const over = view.phase === 'ended'

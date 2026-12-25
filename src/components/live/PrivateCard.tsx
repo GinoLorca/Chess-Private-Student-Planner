@@ -1,8 +1,8 @@
 import { live } from '../../lib/live'
-import { marksAt, type Marks } from '../../lib/live/board'
+import { marksAt, movesOf, type Marks } from '../../lib/live/board'
 import { livePosition, type LessonPlace } from '../../lib/live/positions'
 import type { Puzzle } from '../../types/domain'
-import { useLiveInfo } from '../../hooks/useLive'
+import { useLiveInfo, useLiveView } from '../../hooks/useLive'
 import { PaperCard } from '../lesson/Folder'
 import { Button } from '../ui/Button'
 import { ChevronLeft } from '../ui/Icons'
@@ -25,10 +25,16 @@ export interface OwnLook {
  */
 export function PrivateCard({ puzzle, place, look, onBack, className }: { puzzle: Puzzle; place: LessonPlace; look: OwnLook; onBack: () => void; className?: string }) {
   const info = useLiveInfo()
+  const view = useLiveView()
   if (!info || info.phase === 'elsewhere') return null
   const name = firstName(info.student.name)
+  const at = info.at?.key === puzzle.id ? info.at : null
+  // Put up from after a move that couldn't be played: the position itself is still to be sent.
+  const later = at !== null && at.step > 0
   // (Changed since it was sent, it's another position again.)
-  const same = info.at?.key === puzzle.id && (info.at.step > 0 || info.at.start === livePosition(place, puzzle).start)
+  const same = at !== null && (later || at.start === livePosition(place, puzzle).start)
+  // What the student plays meanwhile shows here. (Moves tried before they come aren't on theirs.)
+  const last = view && !view.trying && movesOf(view.board)[view.board.at - 1]
   const send = (moves?: string[]) => {
     const position = livePosition(place, puzzle)
     const sent = live.share(position, moves) || live.share(livePosition(place, puzzle, look.step))
@@ -45,7 +51,8 @@ export function PrivateCard({ puzzle, place, look, onBack, className }: { puzzle
     <PaperCard className={className}>
       <div className="space-y-2 p-3">
         <p className="px-1 text-[14px] text-ink-2">
-          Only you see this. {name} has {same ? 'the shared board' : (info.at?.name ?? 'another position')}.
+          Only you see this. {name} has {same ? 'the shared board' : (info.at?.name ?? 'another position')}
+          {last ? `, after ${last.label}` : ''}.
         </p>
         {same ? (
           <Button variant="primary" size="lg" block icon={<ChevronLeft size={18} />} onClick={onBack}>
@@ -67,6 +74,11 @@ export function PrivateCard({ puzzle, place, look, onBack, className }: { puzzle
           {!same && (
             <Button className="flex-1" icon={<ChevronLeft size={18} />} onClick={onBack}>
               Back to {name}’s board
+            </Button>
+          )}
+          {later && (
+            <Button className="flex-1" onClick={() => send()}>
+              Send #{place.position} from the start
             </Button>
           )}
         </div>

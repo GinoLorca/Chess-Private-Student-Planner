@@ -32,7 +32,7 @@ import { CaptureCalcCard } from '../components/lesson/CaptureCalcCard'
 import { useCaptureCalc } from '../hooks/useCaptureCalc'
 import { LevelMarks } from '../components/deconstruct/LevelMarks'
 import { live } from '../lib/live'
-import { fenOf, movesOf } from '../lib/live/board'
+import { fenOf, movesOf, turnOf } from '../lib/live/board'
 import { livePosition, positionId, showLevelOf, type LessonPlace } from '../lib/live/positions'
 import type { LiveInfo, LivePosition } from '../lib/live/session'
 import { useLiveInfo, useLiveView } from '../hooks/useLive'
@@ -42,7 +42,7 @@ import { ThemeSheet } from '../components/live/ThemeSheet'
 import { SharedBoard } from '../components/live/SharedBoard'
 import { SharedCard, answerOn } from '../components/live/SharedCard'
 import { PrivateCard, type OwnLook } from '../components/live/PrivateCard'
-import { firstName } from '../components/live/LiveLight'
+import { firstName, useLiveStatus } from '../components/live/LiveLight'
 import { ActionSheet } from '../components/ui/ActionSheet'
 import { dialogUp } from '../lib/clicker'
 import { ArrowProfileLabel } from '../components/board/ArrowProfileLabel'
@@ -511,13 +511,14 @@ function PuzzleView({
   const shared = onAir?.shared ?? null
   const view = useLiveView()
   const board = view?.board
+  // The tab above the board says so only while the light does.
+  const seen = useLiveStatus()?.tone === 'good'
   const onBoard = shared && board ? answerOn(board, steps, Math.min(shared.step, steps.length - 1)) : null
   if (onBoard && onBoard.at !== step) setStep(onBoard.at)
   const [fingerDraws, toggleFingerDraws] = useDrawMode(board?.id)
-  /** A move of the answer: on the shared board if it has been played there already, else on the coach's own. */
+  /** A move of the answer: always looked at on the coach's own board. */
   const goTo = (to: number) => {
-    if (shared && onBoard && to >= shared.step && to <= onBoard.known) live.step(to - shared.step)
-    else if (shared) live.justMe(true)
+    if (shared) live.justMe(true)
     setStep(to)
   }
   const pick = (t: MentionTarget) => {
@@ -553,7 +554,8 @@ function PuzzleView({
   const current = steps[step]
   const atStart = step === 0
   const list = useMemo(() => pieceList(puzzle.starting_fen), [puzzle.starting_fen])
-  const toMove = puzzle.side_to_move === 'w' ? 'White' : 'Black'
+  const turn = shared && board ? turnOf(board) : null
+  const toMove = (turn?.turn ?? puzzle.side_to_move) === 'w' ? 'White' : 'Black'
 
   // Answer annotations are hints; the student only sees them once revealed.
   // The eye closed = the quiz alone, whatever the step: start position, no arrows, no moves.
@@ -753,10 +755,10 @@ function PuzzleView({
             style={onAir ? { background: shared ? '#2e7d46' : '#8a5a00', color: '#fff' } : { background: color, color: onColor(color).inkSoft }}
           >
             <span className="block h-2 w-2 shrink-0 rounded-[2px]" style={{ background: onAir ? '#fff' : onColor(color).dot }} />
-            <span className="truncate">{onAir ? (shared ? `${student} sees this` : 'Only you see this') : sectionTitle}</span>
+            <span className="truncate">{onAir ? (shared ? (seen ? `${student} sees this` : `${student}’s board`) : 'Only you see this') : sectionTitle}</span>
           </p>
           <div className="wall-plate ml-auto flex min-w-0 flex-wrap items-end justify-end gap-x-3">
-          <Caption className="hidden pb-1 lg:flex" dot={dot} position={position} label={revealed && !notesHidden ? puzzle.label : ''} toMove={toMove} />
+          <Caption className="hidden pb-1 lg:flex" dot={dot} position={position} label={revealed && !notesHidden ? puzzle.label : ''} toMove={turn?.over ? null : toMove} />
           {mode === 'coach' && !onAir && (
             <Link to={analyze} className="shrink-0 pb-1.5 text-[13px] font-medium text-on-bg-2 hover:text-on-bg">
               Analyze
@@ -1131,7 +1133,8 @@ function Caption({
 }: {
   position: number
   label: string
-  toMove: string
+  /** Null when the game is over. */
+  toMove: string | null
   dot?: ReactNode
   className?: string
 }) {
@@ -1141,7 +1144,7 @@ function Caption({
       <p className="min-w-0 flex-1 truncate text-[15px] font-semibold text-on-bg">
         <span className="text-on-bg-2">#{position}</span> <span className="move-name font-display text-[19px]">{label}</span>
       </p>
-      <p className="shrink-0 text-[12px] font-semibold tracking-[0.1em] text-on-bg-2 uppercase">{toMove} to play</p>
+      {toMove && <p className="shrink-0 text-[12px] font-semibold tracking-[0.1em] text-on-bg-2 uppercase">{toMove} to play</p>}
     </div>
   )
 }

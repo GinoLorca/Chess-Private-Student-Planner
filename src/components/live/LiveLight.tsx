@@ -42,11 +42,16 @@ function useSteady(status: Status | null): Status | null {
   return settled ? status : shown
 }
 
-/** The coach's light: whether the student has the board, in a word. */
-export function LiveLight({ className }: { className?: string }) {
+/** How the lesson stands, as the light says it. */
+export function useLiveStatus(): Status | null {
   const info = useLiveInfo()
   const view = useLiveView()
-  const status = useSteady(info && view ? statusOf(info, view) : null)
+  return useSteady(info && view ? statusOf(info, view) : null)
+}
+
+/** The coach's light: whether the student has the board, in a word. */
+export function LiveLight({ className }: { className?: string }) {
+  const status = useLiveStatus()
   if (!status) return null
   return (
     <span role="status" className={clsx('flex min-w-0 items-center gap-2 text-[14px] font-semibold', className)}>

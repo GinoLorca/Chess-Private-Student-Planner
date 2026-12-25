@@ -17,15 +17,9 @@ import { firstName } from './LiveLight'
 
 /** How far the answer has been played on a board that started after `step` of its moves. */
 export function answerOn(board: LiveBoard, steps: LineStep[], step: number) {
-  const answer = steps.slice(step + 1).map((s) => s.san ?? '')
-  const here = followsAnswer(board, answer)
-  return {
-    /** The board stands on the answer, after this many moves of it in all; or left it there. */
-    on: here.on,
-    at: step + here.played,
-    /** How many of its moves are on the board, also those stepped back from. */
-    known: step + followsAnswer(stepTo(board, board.sans.length), answer).played,
-  }
+  const here = followsAnswer(board, steps.slice(step + 1).map((s) => s.san ?? ''))
+  /** The board stands on the answer, after this many moves of it in all; or left it there. */
+  return { on: here.on, at: step + here.played }
 }
 
 /** Why nothing can be played in a position, or null. */
@@ -146,12 +140,20 @@ function AnswerButton({
 }) {
   const { on, at } = answerOn(board, steps, step)
   const next = steps[at + 1]
-  // A press right after it says something else was meant for what it said before (or it's a double tap's second one).
-  const since = useRef(0)
+  const from = stepTo(board, at - step)
+  // The other side's reply is the one to press; the student's own move is theirs to find first.
+  const reply = turnOf(from).turn !== board.side
+  // A press meant for what it said before does nothing: one that began before it changed, or a double tap's second,
+  // now that it has just come up or names the student's own move. (A reply to their move can be pressed at once.)
   const stands = `${board.id}:${at}:${on}`
+  const said = useRef<string | null>(null)
+  const counts = useRef(0)
+  const began = useRef(0)
   useEffect(() => {
-    since.current = performance.now()
-  }, [stands])
+    if (said.current === stands) return
+    counts.current = performance.now() + (said.current === null || !reply ? 700 : 100)
+    said.current = stands
+  }, [stands, reply])
   const block = 'h-12 min-w-0 flex-1 px-3'
   if (!next) {
     return (
@@ -161,16 +163,17 @@ function AnswerButton({
     )
   }
   const move = `${stepLabel(puzzle, next.index)} ${next.san}`
-  const from = stepTo(board, at - step)
   const plays = playMove(from, next.san ?? '') !== null
-  // The other side's reply is the one to press; the student's own move is theirs to find first.
-  const reply = turnOf(from).turn !== board.side
   return (
     <Button
       variant={on && reply ? 'primary' : 'secondary'}
       className={block}
-      onClick={() => {
-        if (performance.now() - since.current < 400) return
+      onPointerDown={() => {
+        began.current = performance.now()
+      }}
+      onClick={(e) => {
+        // (Pressed with a key, there's no pointer: detail is 0.)
+        if ((e.detail ? began.current : performance.now()) < counts.current) return
         // A recorded answer that can't be played out (a move typed for the wrong square): the position after it instead.
         if (!plays) return void live.share(livePosition(place, puzzle, next.index))
         if (!on) live.step(at - step)

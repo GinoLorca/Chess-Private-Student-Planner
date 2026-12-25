@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { fenOf, followsAnswer, isFen, marksAt, movesOf, newBoard, placeOf, playMove, shareFen, stepTo, withMarks, type LiveBoard } from '../src/lib/live/board.ts'
+import { fenOf, followsAnswer, isFen, marksAt, movesOf, newBoard, placeOf, playAlong, playMove, shareFen, stepTo, withMarks, type LiveBoard } from '../src/lib/live/board.ts'
 import type { GuestSave } from '../src/lib/live/guest.ts'
 import type { Host } from '../src/lib/live/host.ts'
 import { parse, type Msg } from '../src/lib/live/protocol.ts'
@@ -97,6 +97,28 @@ test('how far the answer has been played', () => {
   assert.deepEqual(followsAnswer(b, answer), { on: true, played: 0 })
   assert.deepEqual(followsAnswer(playMove(b, 'Qxf7#') as LiveBoard, ['Qxf7']), { on: true, played: 1 })
   assert.deepEqual(followsAnswer(playMove(b, 'Qf5') as LiveBoard, answer), { on: false, played: 0 })
+})
+
+test('a whole line at once is the same as move by move', () => {
+  const roll = dice(11)
+  let played = 0
+  for (let i = 0; i < 300; i++) {
+    let board = position(roll.below(4))
+    for (let n = roll.below(12); n > 0; n--) {
+      board = withMarks(withMarks(board, 'coach', board.at, randomMarks(roll)), 'student', board.at, randomMarks(roll))
+      board = playMove(board, randomMove(roll, board) ?? '') ?? board
+    }
+    // Part of what's there, then maybe something else; now and then a move that can't be played, or written carelessly.
+    let along = stepTo(board, roll.below(board.sans.length + 1))
+    for (let n = roll.below(4); n > 0; n--) along = playMove(along, randomMove(roll, along) ?? '') ?? along
+    const moves = along.sans.slice(0, along.at).map((san) => (roll.chance(0.1) ? san.replace(/[+#]/, '') : san))
+    if (roll.chance(0.1)) moves.push('Ke9')
+    const from = stepTo(board, roll.below(board.sans.length + 1))
+    const slowly = moves.reduce<LiveBoard | null>((on, san) => on && playMove(on, san), stepTo(from, 0))
+    assert.deepEqual(playAlong(from, moves), slowly)
+    if (slowly) played += 1
+  }
+  assert(played > 200)
 })
 
 // ---------- One chessboard ----------
@@ -1068,6 +1090,10 @@ test('nonsense is as if it never came', () => {
   world.run(3000)
   const good = structuredClone(states.find((m) => (m as Msg).t === 'state')) as Record<string, unknown> & { board: Record<string, unknown> }
   assert(parse(good))
+  // A page with no board yet follows nobody.
+  const hello = { v: 1, t: 'hello', me: 'abc', own: false, n: 1, epoch: 0, host: '', over: [], seq: 0, calling: true, away: false, pick: null, oops: null }
+  assert.deepEqual(parse(hello), hello)
+  assert(parse({ ...hello, epoch: 1, host: 'h1' }))
   const bad: unknown[] = [
     null,
     7,
@@ -1078,18 +1104,22 @@ test('nonsense is as if it never came', () => {
     { v: 1, t: 'state' },
     { ...good, epoch: -1 },
     { ...good, epoch: 1e300 },
+    { ...good, epoch: 99_999_999_999_999 },
     { ...good, seq: 'x' },
     { ...good, host: '' },
     { ...good, hears: ['a b'] },
     { ...good, n: undefined },
     { ...good, over: 'abc' },
     { ...good, acks: { a: -1 } },
+    { ...good, acks: { constructor: 1 } },
     { ...good, board: null },
     { ...good, board: { ...good.board, start: '<img src=x>' } },
     { ...good, board: { ...good.board, sans: ['e4', 'e4'] } },
     { ...good, board: { ...good.board, sans: ['e4'], at: 2 } },
     { ...good, board: { ...good.board, marks: { coach: {}, student: { 0: { arrows: [{ startSquare: 'a1', endSquare: 'a2', color: 'red;}' }], highlights: [] } } } } },
     { v: 1, t: 'hello', me: 'a b' },
+    { ...hello, epoch: 1 },
+    { ...hello, host: '', epoch: 1 },
     { v: 1, t: 'who', host: 'abc' },
     { v: 1, t: 'have', me: 'abc', ago: -5, state: good },
     { v: 1, t: 'acts', me: 'abc', list: 'x' },
@@ -1102,6 +1132,39 @@ test('nonsense is as if it never came', () => {
   coach.hear(acts)
   world.run(300)
   assert.deepEqual(coach.view.board.sans, ['e4'])
+  together(coach, student)
+})
+
+test('someone with the link who makes up messages can’t make it useless', () => {
+  const { coach, student, world } = lesson()
+  assert(student.guest.play('d4'))
+  const states: Msg[] = []
+  world.tap = (raw, from) => {
+    if (from === coach) states.push(JSON.parse(raw) as Msg)
+  }
+  world.run(3000)
+  world.tap = null
+  const good = states.at(-1)
+  assert(good?.t === 'state')
+  // The highest number that's let in, and as many page loads as there can be. There's still a way past them.
+  const top = Date.now() + 2 * 366 * 24 * 3600_000 - 1
+  const made = parse({ ...good, host: 'someone', epoch: top, acks: Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`page${i}`, 1])) })
+  assert(made?.t === 'state')
+  for (const d of [coach, student]) d.hear(made)
+  world.run(1000)
+  assert.equal(coach.view.phase, 'elsewhere')
+  coach.host?.takeOver()
+  world.run(5000)
+  assert(coach.host?.play('d5'))
+  world.run(1000)
+  together(coach, student)
+  // And on, after the coach's page has loaded again.
+  coach.reload()
+  world.run(5000)
+  together(coach, student)
+  assert(student.guest.play('Nf3'))
+  world.run(1000)
+  assert.deepEqual(coach.view.board.sans, ['d4', 'd5', 'Nf3'])
   together(coach, student)
 })
 

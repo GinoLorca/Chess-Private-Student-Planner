@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { marksAt, movesOf, newBoard, playMove, stepTo, type LiveBoard } from '../src/lib/live/board.ts'
-import { MAX_CHILDREN, again, ask, call, canAsk, carryOver, cleanName, cleanWhy, countIn, isName, moveOn, newGroup, nextStep, reveal, seatOf, sit, stop, take, tell, type Answer, type Group, type Said } from '../src/lib/live/group.ts'
+import { MAX_CHILDREN, again, ask, call, canAsk, carryOver, cleanName, cleanWhy, countIn, facing, isName, moveOn, newGroup, nextStep, reveal, seatOf, sit, stop, take, tell, type Answer, type Group, type Said } from '../src/lib/live/group.ts'
 import type { GuestSave } from '../src/lib/live/guest.ts'
 import { parse, parseGroup, type HelloMsg, type Msg } from '../src/lib/live/protocol.ts'
 import { Coach, STEP, Student, World, arrow, dice, drawing, position, randomMarks, randomMove, randomSquare } from './world.ts'
@@ -29,6 +29,11 @@ test('a name: cleaned, and the same one however it’s written', () => {
     ['Zoë   B.', 'Zoë B.'],
     ['Mia 🦄✨', 'Mia'],
     ['Mia + Leo', 'Mia + Leo'],
+    // (Some of these leave something behind that doesn't show.)
+    ['Mia ❤️', 'Mia'],
+    ['⭐️Mia⚽️', 'Mia'],
+    ['Mi\u200da', 'Mia'],
+    ['\u3164', ''],
     ['Mary-Jane O’Neil', 'Mary-Jane O’Neil'],
     ['<b>Mia</b>', 'b Mia b'],
     ['小明', '小明'],
@@ -45,7 +50,7 @@ test('a name: cleaned, and the same one however it’s written', () => {
   }
   const roll = dice(3)
   for (let i = 0; i < 3000; i++) {
-    const typed = String.fromCodePoint(...Array.from({ length: roll.below(30) }, () => roll.pick([roll.below(128), roll.below(0x700), roll.below(0xd800), 0x1f600 + roll.below(80), 32, 65 + roll.below(26)])))
+    const typed = String.fromCodePoint(...Array.from({ length: roll.below(30) }, () => roll.pick([roll.below(128), roll.below(0x700), roll.below(0xd800), 0x1f600 + roll.below(80), 32, 65 + roll.below(26), 0x34f, 0x200b + roll.below(5), 0xfe00 + roll.below(16), 0x300 + roll.below(16)])))
     const name = cleanName(typed)
     assert(name === '' || isName(name), JSON.stringify(typed))
     assert.equal(cleanName(name), name)
@@ -153,6 +158,8 @@ test('round the group: what’s on a child’s board counts, sent or not', () =>
   assert.deepEqual(countIn(g, all), { sent: 2, of: 4 })
   // Ben has gone: nobody waits for that. Leo has gone, but has a move.
   assert.deepEqual(countIn(g, seats('Mia', 'Zoe')), { sent: 2, of: 3 })
+  // Zoe goes too, with a move that was never sent: nobody waits for that either.
+  assert.deepEqual(countIn(g, seats('Mia')), { sent: 2, of: 2 })
   // Nothing on the board, no way to call anyone, while it's open.
   assert.equal(call(g, start, seatOf('Mia')), null)
   assert.equal(reveal(g, start, 'Qxf7#'), null)
@@ -222,6 +229,8 @@ test('an answer: only for this question, only when it’s newer, only what can b
   assert.deepEqual(none.round?.answers[seatOf('Mia')].moves, [])
   assert.deepEqual(countIn(none, NOBODY), { sent: 0, of: 0 })
   assert.equal(take(group('Mia'), seatOf('Mia'), { round: 0, k: 1, moves: ['d3'], sent: 0, why: '' }), null)
+  // A message that comes late, from a page whose child has another row by now.
+  assert.equal(take(g, seatOf('Leo'), { round: 5, k: 11, moves: ['Nh3'], sent: 0, why: '' }), null)
 })
 
 test('the next step, in every state, and a different child first with every question', () => {
@@ -286,6 +295,38 @@ test('another position ends the question, and coming back finds it again', () =>
   g = moveOn(there.group, position(1), start)
   assert.equal(g.turn, null)
   assert.deepEqual(does(call(g, start, seatOf('Mia'))).board.sans, ['d3'])
+})
+
+test('“The group plays Black instead” holds all the way round the question', () => {
+  const start = position(0)
+  let g = does(ask(group('Mia', 'Leo'), start, 5, seats('Mia', 'Leo'))).group
+  g = answer(answer(g, 'Mia', 'd3'), 'Leo', 'Nh3')
+  g = does(stop(g, start)).group
+  let up = does(call(g, start, seatOf('Mia')))
+  const turned = { ...up.board, side: 'b' as const }
+  up = does(call(facing(up.group, turned), turned, seatOf('Leo')))
+  assert.equal(up.board.side, 'b')
+  assert.equal(does(call(up.group, up.board, null)).board.side, 'b')
+  assert.equal(does(reveal(up.group, up.board, 'Qxf7')).board.side, 'b')
+  assert.equal(does(again(up.group, up.board)).board.side, 'b')
+  // On another position it's that one's own business.
+  assert.equal(facing(g, { ...position(1), side: 'b' }), g)
+})
+
+test('a child who came by the pieces some other way still gets to show their move', () => {
+  const start = position(0)
+  let g = does(ask(group('Mia', 'Leo'), start, 5, seats('Mia', 'Leo'))).group
+  g = answer(answer(g, 'Mia', 'd3'), 'Leo', 'Nh3')
+  g = does(stop(g, start)).group
+  let up = does(call(g, start, seatOf('Mia')))
+  // Mia's page says "Leo" now: one row for the two, with the pieces. The big button says "Leo's move", and does it.
+  up = { ...up, group: sit(up.group, 'Leo', seatOf('Mia'), NOBODY).group }
+  assert.equal(up.group.turn, seatOf('Leo'))
+  assert.deepEqual(nextStep(up.group, up.board, null), { do: 'call', seat: seatOf('Leo') })
+  up = does(call(up.group, up.board, seatOf('Leo')))
+  assert.deepEqual([up.board.sans, up.group.round?.up, up.group.round?.called], [['Nh3'], seatOf('Leo'), [seatOf('Leo')]])
+  assert.equal(call(up.group, up.board, seatOf('Leo')), null)
+  assert.deepEqual(nextStep(up.group, up.board, null), { do: 'ask' })
 })
 
 test('what the others are told: never a word, a name or a move before its time', () => {
@@ -1059,7 +1100,10 @@ test('the coach behind Zoom: the children think on, and it’s all there on retu
   leo.guest.answer('d3')
   mia.guest.why('mate')
   assert.deepEqual([mia.view.phase, my(mia).isIn], ['quiet', false])
+  // (With nobody to hear it there's no hurry: each of the five speaks every four seconds, as ever.)
+  const before = world.sent
   world.run(60_000)
+  assert(world.sent - before <= 5 * 17, `${world.sent - before} messages in a minute`)
   coach.wake()
   host.away(false)
   world.run(3000)
@@ -1141,6 +1185,169 @@ test('after the end the pages are silent, and back by themselves when there’s 
   coach.wake()
   world.run(4000)
   assert.deepEqual([pages[0].view.phase, coach.view.student], ['live', 'here'])
+})
+
+/** What a child's row says, all the while. */
+const lights = (coach: Coach, name: string, seen: string[]) => () => {
+  const now = coach.view.group?.children.find((c) => c.name === name)?.light ?? 'nobody'
+  if (seen.at(-1) !== now) seen.push(now)
+}
+
+test('a child who leaves with a move they hadn’t sent holds nobody up', () => {
+  const { world, host, pages, g } = lesson(['Mia', 'Leo', 'Zoe'])
+  const [mia, leo, zoe] = pages
+  host.ask()
+  world.run(300)
+  for (const p of [mia, leo]) {
+    p.guest.answer('d3')
+    p.guest.done()
+  }
+  zoe.guest.answer('Nh3')
+  world.run(1000)
+  assert.deepEqual([g().sent, g().of], [2, 3])
+  zoe.drop()
+  world.run(14_000)
+  assert.deepEqual([g().sent, g().of], [2, 2])
+  // It still counts when time's up.
+  host.stop()
+  assert.deepEqual([g().sent, g().of], [3, 3])
+})
+
+test('back after a break: here, and it stays that way', () => {
+  for (const ms of [3000, 9000, 20_000, 90_000]) {
+    const { world, coach, pages } = lesson(['Mia', 'Leo'])
+    const seen: string[] = []
+    pages[0].drop()
+    world.run(ms, lights(coach, 'Mia', seen))
+    pages[0].connect()
+    world.run(20_000, lights(coach, 'Mia', seen))
+    assert.deepEqual(seen, ms < 12_000 ? ['here'] : ['here', 'lost', 'here'], `after ${ms / 1000} seconds`)
+  }
+  // Even when one of the first words between the two gets lost.
+  for (let nth = 1; nth <= 5; nth++) {
+    const { world, coach, pages } = lesson(['Mia', 'Leo'], nth)
+    const seen: string[] = []
+    pages[0].drop()
+    world.run(15_000, lights(coach, 'Mia', seen))
+    let said = 0
+    world.stop = (_, from, to) => (from === pages[0] ? to === coach : from === coach && to === pages[0]) && ++said === nth
+    pages[0].connect()
+    world.run(20_000, lights(coach, 'Mia', seen))
+    assert.deepEqual(seen, ['here', 'lost', 'here'], `without message ${nth}`)
+  }
+})
+
+test('nine names: a reload or another device never gives a present child’s row away', () => {
+  const eight = ['Mia', 'Leo', 'Zoe', 'Ben', 'Ava', 'Sam', 'Ida', 'Tom']
+  for (let seed = 1; seed <= 12; seed++) {
+    const { world, coach, pages } = lesson(eight, seed)
+    const kim = page(world, 'Kim')
+    world.run(500)
+    kim.guest.enter('Kim')
+    world.run(1000)
+    coach.reload()
+    world.run(20_000)
+    assert.deepEqual([names(coach.view.group as Group), my(kim).full], [eight, true], `loaded again, lesson ${seed}`)
+    const mac = new Coach(world, 'mac')
+    mac.connect()
+    mac.goLive(position(2), 'lesson2')
+    world.run(1500)
+    mac.host?.takeOver()
+    world.run(20_000)
+    assert.deepEqual([names(mac.view.group as Group), my(kim).full], [eight, true], `taken over, lesson ${seed}`)
+    // One of them does go: then it's Kim's, on the device that took over as well.
+    pages[3].drop()
+    world.run(20_000)
+    assert.deepEqual([names(mac.view.group as Group)[3], my(kim).full], ['Kim', false])
+  }
+})
+
+test('taken over when the answer has been shown: everyone’s move is still there', () => {
+  const { world, host, pages } = lesson(['Mia', 'Leo', 'Zoe'])
+  const [mia, leo, zoe] = pages
+  host.ask()
+  world.run(300)
+  mia.guest.answer('Qxf7')
+  mia.guest.why('mate')
+  leo.guest.answer('d3')
+  world.run(1000)
+  host.stop()
+  host.call(seatOf('Leo'))
+  host.reveal('Qxf7')
+  // Too late: that's no move.
+  zoe.drop()
+  world.run(300)
+  const mac = new Coach(world, 'mac')
+  mac.connect()
+  mac.goLive(position(2), 'lesson2')
+  world.run(1500)
+  mac.host?.takeOver()
+  world.run(6000)
+  const answers = () => mac.view.group?.round?.answers
+  assert.deepEqual([answers()?.[seatOf('Mia')].moves, answers()?.[seatOf('Mia')].why, answers()?.[seatOf('Leo')].moves], [['Qxf7#'], 'mate', ['d3']])
+  assert.deepEqual([mac.view.group?.sent, mac.view.group?.of], [2, 2])
+  // The same once more: this device had them, and hands them on in turn.
+  mac.reload()
+  world.run(6000)
+  assert.deepEqual([answers()?.[seatOf('Mia')].moves, answers()?.[seatOf('Leo')].moves], [['Qxf7#'], ['d3']])
+  together(mac, mia, leo)
+})
+
+test('an answer that only gets through once the answer is out is no move, on whichever device', () => {
+  const { world, host, pages } = lesson(['Mia', 'Leo'])
+  const [mia, leo] = pages
+  host.ask()
+  world.run(300)
+  mia.guest.answer('d3')
+  leo.drop()
+  leo.guest.answer('Qxf7')
+  world.run(1000)
+  host.stop()
+  host.reveal('Qxf7')
+  const mac = new Coach(world, 'mac')
+  mac.connect()
+  mac.goLive(position(2), 'lesson2')
+  world.run(1500)
+  mac.host?.takeOver()
+  world.run(3000)
+  leo.connect()
+  world.run(3000)
+  assert.deepEqual([mac.view.group?.round?.answers[seatOf('Mia')].moves, mac.view.group?.round?.answers[seatOf('Leo')].moves], [['d3'], []])
+  assert.equal(my(leo).isIn, true)
+})
+
+test('the coach’s page loads again: nobody is at the door who isn’t', () => {
+  for (let seed = 1; seed <= 20; seed++) {
+    const { world, coach } = lesson(FIVE, seed)
+    coach.reload()
+    const seen = new Set<number | undefined>()
+    world.run(8000, () => seen.add(coach.view.group?.typing))
+    assert.deepEqual([...seen], [0], `lesson ${seed}`)
+  }
+})
+
+test('a page that loads again takes no old word for the latest', () => {
+  const { world, coach, host, pages, said } = lesson(['Mia', 'Leo'])
+  const [mia] = pages
+  // Something the coach's device said before the question is late.
+  let late: Msg | null = null
+  world.tap = (raw, from) => {
+    if (from === coach) late = JSON.parse(raw) as Msg
+  }
+  world.run(3000)
+  world.tap = null
+  host.ask()
+  world.run(300)
+  // The line goes down, Mia plays, sends it, and loads the page again. That's when it comes.
+  mia.drop()
+  mia.guest.answer('Qxf7')
+  mia.guest.done()
+  mia.reload(mia.put())
+  assert(late)
+  mia.hear(late)
+  world.run(5000)
+  assert.deepEqual([my(mia).move, my(mia).sent, my(mia).isIn, said('Mia')?.moves], ['Qxf7#', true, true, ['Qxf7#']])
+  together(coach, ...pages)
 })
 
 test('the pace: a group says little enough for the free plan', () => {

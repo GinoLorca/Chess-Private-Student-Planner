@@ -35,7 +35,8 @@ export function LivePage() {
   // As in Coach view: the side that moves first is at the bottom, and stays there.
   const facing = (board.start.split(' ')[1] === 'b') !== flipped ? 'black' : 'white'
   return (
-    <div className="flex min-h-svh flex-col">
+    // (No zooming with two fingers: the board can't be pinched, so a page zoomed in beside it couldn't be put back.)
+    <div className="flex min-h-svh touch-pan-y flex-col">
       <header className="page-header pt-safe sticky top-0 z-30 border-b border-line bg-bg/85 backdrop-blur-md">
         <div className="mx-auto flex h-12 max-w-7xl items-center gap-2 px-2">
           <IconButton label="Exit" onClick={() => navigate('/')}>

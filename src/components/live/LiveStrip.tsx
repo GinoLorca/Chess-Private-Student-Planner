@@ -2,6 +2,7 @@ import { useLayoutEffect } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { live } from '../../lib/live'
 import { showLevelOf } from '../../lib/live/positions'
+import { andHold } from '../../lib/holdTaps'
 import { useLiveInfo } from '../../hooks/useLive'
 import { Button } from '../ui/Button'
 import { LiveLight } from './LiveLight'
@@ -42,15 +43,15 @@ export function LiveStrip() {
       {info.at && !elsewhere && <span className="hidden shrink-0 text-[13px] opacity-80 sm:block">{info.at.name}</span>}
       {elsewhere ? (
         <>
-          <Button size="sm" onClick={live.takeOver}>
+          <Button size="sm" onClick={andHold(live.takeOver)}>
             Take over
           </Button>
-          <Button size="sm" onClick={live.dismiss}>
+          <Button size="sm" onClick={andHold(live.dismiss)}>
             Hide
           </Button>
         </>
       ) : (
-        <Button size="sm" onClick={toBoard}>
+        <Button size="sm" onClick={andHold(toBoard)}>
           Back to the board
         </Button>
       )}

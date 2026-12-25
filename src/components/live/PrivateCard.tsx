@@ -1,6 +1,7 @@
 import { live } from '../../lib/live'
 import { marksAt, movesOf, type Marks } from '../../lib/live/board'
 import { livePosition, type LessonPlace } from '../../lib/live/positions'
+import { andHold } from '../../lib/holdTaps'
 import type { Puzzle } from '../../types/domain'
 import { useLiveInfo, useLiveView } from '../../hooks/useLive'
 import { PaperCard } from '../lesson/Folder'
@@ -51,33 +52,33 @@ export function PrivateCard({ puzzle, place, look, onBack, className }: { puzzle
     <PaperCard className={className}>
       <div className="space-y-2 p-3">
         <p className="px-1 text-[14px] text-ink-2">
-          Only you see this. {name} has {same ? 'the shared board' : (info.at?.name ?? 'another position')}
+          Only you see this. {name} has {same ? 'the shared board' : at ? 'this position as it was' : (info.at?.name ?? 'another position')}
           {last ? `, after ${last.label}` : ''}.
         </p>
         {same ? (
-          <Button variant="primary" size="lg" block icon={<ChevronLeft size={18} />} onClick={onBack}>
+          <Button variant="primary" size="lg" block icon={<ChevronLeft size={18} />} onClick={andHold(onBack)}>
             Back to {name}’s board
           </Button>
         ) : (
-          <Button variant="primary" size="lg" block onClick={() => send()}>
+          <Button variant="primary" size="lg" block onClick={andHold(send)}>
             Send #{place.position} to {name}
           </Button>
         )}
         <div className="flex flex-wrap gap-2">
           {stepped && (
-            <Button className="min-w-0 flex-1" onClick={() => look.moves && send(look.moves)}>
+            <Button className="min-w-0 flex-1" onClick={andHold(() => look.moves && send(look.moves))}>
               <span className="truncate">
                 Show {name} up to {look.upTo}
               </span>
             </Button>
           )}
           {!same && (
-            <Button className="flex-1" icon={<ChevronLeft size={18} />} onClick={onBack}>
+            <Button className="flex-1" icon={<ChevronLeft size={18} />} onClick={andHold(onBack)}>
               Back to {name}’s board
             </Button>
           )}
           {later && (
-            <Button className="flex-1" onClick={() => send()}>
+            <Button className="flex-1" onClick={andHold(send)}>
               Send #{place.position} from the start
             </Button>
           )}

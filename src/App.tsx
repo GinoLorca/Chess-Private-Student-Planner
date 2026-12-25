@@ -81,7 +81,7 @@ function BoardNotLoaded() {
 
 function App() {
   // A student link (#/solve/…) opens with no account: just that puzzle, on the default look.
-  if (window.location.hash.startsWith('#/solve/')) {
+  if (`${window.location.hash}/`.startsWith('#/solve/')) {
     const code = window.location.hash.slice('#/solve/'.length).split(/[?#/]/)[0]
     // Or the board of their live lesson.
     const room = liveRoom(code)
@@ -105,6 +105,8 @@ function App() {
             <Suspense fallback={<LoadingPage />}>
               <Routes>
                 <Route path="/solve/:code" element={<SolveSharePage />} />
+                {/* Cut off when it was copied: the page says the link isn't complete. */}
+                <Route path="*" element={<SolveSharePage />} />
               </Routes>
             </Suspense>
           </HashRouter>

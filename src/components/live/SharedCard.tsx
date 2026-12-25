@@ -6,6 +6,7 @@ import { livePosition, type LessonPlace } from '../../lib/live/positions'
 import type { Puzzle } from '../../types/domain'
 import { stepLabel, type LineStep } from '../../lib/solution'
 import { parsePlacement } from '../../lib/fen'
+import { andHold } from '../../lib/holdTaps'
 import { useLiveInfo, useLiveView } from '../../hooks/useLive'
 import { updateNow } from '../../lib/updates'
 import { PaperCard } from '../lesson/Folder'
@@ -214,7 +215,7 @@ function Note({ text, detail, action, onAction }: { text: string; detail?: strin
       <p className="flex min-h-8 items-center gap-2">
         <span className="min-w-0 flex-1">{text}</span>
         {action && (
-          <button type="button" onClick={onAction} className="-my-1 h-10 shrink-0 px-1 font-semibold text-accent-strong">
+          <button type="button" onClick={onAction && andHold(onAction)} className="-my-1 h-10 shrink-0 px-1 font-semibold text-accent-strong">
             {action}
           </button>
         )}

@@ -10,7 +10,7 @@ import { holdUpdates, startUpdates } from './lib/updates'
 
 /** What a student's link opens (App.tsx), apart from the coach's app. */
 const LINK = '#/solve/'
-const isLink = () => window.location.hash.startsWith(LINK)
+const isLink = () => `${window.location.hash}/`.startsWith(LINK)
 const link = isLink()
 
 if (!link) {

@@ -4,6 +4,7 @@ import type { Student } from '../../types/domain'
 import { live } from '../../lib/live'
 import { knownRoom, roomFor } from '../../lib/live/room'
 import type { LivePosition, LiveStudent } from '../../lib/live/session'
+import { andHold } from '../../lib/holdTaps'
 import { isTeach } from '../../lib/teach'
 import { useStudents } from '../../lib/queries'
 import { useAuth } from '../../auth/AuthProvider'
@@ -89,10 +90,10 @@ export function LiveRow({
       <span className="flex-1" />
       {info.phase === 'elsewhere' ? (
         <>
-          <Button variant="primary" size="sm" onClick={live.takeOver}>
+          <Button variant="primary" size="sm" onClick={andHold(live.takeOver)}>
             Take over
           </Button>
-          <Button size="sm" onClick={live.dismiss}>
+          <Button size="sm" onClick={andHold(live.dismiss)}>
             Hide
           </Button>
         </>

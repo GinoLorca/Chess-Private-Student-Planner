@@ -40,7 +40,8 @@ export function MoveStrip({
     <div
       ref={strip}
       className={clsx(
-        'relative flex h-9 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]',
+        // (Safari would let two fingers in here zoom the page, whatever the page itself says.)
+        'relative flex h-9 touch-pan-x touch-pan-y items-center gap-0.5 overflow-x-auto [scrollbar-width:none]',
         beside && 'landscape:h-auto landscape:max-h-[38svh] landscape:min-h-9 landscape:flex-wrap landscape:overflow-y-auto',
         className,
       )}

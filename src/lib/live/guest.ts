@@ -1,13 +1,15 @@
 import type { SolveLook } from '../shareSolve.ts'
-import { marksAt, placeOf, playMove, type LiveBoard, type Marks, type Place } from './board.ts'
-import { ANSWER_AFTER, GONE_AFTER } from './host.ts'
+import { isAt, marksAt, placeOf, playMove, type LiveBoard, type Marks, type Place } from './board.ts'
+import { ANSWER_AFTER, DEAF_AFTER, GONE_AFTER, STALE_AFTER } from './host.ts'
 import { VERSION, applyAct, compareClaims, compareStates, type Act, type Heard, type Msg, type StateMsg } from './protocol.ts'
 
 // ---------------------------------------------------------------------------
 // The student's side of a live lesson: shows the board the coach's device
 // says, and tells it what the student does. A move or a drawing shows here at
 // once and is said again every second until the coach's device has dealt with
-// it; the board that comes back settles it either way.
+// it; the board that comes back settles it either way. That also holds while
+// the coach is looking at Zoom and their device doesn't answer: the student
+// plays on, and it's all there when they come back.
 //
 // Pure, like the coach's side (lib/live/host.ts): the page calls tick() a
 // couple of times a second and hands over what arrives.
@@ -18,21 +20,24 @@ const HELLO_EVERY = 2000
 const REPEAT_EVERY = 1000
 /** More than this unconfirmed at once and something's wrong: nothing more until it clears. */
 const MAX_PENDING = 40
+/** No sign of the coach for this long: the lesson may well be over. */
+const IDLE_AFTER = 15 * 60_000
 
 /**
  * `connecting`: no connection yet. `waiting`: connected, no board yet (the
- * coach hasn't started). `live`: the coach's device is answering.
+ * coach hasn't started). `live`: both sides hear each other.
  * `reconnecting`: this page's connection is down. `quiet`: this page is
- * connected, the coach's device isn't answering. `ended`: the lesson is over.
+ * connected, the coach's device isn't answering. `idle`: neither has been the
+ * case for a quarter of an hour. `ended`: the coach ended the lesson.
  */
-export type GuestPhase = 'connecting' | 'waiting' | 'live' | 'reconnecting' | 'quiet' | 'ended'
+export type GuestPhase = 'connecting' | 'waiting' | 'live' | 'reconnecting' | 'quiet' | 'idle' | 'ended'
 
 export interface GuestView {
   phase: GuestPhase
   /** The board, with what the student just did on it. */
   board: LiveBoard | null
-  /** The piece the coach has picked up, on the board as it stands. */
-  coachPick: string | null
+  /** The coach had something else in front (Zoom) when last heard: their device may not answer until they're back. */
+  coachAway: boolean
   look: SolveLook
   /** The student did something the coach's device hasn't confirmed yet. */
   sending: boolean
@@ -43,6 +48,8 @@ export interface GuestView {
 export interface GuestDeps {
   /** This page's id, new each time it loads. */
   me: string
+  /** The coach's own look at the page, in the browser their app is signed in on. */
+  own?: boolean
   now: () => number
   /** Say something; only called while connected. */
   send: (msg: Msg) => void
@@ -63,10 +70,20 @@ function settle(before: LiveBoard | null, next: LiveBoard): LiveBoard {
   return { ...next, sans, marks }
 }
 
-export function createGuest({ me, now, send, onChange }: GuestDeps) {
-  /** The last board the coach's device said. */
+export function createGuest({ me, own = false, now, send, onChange }: GuestDeps) {
+  /** Time gone since `t`; a clock that was set back makes everything long ago. */
+  const since = (t: number) => {
+    const gone = now() - t
+    return gone < 0 ? Infinity : gone
+  }
+
+  /** The last board the coach's device said, and when that device was last heard. */
   let state: StateMsg | null = null
   let heardAt = -Infinity
+  /** Its newest message so far, and what it said of itself: it has something else in front, or hasn't heard this page (since when). */
+  let said = 0
+  let coachAway = false
+  let deaf: number | null = null
   /** What the student did and the coach's device hasn't confirmed, in order. */
   let pending: Act[] = []
   let count = 0
@@ -85,12 +102,26 @@ export function createGuest({ me, now, send, onChange }: GuestDeps) {
     if (!joined) return
     helloAt = now()
     hellos += 1
-    send({ v: VERSION, t: 'hello', me, n: hellos, epoch: state?.epoch ?? 0, host: state?.host ?? '', over: state?.over ?? [], seq: state?.seq ?? 0, calling: now() - heardAt >= GONE_AFTER, away, pick, oops })
+    send({
+      v: VERSION,
+      t: 'hello',
+      me,
+      own,
+      n: hellos,
+      epoch: state?.epoch ?? 0,
+      host: state?.host ?? '',
+      over: state?.over ?? [],
+      seq: state?.seq ?? 0,
+      calling: since(heardAt) >= GONE_AFTER,
+      away,
+      pick,
+      oops,
+    })
   }
   function acts() {
     if (!joined || !pending.length) return
     actsAt = now()
-    send({ v: VERSION, t: 'acts', me, list: pending })
+    send({ v: VERSION, t: 'acts', me, own, list: pending })
   }
 
   /** The coach's board with what's still on its way there. */
@@ -99,28 +130,35 @@ export function createGuest({ me, now, send, onChange }: GuestDeps) {
   }
 
   function onState(m: StateMsg) {
-    const newer = state ? compareStates(m, state) : 1
-    if (newer < 0) {
-      // An older message from the device this page follows still means it's there; one from a device that was replaced doesn't.
-      if (state && compareClaims(m, state) === 0) heardAt = now()
-      return refresh()
+    const claim = state ? compareClaims(m, state) : 1
+    // From a device that was replaced.
+    if (claim < 0) return
+    const heardHere = m.hears.includes(me)
+    // The first board comes once the coach's device knows someone's here: until then it may be one nobody was meant to see.
+    if (!state && !heardHere) return hello()
+    const quiet = since(heardAt)
+    // What was done with nobody there so long ago is no part of this lesson.
+    if (quiet > STALE_AFTER || m.ended) pending = []
+    if (claim > 0 || m.n > said) {
+      said = m.n
+      coachAway = m.away
+      deaf = heardHere ? null : (deaf ?? now())
     }
-    const first = !state || compareClaims(m, state) !== 0
     heardAt = now()
-    if (newer > 0) {
+    if (!state || compareStates(m, state) > 0) {
       state = m
       pending = pending.filter((a) => a.n > (m.acks[me] ?? 0))
       rebuild()
     }
-    // Answered even when this page's timers are asleep; at once when the coach's page hears no one, or is one it hasn't met.
-    if (first || m.calling || now() - helloAt >= ANSWER_AFTER) hello()
+    // Answered even when this page's timers are asleep; at once after missing some, when the coach's device doesn't hear it, or is one it hasn't met.
+    if (claim > 0 || !heardHere || quiet > 3000 || since(helloAt) >= ANSWER_AFTER) hello()
     refresh()
   }
 
   function receive(m: Heard) {
     if (m.t === 'state') onState(m)
     else if (m.t === 'who') {
-      if (state && joined) send({ v: VERSION, t: 'have', me, state })
+      if (state && joined) send({ v: VERSION, t: 'have', me, own, ago: Math.round(Math.min(since(heardAt), 1e12)), state })
     } else if (m.t === 'newer') {
       outdated = true
       refresh()
@@ -140,20 +178,21 @@ export function createGuest({ me, now, send, onChange }: GuestDeps) {
 
   /** A couple of times a second. */
   function tick() {
-    const t = now()
-    if (joined && t - helloAt >= HELLO_EVERY) hello()
-    if (joined && t - actsAt >= REPEAT_EVERY) acts()
+    if (joined && since(helloAt) >= HELLO_EVERY) hello()
+    if (joined && since(actsAt) >= REPEAT_EVERY) acts()
     refresh()
   }
 
   function phase(): GuestPhase {
     if (!state) return joined ? 'waiting' : 'connecting'
     if (state.ended) return 'ended'
-    if (now() - heardAt < GONE_AFTER) return 'live'
+    if (since(heardAt) < GONE_AFTER && !(deaf !== null && since(deaf) > DEAF_AFTER)) return 'live'
+    if (since(heardAt) > IDLE_AFTER && since(heardAt) < Infinity) return 'idle'
     return joined ? 'quiet' : 'reconnecting'
   }
 
-  const ready = () => board !== null && phase() === 'live' && pending.length < MAX_PENDING
+  /** There's a board to play on. The coach needn't be answering right now: what's done waits for them. */
+  const ready = () => state !== null && !state.ended && pending.length < MAX_PENDING
 
   function add(act: Omit<Extract<Act, { kind: 'move' }>, 'n'> | Omit<Extract<Act, { kind: 'marks' }>, 'n'>) {
     count += 1
@@ -167,11 +206,12 @@ export function createGuest({ me, now, send, onChange }: GuestDeps) {
     receive,
     wire,
     tick,
-    /** A move by the student, where the board stands. False when it can't be played, or the coach isn't there. */
-    play: (san: string) => {
-      const next = ready() && board ? playMove(board, san) : null
-      if (!next || !board) return false
-      add({ kind: 'move', place: placeOf(board), san: next.sans[next.at - 1] })
+    /** A move by the student, on the board as they saw it. False when it can't be played there, or that board has changed since. */
+    play: (san: string, place: Place | null = board && placeOf(board)) => {
+      if (!ready() || !board || !place || !isAt(board, place)) return false
+      const next = playMove(board, san)
+      if (!next) return false
+      add({ kind: 'move', place, san: next.sans[next.at - 1] })
       return true
     },
     /** The student's own drawings, at the move they were drawn on. */
@@ -179,7 +219,7 @@ export function createGuest({ me, now, send, onChange }: GuestDeps) {
       if (!ready() || !board || !place) return false
       // The latest for a move stands for the ones before it.
       const marks = { ...marksAt(board, 'student', place.at), ...patch }
-      pending = pending.filter((a) => !(a.kind === 'marks' && a.place.id === place.id && a.place.at === place.at && a.place.line === place.line))
+      pending = pending.filter((a) => !(a.kind === 'marks' && a.place.id === place.id && a.place.at === place.at && a.place.moves === place.moves))
       add({ kind: 'marks', place, marks })
       return true
     },
@@ -205,10 +245,9 @@ export function createGuest({ me, now, send, onChange }: GuestDeps) {
   }
 
   function snapshot(): GuestView {
-    const there = state !== null && board !== null && state.board.at === board.at && state.board.id === board.id && state.board.sans.length === board.sans.length
-    return { phase: phase(), board, coachPick: there && state ? state.pick : null, look: state && !alike(state.look, view?.look) ? state.look : (view?.look ?? NO_LOOK), sending: pending.length > 0, outdated }
+    return { phase: phase(), board, coachAway, look: state && !alike(state.look, view?.look) ? state.look : (view?.look ?? NO_LOOK), sending: pending.length > 0, outdated }
   }
-  let view: GuestView = { phase: 'connecting', board: null, coachPick: null, look: NO_LOOK, sending: false, outdated: false }
+  let view: GuestView = { phase: 'connecting', board: null, coachAway: false, look: NO_LOOK, sending: false, outdated: false }
   function refresh() {
     const next = snapshot()
     if ((Object.keys(next) as (keyof GuestView)[]).every((k) => next[k] === view[k])) return

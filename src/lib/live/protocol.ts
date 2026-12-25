@@ -28,28 +28,40 @@ export interface Claim {
   over: string[]
 }
 
-/** The coach's page: the whole board. `seq` goes up with every change; the same seq is the same content, said again. */
+/** The coach's page: the whole board. `seq` goes up with every change of it; the same seq is the same board, said again. */
 export interface StateMsg extends Claim {
   v: number
   t: 'state'
   seq: number
   board: LiveBoard
-  /** The piece the coach has picked up. */
-  pick: string | null
   look: SolveLook
   /** For each of the student's pages, the last of its moves and drawings dealt with (played or turned down). */
   acks: Record<string, number>
   /** The coach ended the lesson. */
   ended: boolean
-  /** The coach's page hears no one: whoever gets this answers at once. */
-  calling: boolean
+
+  // How things stand right now, whatever the seq.
+  /** Goes up with every message of this device, so a late one doesn't undo a newer. */
+  n: number
+  /** The pages this device hears. One that isn't here answers at once. */
+  hears: string[]
+  /** The coach has something else in front (Zoom): this page may not be able to answer for a while. */
+  away: boolean
+  /** The student has been here this lesson. */
+  met: boolean
+}
+
+/** What every message of a student's page carries. */
+interface FromPage {
+  v: number
+  me: string
+  /** It's the coach's own look at the page (the browser the coach's app is signed in on), not the student. */
+  own: boolean
 }
 
 /** The student's page: here I am, this is the board I have. */
-export interface HelloMsg extends Claim {
-  v: number
+export interface HelloMsg extends FromPage, Claim {
   t: 'hello'
-  me: string
   /** Goes up with every hello of this page, so a late one doesn't undo a newer. */
   n: number
   seq: number
@@ -66,25 +78,23 @@ export interface HelloMsg extends Claim {
 export type Act = { n: number; place: Place } & ({ kind: 'move'; san: string } | { kind: 'marks'; marks: Marks })
 
 /** The student's page: everything it did that the coach's page hasn't confirmed yet. */
-export interface ActsMsg {
-  v: number
+export interface ActsMsg extends FromPage {
   t: 'acts'
-  me: string
   list: Act[]
 }
 
-/** A coach's device starting up: is another one running this board? */
+/** A coach's device starting up, or back from a break: is another one running this board? With the highest number it knows of. */
 export interface WhoMsg {
   v: number
   t: 'who'
   host: string
+  epoch: number
 }
 
-/** The student's answer to `who`: the last board it was shown. */
-export interface HaveMsg {
-  v: number
+/** The student's answer to `who`: the last board it was shown, and how long ago (ms). */
+export interface HaveMsg extends FromPage {
   t: 'have'
-  me: string
+  ago: number
   state: StateMsg
 }
 
@@ -110,8 +120,9 @@ export function compareStates(a: Pick<StateMsg, 'epoch' | 'host' | 'seq'>, b: Pi
 /**
  * Something the student did, done to a board: the coach's page and the
  * student's (which doesn't wait for the answer) both do it here. It counts
- * only where it was done: a move needs the board to stand exactly there, a
- * drawing needs that move still to be part of the line.
+ * only where it was done: a move needs the board to stand exactly there with
+ * the same moves to come, a drawing needs that move still to be part of the
+ * line.
  */
 export function applyAct(board: LiveBoard, act: Act): LiveBoard {
   if (act.kind === 'move') return isAt(board, act.place) ? (playMove(board, act.san) ?? board) : board
@@ -131,6 +142,8 @@ type Obj = Record<string, unknown>
 const isObj = (x: unknown): x is Obj => typeof x === 'object' && x !== null && !Array.isArray(x)
 const isId = (x: unknown): x is string => typeof x === 'string' && /^[a-z0-9-]{1,40}$/i.test(x)
 const isCount = (x: unknown): x is number => typeof x === 'number' && Number.isSafeInteger(x) && x >= 0
+/** A claim's number is a time (or a little past one): one out of all proportion would leave no room to go past it. */
+const isEpoch = (x: unknown): x is number => isCount(x) && x < 1e14
 const isSquare = (x: unknown): x is string => typeof x === 'string' && /^[a-h][1-8]$/.test(x)
 const isColor = (x: unknown): x is string => typeof x === 'string' && /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(x)
 const isSan = (x: unknown): x is string => typeof x === 'string' && /^[a-hKQRBNO1-8x=+#-]{2,10}$/.test(x)
@@ -203,16 +216,16 @@ export function parseAcks(x: unknown): Record<string, number> | null {
 
 export function parseClaim(x: Obj): Claim | null {
   const over = listOf(x.over, MAX_OVER, (h) => (isId(h) ? h : null))
-  // An epoch is a time (or a little past one): a number out of all proportion would leave no room to go past it.
-  return isCount(x.epoch) && x.epoch < 1e14 && typeof x.host === 'string' && /^[a-z0-9-]{0,40}$/i.test(x.host) && over ? { epoch: x.epoch, host: x.host, over } : null
+  return isEpoch(x.epoch) && typeof x.host === 'string' && /^[a-z0-9-]{0,40}$/i.test(x.host) && over ? { epoch: x.epoch, host: x.host, over } : null
 }
 
 function parseState(x: Obj): StateMsg | null {
   const claim = parseClaim(x)
   const board = parseBoard(x.board)
   const acks = parseAcks(x.acks)
-  if (!claim || !claim.host || !board || !acks || !isCount(x.seq) || !(x.pick === null || isSquare(x.pick))) return null
-  return { v: VERSION, t: 'state', ...claim, seq: x.seq, board, pick: x.pick, look: parseLook(x.look), acks, ended: x.ended === true, calling: x.calling === true }
+  const hears = listOf(x.hears, MAX_PAGES, (id) => (isId(id) ? id : null))
+  if (!claim || !claim.host || !board || !acks || !hears || !isCount(x.seq) || !isCount(x.n)) return null
+  return { v: VERSION, t: 'state', ...claim, seq: x.seq, board, look: parseLook(x.look), acks, ended: x.ended === true, n: x.n, hears, away: x.away === true, met: x.met === true }
 }
 
 /**
@@ -222,11 +235,11 @@ function parseState(x: Obj): StateMsg | null {
  */
 function parseAct(x: unknown): Act | null {
   if (!isObj(x) || !isCount(x.n)) return null
-  const nothing: Act = { n: x.n, place: { id: '-', at: 0, line: '' }, kind: 'marks', marks: NO_MARKS }
+  const nothing: Act = { n: x.n, place: { id: '-', at: 0, moves: '' }, kind: 'marks', marks: NO_MARKS }
   if (!isObj(x.place)) return nothing
-  const { id, at, line } = x.place
-  if (!isId(id) || !isCount(at) || at > MAX_MOVES || typeof line !== 'string' || line.length > MAX_MOVES * 11) return nothing
-  const place: Place = { id, at, line }
+  const { id, at, moves } = x.place
+  if (!isId(id) || !isCount(at) || at > MAX_MOVES || typeof moves !== 'string' || moves.length > MAX_MOVES * 11) return nothing
+  const place: Place = { id, at, moves }
   if (x.kind === 'move') return isSan(x.san) ? { n: x.n, place, kind: 'move', san: x.san } : nothing
   const marks = x.kind === 'marks' ? parseMarks(x.marks) : null
   return marks ? { n: x.n, place, kind: 'marks', marks } : nothing
@@ -237,20 +250,21 @@ export function parse(raw: unknown): Heard | null {
   if (!isObj(raw) || !isCount(raw.v)) return null
   if (raw.v > VERSION) return { t: 'newer' }
   if (raw.t === 'state') return parseState(raw)
-  if (raw.t === 'who') return isId(raw.host) ? { v: VERSION, t: 'who', host: raw.host } : null
+  if (raw.t === 'who') return isId(raw.host) && isEpoch(raw.epoch) ? { v: VERSION, t: 'who', host: raw.host, epoch: raw.epoch } : null
   if (!isId(raw.me)) return null
+  const page: FromPage = { v: VERSION, me: raw.me, own: raw.own === true }
   if (raw.t === 'hello') {
     const claim = parseClaim(raw)
     if (!claim || !isCount(raw.n) || !isCount(raw.seq) || !(raw.pick === null || isSquare(raw.pick))) return null
-    return { v: VERSION, t: 'hello', me: raw.me, n: raw.n, ...claim, seq: raw.seq, calling: raw.calling === true, away: raw.away === true, pick: raw.pick, oops: typeof raw.oops === 'string' ? raw.oops.slice(0, 300) : null }
+    return { ...page, t: 'hello', n: raw.n, ...claim, seq: raw.seq, calling: raw.calling === true, away: raw.away === true, pick: raw.pick, oops: typeof raw.oops === 'string' ? raw.oops.slice(0, 300) : null }
   }
   if (raw.t === 'acts') {
     const list = listOf(raw.list, MAX_ACTS, parseAct)
-    return list ? { v: VERSION, t: 'acts', me: raw.me, list } : null
+    return list && { ...page, t: 'acts', list }
   }
   if (raw.t === 'have') {
     const state = isObj(raw.state) ? parseState(raw.state) : null
-    return state ? { v: VERSION, t: 'have', me: raw.me, state } : null
+    return state && isCount(raw.ago) ? { ...page, t: 'have', ago: raw.ago, state } : null
   }
   return null
 }

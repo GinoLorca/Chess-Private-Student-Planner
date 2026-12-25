@@ -1,6 +1,6 @@
 import type { SolveLook } from '../shareSolve.ts'
-import { hasPlace, placeOf, playMove, resetBoard, stepTo, withMarks, type LiveBoard, type Marks, type Place, type Side } from './board.ts'
-import { MAX_OVER, MAX_PAGES, VERSION, applyAct, compareClaims, compareStates, type ActsMsg, type Claim, type HaveMsg, type HelloMsg, type Msg, type StateMsg } from './protocol.ts'
+import { hasPlace, isAt, isUntouched, movesOf, placeOf, playMove, resetBoard, stepTo, withMarks, type LiveBoard, type Marks, type Place, type Side, type Who } from './board.ts'
+import { MAX_OVER, MAX_PAGES, VERSION, applyAct, compareClaims, compareStates, type ActsMsg, type Claim, type HaveMsg, type Heard, type HelloMsg, type Msg, type StateMsg, type WhoMsg } from './protocol.ts'
 
 // ---------------------------------------------------------------------------
 // The coach's side of a live lesson: this device holds the board and says it
@@ -8,10 +8,13 @@ import { MAX_OVER, MAX_PAGES, VERSION, applyAct, compareClaims, compareStates, t
 // be behind, and every couple of seconds anyway. Moves and drawings from the
 // student's page are played here, in order, once each.
 //
-// Only one of the coach's devices runs the board. One starting up asks first;
-// if another answers, the coach is asked whether to take over. A device that
-// hears it has been replaced steps back and stays back until the coach says
-// otherwise on it.
+// Until the student is there, moves the coach plays are only tried out: they
+// stay on this screen, and go when the student arrives.
+//
+// Only one of the coach's devices runs the board, and only the coach's own tap
+// moves it from one to another. A device starting up asks first; one that was
+// asleep or cut off asks whether it's still the one before it says a word.
+// One that hears it has been replaced steps back until it's asked again.
 //
 // No timers, storage or connection in here: the app calls tick() a couple of
 // times a second and hands over what arrives, and the tests do the same with
@@ -20,13 +23,23 @@ import { MAX_OVER, MAX_PAGES, VERSION, applyAct, compareClaims, compareStates, t
 
 /** Nothing heard from the other side for this long: they're not there. */
 export const GONE_AFTER = 7000
+/** The other side has been saying this long that it doesn't hear this one: then it isn't there either. */
+export const DEAF_AFTER = 3000
 /** The board is said again this often even when nothing changes. */
 const BEAT = 2500
 /** Someone speaking gets an answer if nothing was said for this long (a page whose timers sleep still answers). */
 export const ANSWER_AFTER = 1500
-/** How long a device starting up waits to hear of another one, asking this often. */
+/** How long a device waits to hear of another one before it speaks, asking this often. */
 const LISTEN = 1200
 const ASK_EVERY = 400
+/** What was on a board longer ago than this, with nobody there since, belongs to an earlier lesson. */
+export const STALE_AFTER = 10 * 60_000
+/** A screen that's there but hasn't had the latest board for this long. */
+const BEHIND_AFTER = 4000
+/** A move that wiped others off the board can be undone for this long. */
+const UNDO_FOR = 30_000
+/** After the end: how long a page that was asleep can still be told. */
+const TELL_THE_END = 10 * 60_000
 
 /**
  * `starting`: finding out whether another device runs the board.
@@ -41,27 +54,44 @@ export interface HostSave extends Claim {
   seq: number
   board: LiveBoard
   acks: Record<string, number>
+  /** When the student was last heard (ms); null when they haven't been here yet. */
+  heard: number | null
   /** Another device took over; this one waits to be asked back. */
   replaced: boolean
+  /** The coach chose this board and it hadn't gone up yet. */
+  chosen: boolean
 }
 
 export interface HostView {
   phase: HostPhase
+  /** Taking the board over from another device: just asking for the latest. */
+  taking: boolean
+  /** The board on this screen. */
   board: LiveBoard
-  /** The piece the coach has picked up. */
-  pick: string | null
+  /** Moves tried while the student isn't there yet: only this screen has them. */
+  trying: boolean
   /** The piece the student has picked up, on the board as it stands. */
   studentPick: string | null
-  /** The student: hasn't opened the link yet, is here, has the page out of sight, or dropped off. */
+  /** The student: hasn't opened the link yet, is here, has something else in front of the page, or dropped off. */
   student: 'none' | 'here' | 'away' | 'lost'
-  /** When the student's page was last heard (ms), null before the first time. */
+  /** When the student was last heard (ms), null before the first time. */
   studentHeard: number | null
-  /** This device's own connection. */
+  /** How many screens the student has the board open on. */
+  screens: number
+  /** One of them hasn't had the latest board for a few seconds now. */
+  behind: boolean
+  /** The coach has the student's page open too. */
+  preview: boolean
+  /** This device is connected (and has made sure it still runs the board). */
   joined: boolean
   /** The other device is answering (in `elsewhere`). */
   otherHere: boolean
+  /** A move that took others off the board, or a fresh start (no label): it can still be undone. */
+  undo: { by: Who; label: string | null } | null
   /** Trouble the student's page reported. */
   oops: string | null
+  /** The student's page is newer than this one: it has to reload. */
+  outdated: boolean
 }
 
 export interface HostDeps {
@@ -89,107 +119,212 @@ export interface HostStart {
 }
 
 interface Page {
+  /** The coach's own look at the student's page. */
+  own: boolean
+  since: number
   heard: number
-  /** Its latest hello. */
+  /** Its latest hello, and the board it had then. */
   n: number
+  has: Pick<StateMsg, 'epoch' | 'host' | 'seq'>
   away: boolean
+  /** Since when it has been saying it doesn't hear this device. */
+  deaf: number | null
   pick: string | null
   oops: string | null
 }
 
 export function createHost({ me, now, send, save, onChange }: HostDeps, start: HostStart) {
-  let phase: HostPhase = start.saved?.replaced ? 'elsewhere' : 'starting'
+  const saved = start.saved
+  /** Time gone since `t`. A clock that was set back makes everything long ago, not yet to come. */
+  const since = (t: number) => {
+    const gone = now() - t
+    return gone < 0 ? Infinity : gone
+  }
+
+  let phase: HostPhase = saved?.replaced ? 'elsewhere' : 'starting'
+  /** The lesson's board: the one the student has. */
   let board = start.board
+  /** The same with the moves the coach is trying out while the student isn't there yet. */
+  let aside: LiveBoard | null = null
   let look = start.look ?? {}
-  let acks: Record<string, number> = { ...start.saved?.acks }
-  let pick: string | null = null
+  let acks: Record<string, number> = { ...saved?.acks }
+  let away = false
 
+  // ---------- Which device's board counts ----------
   let epoch = 0
-  let seq = start.saved?.seq ?? 0
-  let over: string[] = start.saved ? [...start.saved.over, start.saved.host] : []
-  /** The highest epoch anyone has mentioned: a claim goes past it. */
-  let seen = start.saved?.epoch ?? 0
-  /** The seq of the last change of position: a picked-up piece from before it is nowhere now. */
-  let movedAt = 0
-
-  let chosen = start.chosen ?? false
-  /** What this device last had, to tell a later board from an older one. */
-  let mine: Pick<StateMsg, 'epoch' | 'host' | 'seq'> | null = start.saved ? { epoch: start.saved.epoch, host: start.saved.host, seq: start.saved.seq } : null
-  /** The latest board heard from anyone else: another device of the coach's, or the student's copy of it. */
-  let latest: StateMsg | null = null
+  let over: string[] = saved ? [...saved.over, saved.host] : []
+  /** The coach pressed "Go live" with this board, and it has yet to go up. */
+  let chosen = start.chosen ?? saved?.chosen ?? false
+  /** What this device last ran, to tell a later board from an older one. */
+  let mine: Pick<StateMsg, 'epoch' | 'host' | 'seq'> | null = saved && !saved.chosen ? { epoch: saved.epoch, host: saved.host, seq: saved.seq } : null
+  /** The newest claim anyone else has mentioned. */
+  let newest: Pick<Claim, 'epoch' | 'host'> | null = null
+  /** The latest board heard from anyone else: another device of the coach's, or the student's copy of it (`fresh` when it's from this lesson). */
+  let latest: { state: StateMsg; fresh: boolean } | null = null
   let otherHeard = -Infinity
+  /** The coach put this device in charge by hand and it has been connected since: it can't have missed being replaced. */
+  let sure = false
+  /** Back from a break: not a word before it's clear this device still runs the board. */
+  let mute = false
+  /** When the coach pressed "Take over", until it's done. */
+  let taking: number | null = null
+
+  // ---------- What was said, and when ----------
+  /** Goes up with every change of what's told. */
+  let seq = saved?.seq ?? 0
+  let told: LiveBoard | null = null
+  let changes: { seq: number; at: number }[] = []
+  /** The seq of the last change of position: a piece picked up before it is nowhere now. */
+  let movedAt = 0
+  let said = 0
+  let saidAt = -Infinity
+  /** The pages it was said to: one that isn't among them doesn't know yet that it's heard. */
+  let listed: string[] = []
+  /** Someone needs an answer that would have come too soon after the last thing said: at the next tick. */
+  let owed = false
+  let askedAt = -Infinity
+  let keptAt = -Infinity
 
   let joined = false
   let joinedAt = 0
-  let askedAt = -Infinity
-  let saidAt = -Infinity
-  let endSaid = 0
+  /** Since when the student's pages can be expected to have this device's board. */
+  let speaksSince = 0
   let endedAt = 0
+  let repeats = 0
+  /** Another device has the last word on the end. */
+  let nothingToTell = false
+  let outdated = false
+
+  // ---------- The student ----------
   const pages = new Map<string, Page>()
+  let heard: number | null = saved?.heard ?? null
+  /** The student has been here this lesson: from then on every move is the lesson's. */
+  let met = heard !== null && since(heard) < STALE_AFTER
+
+  let undo: { board: LiveBoard; at: number; view: NonNullable<HostView['undo']> } | null = null
+
+  const shown = () => aside ?? board
+  const hears = (p: Page) => since(p.heard) < GONE_AFTER
+  const isHere = (p: Page) => hears(p) && !(p.deaf !== null && since(p.deaf) > DEAF_AFTER)
+  const somePage = (test: (p: Page) => boolean) => [...pages.values()].some(test)
 
   // ---------- Saying things ----------
 
-  /** One of the student's pages was heard just now. */
-  const hearsSomeone = () => [...pages.values()].some((p) => now() - p.heard < GONE_AFTER)
-  function state(): StateMsg {
-    return { v: VERSION, t: 'state', epoch, host: me, over, seq, board, pick, look, acks, ended: phase === 'ended', calling: !hearsSomeone() }
+  /** What goes out: the lesson's board. The coach's own look at the student's page also shows what's being tried out. */
+  const telling = () => (aside && somePage((p) => p.own && hears(p)) ? aside : board)
+
+  function number() {
+    seq += 1
+    told = telling()
+    changes = [...changes, { seq, at: now() }].slice(-60)
   }
   function say() {
-    if (!joined) return
+    if (!joined || mute || !epoch || (phase !== 'live' && phase !== 'ended')) return
+    if (told !== telling()) number()
+    said += 1
     saidAt = now()
-    send(state())
+    owed = false
+    listed = [...pages].filter(([, p]) => hears(p)).map(([id]) => id)
+    send({
+      v: VERSION,
+      t: 'state',
+      epoch,
+      host: me,
+      over,
+      seq,
+      board: telling(),
+      look,
+      acks,
+      ended: phase === 'ended',
+      n: said,
+      hears: listed,
+      away,
+      met,
+    })
+  }
+  /** To someone who's behind: now, or in a moment if something was said just now (it may be on its way to them). */
+  function answer() {
+    if (since(saidAt) >= 200) say()
+    else owed = true
   }
   function ask() {
     if (!joined) return
     askedAt = now()
-    send({ v: VERSION, t: 'who', host: me })
+    send({ v: VERSION, t: 'who', host: me, epoch: highest() })
   }
   function keep() {
+    keptAt = now()
     // Not this device's board yet: still kept under the claim it was reloaded with.
-    const by = phase === 'starting' ? { epoch: mine?.epoch ?? 0, host: mine?.host ?? me } : { epoch, host: me }
-    save?.({ ...by, over, seq, board, acks, replaced: phase === 'elsewhere' })
+    const by = epoch ? { epoch, host: me } : { epoch: mine?.epoch ?? 0, host: mine?.host ?? me }
+    save?.({ ...by, over, seq, board, acks, heard, replaced: phase === 'elsewhere', chosen })
   }
   /** Something about the board changed: number it, keep it, say it. */
-  function changed({ moved = false, keepIt = true } = {}) {
-    if (phase === 'starting') {
-      // Not this device's to say yet; it goes out with the claim.
-      if (keepIt) keep()
-      return refresh()
-    }
-    seq += 1
+  function changed({ moved = false } = {}) {
+    number()
     if (moved) {
       movedAt = seq
-      pick = null
       for (const p of pages.values()) p.pick = null
     }
-    if (keepIt) keep()
+    keep()
     say()
     refresh()
   }
 
   // ---------- Who runs the board ----------
 
+  const highest = () => Math.max(epoch, mine?.epoch ?? 0, newest?.epoch ?? 0)
+  function note(c: Pick<Claim, 'epoch' | 'host'>) {
+    if (c.host !== me && (!newest || compareClaims(c, newest) > 0)) newest = { epoch: c.epoch, host: c.host }
+  }
+  function offer(state: StateMsg, fresh: boolean) {
+    if (state.host === me) return
+    const later = latest ? compareStates(state, latest.state) : 1
+    if (later >= 0) latest = { state, fresh: fresh || (later === 0 && latest?.fresh === true) }
+  }
+
   /** This device runs the board from now on. */
   function claim() {
-    const from = latest && !(mine && compareStates(latest, mine) <= 0) ? latest : null
-    if (from) {
-      // Carry on from the later board; one the coach chose just now stays, unless it's the same position with more on it.
-      if (!from.ended && (!chosen || from.board.id === board.id)) board = from.board
-      over = [...over, ...from.over, from.host]
+    const from = latest && latest.fresh && !latest.state.ended && !(mine && compareStates(latest.state, mine) <= 0) ? latest.state : null
+    // Carry on from the later board; one the coach chose just now goes up instead, unless that's the same position with more on it.
+    if (from && (!chosen || from.board.id === board.id)) {
+      board = from.board
+      aside = null
     }
-    if (latest) for (const [page, n] of Object.entries(latest.acks)) acks[page] = Math.max(acks[page] ?? 0, n)
+    if (latest) {
+      over = [...over, ...latest.state.over, latest.state.host]
+      for (const [page, n] of Object.entries(latest.state.acks)) acks = { ...acks, [page]: Math.max(acks[page] ?? 0, n) }
+    }
     over = [...new Set(over)].filter((h) => h !== me).slice(-MAX_OVER)
-    epoch = Math.max(seen + 1, Math.floor(now()))
-    seen = epoch
-    seq += 1
-    movedAt = seq
-    pick = null
+    // By hand it goes past everything; carrying on after a reload it only follows on from itself.
+    const byHand = chosen || taking !== null || !mine
+    epoch = byHand ? Math.max(highest() + 1, Math.floor(now())) : (mine?.epoch ?? 0) + 1
+    sure = byHand && joined
     phase = 'live'
+    mute = false
+    taking = null
     chosen = false
     mine = null
     latest = null
+    speaksSince = now()
+    if (from?.met || somePage((p) => !p.own && hears(p))) meet()
+    changed({ moved: true })
+  }
+
+  /** At the end of listening: no other device answered. */
+  function begin() {
+    // Carrying on after a reload, but the board has been on another device since (which isn't answering now), or the lesson has ended there.
+    if (!chosen && mine && newest && compareClaims(newest, mine) > 0) {
+      if (latest?.state.ended && compareClaims(latest.state, newest) >= 0) finish()
+      else giveWay()
+    } else claim()
+  }
+
+  /** Another device runs the board: this one hadn't got to it yet. */
+  function giveWay() {
+    phase = 'elsewhere'
+    chosen = false
+    aside = null
     keep()
-    say()
     refresh()
   }
 
@@ -197,183 +332,251 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
   function stepBack(by: StateMsg | null) {
     phase = 'elsewhere'
     mine = { epoch, host: me, seq }
-    latest = by
+    latest = by && { state: by, fresh: true }
     otherHeard = by ? now() : -Infinity
-    pick = null
+    sure = false
+    mute = false
+    aside = null
+    undo = null
     keep()
     if (!by) ask()
     refresh()
   }
 
+  /** Still the one. */
+  function carryOn() {
+    mute = false
+    speaksSince = now()
+    say()
+    refresh()
+  }
+
+  /** The numbers have gone past this device's, though the coach put it in charge (a clock running ahead somewhere): go past them. */
+  function goPast(host: string) {
+    over = [...new Set([...over, host])].slice(-MAX_OVER)
+    epoch = highest() + 1
+    speaksSince = now()
+    changed()
+  }
+
+  /** The student follows this claim. If it isn't this device's: was this one replaced without hearing of it? True when that changed anything. */
+  function follows(c: Claim): boolean {
+    if (phase !== 'live' || compareClaims(c, { epoch, host: me }) <= 0) return false
+    if (sure && !c.over.includes(me)) goPast(c.host)
+    else stepBack(null)
+    return true
+  }
+
+  /** Another device's board. */
   function onState(m: StateMsg) {
     if (m.host === me) return
-    seen = Math.max(seen, m.epoch)
-    if (phase === 'ended') return
-    if (phase === 'live') {
-      if (compareClaims(m, { epoch, host: me }) < 0) {
-        // A device that was replaced and hasn't heard: this puts it right.
-        if (!m.ended && now() - saidAt > 300) say()
-      } else if (m.ended) finish()
-      else stepBack(m)
+    note(m)
+    const later = phase === 'live' || phase === 'ended' ? compareClaims(m, { epoch, host: me }) : mine ? compareClaims(m, mine) : 1
+    if (phase === 'ended') {
+      if (later > 0) nothingToTell = true
       return
     }
-    if (!latest || compareStates(m, latest) >= 0) latest = m
+    if (phase === 'live') {
+      if (later > 0) {
+        if (m.ended) finish(true)
+        else stepBack(m)
+      }
+      // A device that was replaced and hasn't heard: this puts it right.
+      else if (!m.ended && since(saidAt) > 300) say()
+      return
+    }
+    offer(m, true)
     if (m.ended) {
-      // The coach ended the lesson on the other device: it's over here too. (A new "Go live" after that isn't.)
-      if (phase === 'elsewhere' && compareStates(m, latest) >= 0) finish()
+      // The coach ended the lesson on the other device: it's over here too. (Not if "Go live" was pressed here since.)
+      if (!chosen && later >= 0 && latest?.state === m) finish(true)
       return
     }
     otherHeard = now()
-    if (phase === 'starting') phase = 'elsewhere'
+    if (phase === 'starting') {
+      // One with an older claim than this device had steps back once it hears this one.
+      if (chosen || later >= 0) giveWay()
+    } else if (taking !== null) claim()
     refresh()
+  }
+
+  /** A device asks who runs the board. */
+  function onWho(m: WhoMsg) {
+    if (m.host === me) return
+    // It knows of this number; it doesn't say whose it is.
+    note({ epoch: m.epoch, host: '' })
+    // One back from a break with a number past this one's, though the coach put this one in charge meanwhile.
+    if (phase === 'live' && !mute && sure && m.epoch > epoch) goPast(m.host)
+    else say()
   }
 
   // ---------- The student's page ----------
 
-  function hear(id: string, m?: HelloMsg) {
-    const before = pages.get(id)
-    pages.delete(id)
-    const page: Page = { n: 0, away: false, pick: null, oops: null, ...before, heard: now() }
-    if (!m) page.away = false
-    else if (m.n > page.n) {
+  function hear(m: HelloMsg | ActsMsg | HaveMsg) {
+    const t = now()
+    const page: Page = pages.get(m.me) ?? { own: m.own, since: t, heard: t, n: 0, has: { epoch: 0, host: '', seq: 0 }, away: false, deaf: null, pick: null, oops: null }
+    page.heard = t
+    if (m.t === 'hello' && m.n > page.n) {
       page.n = m.n
+      page.has = { epoch: m.epoch, host: m.host, seq: m.seq }
       page.away = m.away
+      page.deaf = m.calling ? (page.deaf ?? t) : null
       page.oops = m.oops
       // Picked up on the board as it is now, not on one that has changed since.
       page.pick = m.epoch === epoch && m.host === me && m.seq >= movedAt ? m.pick : null
     }
     // Last heard, last in the list.
-    pages.set(id, page)
+    pages.delete(m.me)
+    pages.set(m.me, page)
     if (pages.size > MAX_PAGES) pages.delete(pages.keys().next().value as string)
+    if (page.own) return
+    heard = t
+    if (phase === 'starting' || phase === 'live') meet()
+  }
+
+  /** The student is here: from now on there's one board, the lesson's. */
+  function meet() {
+    if (met) return
+    met = true
+    aside = null
+    undo = null
+    keep()
   }
 
   function onHello(m: HelloMsg) {
-    seen = Math.max(seen, m.epoch)
-    hear(m.me, m)
-    if (phase === 'live') {
-      if (compareClaims(m, { epoch, host: me }) > 0) {
-        // The student follows another device. One that took over from this one: step back.
-        if (m.over.includes(me)) return stepBack(null)
-        // One this device never heard of, from before it started (a clock running ahead): go past it.
-        over = [...new Set([...over, m.host])].slice(-MAX_OVER)
-        epoch = seen + 1
-        seen = epoch
-        changed()
-        return
-      }
-      const behind = m.calling || m.epoch !== epoch || m.host !== me || m.seq !== seq
-      if (now() - saidAt >= (behind ? 200 : ANSWER_AFTER)) say()
-    } else if (phase === 'ended' && now() - saidAt >= 200) say()
+    hear(m)
+    note(m)
+    if (follows(m)) return
+    const same = m.epoch === epoch && m.host === me
+    if (phase === 'live' && mute && same) return carryOn()
+    if (m.calling || !same || m.seq !== seq || !listed.includes(m.me)) answer()
+    else if (phase === 'live' && since(saidAt) >= ANSWER_AFTER) say()
     refresh()
   }
 
   function onActs(m: ActsMsg) {
-    hear(m.me)
-    if (phase !== 'live') return refresh()
+    hear(m)
+    if (phase !== 'live' || mute) return refresh()
     const fresh = m.list.filter((a) => a.n > (acks[m.me] ?? 0)).sort((a, b) => a.n - b.n)
     if (!fresh.length) {
       // Already dealt with; the page hasn't heard. Say so again.
-      if (now() - saidAt >= 200) say()
+      answer()
       return refresh()
     }
-    const before = board
+    const before = shown()
     for (const act of fresh) {
-      board = applyAct(board, act)
+      const was = shown()
+      const next = applyAct(was, act)
+      if (act.kind === 'move') remember(was, next, 'student')
+      put(next)
       acks = { ...acks, [m.me]: act.n }
     }
     trimAcks()
-    changed({ moved: board.at !== before.at || board.sans !== before.sans })
+    changed({ moved: shown().at !== before.at || shown().sans !== before.sans })
   }
 
   /** Forget the counts of page loads long gone. */
   function trimAcks() {
-    const ids = Object.keys(acks)
-    if (ids.length <= MAX_PAGES) return
-    for (const id of ids) {
-      if (Object.keys(acks).length <= MAX_PAGES) break
-      if (!pages.has(id)) delete acks[id]
-    }
+    const tooMany = Object.keys(acks).length - MAX_PAGES
+    if (tooMany <= 0) return
+    const gone = Object.keys(acks).filter((id) => !pages.has(id)).slice(0, tooMany)
+    acks = Object.fromEntries(Object.entries(acks).filter(([id]) => !gone.includes(id)))
   }
 
   function onHave(m: HaveMsg) {
-    seen = Math.max(seen, m.state.epoch)
-    hear(m.me)
-    if (phase === 'live' && compareClaims(m.state, { epoch, host: me }) > 0 && !m.state.over.includes(me)) {
-      // The answer came after this device went ahead: go past it.
-      epoch = seen + 1
-      seen = epoch
-      changed()
-      return
+    hear(m)
+    note(m.state)
+    if (phase === 'live') {
+      const later = compareClaims(m.state, { epoch, host: me })
+      if (later > 0 && m.state.ended) return finish(true)
+      if (later === 0 && mute) return carryOn()
+      follows(m.state)
     }
-    if ((phase === 'starting' || phase === 'elsewhere') && m.state.host !== me && (!latest || compareStates(m.state, latest) > 0)) latest = m.state
-    // Ended on the other device while this one was asleep.
-    if (phase === 'elsewhere' && latest?.ended && mine && compareStates(latest, mine) > 0) finish()
+    if (phase === 'starting' || phase === 'elsewhere') {
+      offer(m.state, m.ago < STALE_AFTER)
+      // Ended on the other device while this one was asleep.
+      if (phase === 'elsewhere' && latest?.state.ended && mine && compareClaims(latest.state, mine) > 0) return finish(true)
+    }
     refresh()
-  }
-
-  function onWho(from: string) {
-    if (from !== me && phase === 'live') say()
   }
 
   // ---------- What the app calls ----------
 
-  function receive(m: Msg) {
+  function receive(m: Heard) {
     if (m.t === 'state') onState(m)
     else if (m.t === 'hello') onHello(m)
     else if (m.t === 'acts') onActs(m)
     else if (m.t === 'have') onHave(m)
-    else onWho(m.host)
+    else if (m.t === 'who') onWho(m)
+    else {
+      outdated = true
+      refresh()
+    }
   }
 
   /** The connection came up or went down. */
   function wire(on: boolean) {
     if (on === joined) return
     joined = on
-    if (on) {
+    if (!on) sure = false
+    else {
       joinedAt = now()
-      if (phase === 'starting' || phase === 'elsewhere') ask()
-      else say()
+      if (phase === 'live') mute = true
+      if (phase === 'ended') say()
+      else ask()
     }
     refresh()
   }
 
   /** A couple of times a second. */
   function tick() {
-    const t = now()
     if (joined) {
-      if (phase === 'starting') {
-        if (t - joinedAt >= LISTEN + (start.patience ?? 0)) claim()
-        else if (t - askedAt >= ASK_EVERY) ask()
+      if (phase === 'starting' || (phase === 'live' && mute) || taking !== null) {
+        const patience = phase === 'starting' ? (start.patience ?? 0) : 0
+        if (since(Math.max(joinedAt, taking ?? 0)) < LISTEN + patience) {
+          if (since(askedAt) >= ASK_EVERY) ask()
+        } else if (phase === 'starting') begin()
+        else if (phase === 'live') carryOn()
+        else claim()
       } else if (phase === 'live') {
-        if (t - saidAt >= BEAT) say()
-      } else if (phase === 'ended' && endSaid < 3 && t - saidAt >= 300) {
-        endSaid += 1
+        if (owed || since(saidAt) >= BEAT) say()
+      } else if (phase === 'ended' && (owed || repeats > 0) && since(saidAt) >= 300) {
+        repeats = Math.max(0, repeats - 1)
         say()
       }
     }
+    if (undo && since(undo.at) > UNDO_FOR) undo = null
+    // So a reload knows the student was here a moment ago.
+    if (phase === 'live' && heard !== null && since(heard) < GONE_AFTER && since(keptAt) > 20_000) keep()
     refresh()
   }
 
   const canChange = () => phase === 'live' || phase === 'starting'
-
-  /** Put `next` in the board's place. False when this device doesn't run the board, or nothing changed. */
-  function put(next: LiveBoard | null, moved: boolean): boolean {
-    if (!canChange() || !next || next === board) return false
-    board = next
-    changed({ moved })
-    return true
+  /** The board after something was done on it: the lesson's, or while the student isn't there yet, this screen's. */
+  function put(next: LiveBoard) {
+    if (next === shown()) return
+    if (met) board = next
+    else aside = next
   }
 
-  function finish() {
+  /** `after` lacks moves that `before` had: they can be brought back for a while. */
+  function remember(before: LiveBoard, after: LiveBoard, by: Who) {
+    if (before === after || before.sans.every((san, i) => after.sans[i] === san)) return
+    undo = { board: before, at: now(), view: { by, label: movesOf(after)[after.at - 1]?.label ?? '' } }
+  }
+
+  /** The lesson is over. `there`: ended on another device, which tells the student. */
+  function finish(there = false) {
     if (phase === 'ended') return
-    const ran = phase === 'live'
+    nothingToTell = there || phase !== 'live'
+    repeats = nothingToTell ? 0 : 3
     phase = 'ended'
     endedAt = now()
-    pick = null
-    if (ran) {
-      seq += 1
-      say()
-    } else endSaid = 3
+    aside = null
+    undo = null
+    taking = null
+    mute = false
+    number()
+    if (!nothingToTell) say()
     refresh()
   }
 
@@ -381,58 +584,130 @@ export function createHost({ me, now, send, save, onChange }: HostDeps, start: H
     receive,
     wire,
     tick,
-    /** A move by the coach, where the board stands. */
-    play: (san: string) => canChange() && put(playMove(board, san), true),
-    step: (at: number) => put(stepTo(board, at), true),
-    reset: () => put(resetBoard(board), true),
-    /** Another position (or this one afresh). */
-    show: (next: LiveBoard) => put(next, true),
-    side: (side: Side) => side !== board.side && put({ ...board, side }, false),
+    /** A move by the coach, on the board as they saw it: turned down if that has changed since. */
+    play: (san: string, place: Place = placeOf(shown())) => {
+      const before = shown()
+      const after = canChange() && isAt(before, place) ? playMove(before, san) : null
+      if (!after) return false
+      remember(before, after, 'coach')
+      put(after)
+      changed({ moved: true })
+      return true
+    },
+    /** Along the moves already played, for both. */
+    step: (at: number) => {
+      const after = stepTo(shown(), at)
+      if (!canChange() || after === shown()) return false
+      put(after)
+      changed({ moved: true })
+      return true
+    },
+    /** The position afresh: moves and drawings gone. */
+    reset: () => {
+      const before = shown()
+      if (!canChange() || isUntouched(before)) return false
+      undo = { board: before, at: now(), view: { by: 'coach', label: null } }
+      aside = null
+      board = resetBoard(board)
+      changed({ moved: true })
+      return true
+    },
+    /** Take back the last change that wiped moves off the board. */
+    undo: () => {
+      if (!undo || !canChange()) return false
+      put({ ...undo.board, side: board.side })
+      undo = null
+      changed({ moved: true })
+      return true
+    },
+    /** Another position (or this one as given). */
+    show: (next: LiveBoard) => {
+      if (!canChange() || next === shown()) return false
+      board = next
+      aside = null
+      undo = null
+      changed({ moved: true })
+      return true
+    },
+    /** The student's colour. */
+    side: (side: Side) => {
+      if (!canChange() || side === board.side) return false
+      board = { ...board, side }
+      if (aside) aside = { ...aside, side }
+      changed()
+      return true
+    },
     /** The coach's own drawings, at the move they were drawn on (if the board still has it). */
-    marks: (patch: Partial<Marks>, place: Place = placeOf(board)) => hasPlace(board, place) && put(withMarks(board, 'coach', place.at, patch), false),
-    pick: (square: string | null) => {
-      if (phase !== 'live' || square === pick) return
-      pick = square
-      changed({ keepIt: false })
+    marks: (patch: Partial<Marks>, place: Place = placeOf(shown())) => {
+      if (!canChange() || !hasPlace(shown(), place)) return false
+      // Drawn on a part of the lesson's board, the student will see it when they come.
+      if (hasPlace(board, place)) board = withMarks(board, 'coach', place.at, patch)
+      if (aside) aside = withMarks(aside, 'coach', place.at, patch)
+      changed()
+      return true
     },
     look: (next: SolveLook) => {
       if (JSON.stringify(next) === JSON.stringify(look)) return
       look = next
-      if (phase === 'live') changed({ keepIt: false })
+      number()
+      say()
+    },
+    /** The coach's page went out of sight, or came back. */
+    away: (on: boolean) => {
+      if (on === away) return
+      away = on
+      say()
     },
     /** The coach wants this device to run the board. */
     takeOver: () => {
-      if (phase === 'elsewhere') claim()
+      if (phase !== 'elsewhere' || taking !== null) return
+      taking = now()
+      ask()
+      refresh()
     },
-    end: finish,
-    /** The end has been said (or there was no one to say it to): the connection can close. */
-    finished: () => phase === 'ended' && (endSaid >= 3 || now() - endedAt > 60_000),
+    end: () => {
+      // Pressed right after a reload: it's this device's lesson to end.
+      if (phase === 'starting' && mine) claim()
+      finish()
+    },
+    /** The end has been told to whoever might have been asleep, or there's no one to tell: the connection can close. */
+    finished: () => phase === 'ended' && repeats === 0 && (nothingToTell || (heard === null && pages.size === 0) || since(endedAt) > TELL_THE_END),
     view: () => view,
   }
 
   // ---------- What the screen shows ----------
 
+  function isBehind(p: Page): boolean {
+    const missed = p.has.epoch === epoch && p.has.host === me ? changes.find((c) => c.seq > p.has.seq)?.at : 0
+    return missed !== undefined && since(Math.max(missed, speaksSince, p.since)) > BEHIND_AFTER
+  }
+
   function snapshot(): HostView {
-    const t = now()
-    let heard: number | null = null
-    let student: HostView['student'] = 'none'
-    let studentPick: string | null = null
-    let oops: string | null = null
-    for (const p of pages.values()) {
-      const there = t - p.heard < GONE_AFTER
-      // Several pages (a phone and a tablet): whoever is here counts first, then the last one heard.
-      if (there && !p.away) student = 'here'
-      else if (student !== 'here' && p.heard >= (heard ?? -Infinity)) student = p.away ? 'away' : 'lost'
-      if (there && p.pick) studentPick = p.pick
-      if (p.oops && there) oops = p.oops
-      heard = Math.max(heard ?? -Infinity, p.heard)
+    const theirs = [...pages.values()].filter((p) => !p.own)
+    const here = theirs.filter((p) => isHere(p) && !p.away)
+    return {
+      phase,
+      taking: taking !== null,
+      board: shown(),
+      trying: aside !== null,
+      studentPick: [...pages.values()].findLast((p) => isHere(p) && p.pick)?.pick ?? null,
+      // With several pages (a phone and a tablet) one that's here counts first, then the last one heard.
+      student: here.length ? 'here' : theirs.at(-1)?.away ? 'away' : heard !== null ? 'lost' : 'none',
+      studentHeard: heard,
+      screens: here.length,
+      behind: phase === 'live' && !mute && here.some(isBehind),
+      preview: somePage((p) => p.own && isHere(p)),
+      joined: joined && !mute,
+      otherHere: phase === 'elsewhere' && since(otherHeard) < GONE_AFTER,
+      undo: undo?.view ?? null,
+      oops: here.findLast((p) => p.oops)?.oops ?? null,
+      outdated,
     }
-    return { phase, board, pick, studentPick, student, studentHeard: heard, joined, otherHere: phase === 'elsewhere' && t - otherHeard < GONE_AFTER, oops }
   }
   let view = snapshot()
   function refresh() {
     const next = snapshot()
-    // When the student was last heard changes all the time; it's a change worth showing only once they've dropped off.
+    // When the student was last heard changes all the time; it's worth showing only once they've dropped off.
     const same = (Object.keys(next) as (keyof HostView)[]).every((k) => next[k] === view[k] || (k === 'studentHeard' && next.student === 'here'))
     if (same) return
     view = next

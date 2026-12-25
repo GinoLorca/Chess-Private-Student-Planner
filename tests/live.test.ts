@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Chess } from 'chess.js'
-import { boardId, fenOf, followsAnswer, isFen, marksAt, movesOf, newBoard, playMove, shareFen, stepTo, withMarks, type LiveBoard, type Marks } from '../src/lib/live/board.ts'
+import { boardId, fenOf, followsAnswer, isFen, marksAt, movesOf, newBoard, placeOf, playMove, shareFen, stepTo, withMarks, type LiveBoard, type Marks } from '../src/lib/live/board.ts'
 import { createGuest, type Guest } from '../src/lib/live/guest.ts'
 import { createHost, type Host, type HostSave, type HostStart } from '../src/lib/live/host.ts'
 import { parse, type Msg } from '../src/lib/live/protocol.ts'
@@ -101,15 +101,17 @@ class Coach extends Device {
   }
 }
 
-/** The student's page. */
+/** The student's page (or the coach's `own` look at it). */
 class Student extends Device {
   guest: Guest
-  constructor(world: World, name: string) {
+  own: boolean
+  constructor(world: World, name: string, own = false) {
     super(world, name)
+    this.own = own
     this.guest = this.load()
   }
   load() {
-    return createGuest({ me: newId('s'), now: this.now, send: this.say })
+    return createGuest({ me: newId('s'), own: this.own, now: this.now, send: this.say })
   }
   reload() {
     this.drop()
@@ -254,6 +256,18 @@ test('any saved position becomes one the other side takes', () => {
   assert.equal(shareFen('4k3/8/8/8/8/8/8/4K3', 'b').split(' ')[1], 'b')
 })
 
+test('castling can be played wherever king and rook are at home, unless the position says otherwise', () => {
+  const rights = (fen: string) => shareFen(fen, 'w').split(' ')[2]
+  assert.equal(rights('r3k2r/8/8/8/8/8/8/R3K2R w - - 0 1'), 'KQkq')
+  assert.equal(rights('4k2r/8/8/8/8/8/8/R4K2 w - - 0 1'), 'k')
+  assert.equal(rights('4k3/8/8/8/8/8/8/4K3 w - - 0 1'), '-')
+  assert.equal(rights('r3k2r/8/8/8/8/8/8/R3K2R w Q - 0 1'), 'Q')
+  const b = newBoard('x', shareFen('4k3/8/8/8/8/8/8/4K2R w - - 0 9', 'w'))
+  assert.deepEqual(movesOf(playMove(b, 'O-O') as LiveBoard).map((m) => m.label), ['9. O-O'])
+  // One that can't be loaded for its en passant square alone keeps its move number.
+  assert.equal(shareFen('r3k2r/8/8/8/8/8/8/R3K2R w KQkq e3 0 12', 'w'), 'r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 12')
+})
+
 test('how far the answer has been played', () => {
   const answer = ['Qxf7#']
   const b = position(0)
@@ -354,16 +368,73 @@ test('a drawing made while the coach stepped away lands on the move it was made 
   assert.equal(marksAt(coach.view.board, 'student', 0).arrows.length, 0)
 })
 
-test('each side sees the piece the other has picked up, until the position changes', () => {
+test('a move counts only on the board it was meant for', () => {
   const { world, coach, student, host } = lesson()
-  host.pick('e2')
+  // A piece still in hand as the position changes under it.
+  const seen = { coach: placeOf(coach.view.board), student: placeOf(student.board) }
+  student.guest.play('e4')
+  world.run(200)
+  assert.equal(host.play('d4', seen.coach), false)
+  assert.equal(student.guest.play('d4', seen.student), false)
+  together(coach, student)
+  assert.deepEqual(coach.view.board.sans, ['e4'])
+})
+
+test('a move that arrives late doesn’t wipe what the coach has played since', () => {
+  const { world, coach, student, host } = lesson()
+  world.stop = (m) => m.t === 'acts'
+  student.guest.play('c4')
+  // Meanwhile the coach shows a line and comes back to where it began.
+  for (const san of ['e4', 'e5', 'Nf3']) host.play(san)
+  host.step(0)
+  world.stop = null
+  world.run(2500)
+  together(coach, student)
+  assert.deepEqual(coach.view.board.sans, ['e4', 'e5', 'Nf3'])
+})
+
+test('a move that wipes others off the board can be undone', () => {
+  const { world, coach, student, host } = lesson()
+  for (const san of ['e4', 'e5', 'Nf3']) host.play(san)
+  host.marks({ arrows: [arrow('f3', 'e5')] })
+  host.step(1)
+  world.run(300)
+  assert.equal(coach.view.undo, null)
+  student.guest.play('c5')
+  world.run(300)
+  assert.deepEqual(coach.view.undo, { by: 'student', label: '1...c5' })
+  assert(host.undo())
+  world.run(300)
+  together(coach, student)
+  assert.deepEqual(student.board.sans, ['e4', 'e5', 'Nf3'])
+  assert.equal(student.board.at, 1)
+  assert.equal(marksAt(student.board, 'coach', 3).arrows.length, 1)
+  assert.equal(coach.view.undo, null)
+  assert.equal(host.undo(), false)
+  // The same goes for a fresh start, for a while; and stepping back loses nothing in the first place.
+  host.reset()
+  assert.deepEqual(coach.view.undo, { by: 'coach', label: null })
+  world.run(31_000)
+  assert.equal(coach.view.undo, null)
+  host.play('d4')
+  host.step(0)
+  assert.equal(coach.view.undo, null)
+  host.play('d4')
+  assert.equal(coach.view.undo, null, 'the same move again just steps on')
+  host.step(0)
+  host.play('c4')
+  assert.deepEqual(coach.view.undo, { by: 'coach', label: '1. c4' })
+  host.show(position(1))
+  assert.equal(coach.view.undo, null, 'not on another position')
+})
+
+test('the coach sees the piece the student has picked up, until the position changes', () => {
+  const { world, coach, student, host } = lesson()
   student.guest.pick('g1')
   world.run(200)
-  assert.equal(student.view.coachPick, 'e2')
   assert.equal(coach.view.studentPick, 'g1')
   host.play('d4')
   world.run(200)
-  assert.equal(student.view.coachPick, null)
   assert.equal(coach.view.studentPick, null)
 })
 
@@ -379,6 +450,114 @@ test('a position left and come back to is as it was', () => {
   together(coach, student)
   assert.deepEqual(student.board.sans, ['e4'])
   assert.equal(marksAt(student.board, 'coach').arrows.length, 1)
+})
+
+// ---------- Before the student is there ----------
+
+test('what the coach tries before the student comes never reaches them', () => {
+  const world = new World(3)
+  const coach = new Coach(world, 'coach')
+  const student = new Student(world, 'student')
+  const seen: LiveBoard[] = []
+  coach.connect()
+  const host = coach.goLive(position(3))
+  world.run(2000)
+  host.marks({ arrows: [arrow('e2', 'e4')] })
+  host.play('e4')
+  host.play('e5')
+  host.marks({ arrows: [arrow('g1', 'f3')] })
+  assert.equal(coach.view.trying, true)
+  assert.deepEqual(coach.view.board.sans, ['e4', 'e5'])
+  assert.deepEqual(coach.saved?.board.sans, [])
+  // Back at the start, a drawing there is on the board the student will see.
+  host.step(0)
+  host.marks({ arrows: [arrow('d2', 'd4')] })
+  host.step(2)
+  student.connect()
+  world.run(3000, () => student.view.board && seen.push(student.view.board))
+  assert(seen.length > 0)
+  assert(seen.every((b) => b.sans.length === 0), 'not for a moment')
+  assert.equal(coach.view.trying, false)
+  together(coach, student)
+  assert.equal(marksAt(student.board, 'coach').arrows[0].endSquare, 'd4')
+  // From here on it's one board.
+  host.play('d4')
+  world.run(200)
+  together(coach, student)
+  // Also after a reload in the middle of the lesson, with the student out of reach for a moment.
+  student.drop()
+  coach.reload()
+  world.run(2000)
+  assert.equal(coach.view.student, 'lost', 'they were here a moment ago')
+  coach.host?.play('d5')
+  student.connect()
+  world.run(1000)
+  together(coach, student)
+  assert.deepEqual(student.board.sans, ['d4', 'd5'])
+})
+
+test('picked up again long after the student left, the board waits for them as it was', () => {
+  const { world, coach, student, host } = lesson()
+  host.play('e4')
+  world.run(300)
+  student.drop()
+  world.run(12 * 60_000)
+  coach.reload()
+  world.run(2000)
+  assert.equal(coach.view.phase, 'live')
+  assert.equal(coach.view.student, 'lost')
+  coach.host?.play('e5')
+  assert.equal(coach.view.trying, true)
+  student.connect()
+  world.run(1000)
+  together(coach, student)
+  assert.deepEqual(student.board.sans, ['e4'])
+})
+
+test('the coach’s own look at the student’s page works both ways, and isn’t taken for the student', () => {
+  const world = new World(4)
+  const coach = new Coach(world, 'coach')
+  const preview = new Student(world, 'preview', true)
+  coach.connect()
+  const host = coach.goLive(position(3))
+  preview.connect()
+  world.run(2500)
+  assert.equal(coach.view.student, 'none')
+  assert.equal(coach.view.preview, true)
+  host.play('e4')
+  world.run(200)
+  assert.deepEqual(preview.board.sans, ['e4'])
+  preview.guest.play('e5')
+  world.run(200)
+  assert.deepEqual(coach.view.board.sans, ['e4', 'e5'])
+  assert.deepEqual(preview.board, coach.view.board)
+  // The student comes: the lesson's board, on all three.
+  const student = new Student(world, 'student')
+  student.connect()
+  world.run(500)
+  together(coach, student, preview)
+  assert.deepEqual(student.board.sans, [])
+  assert.equal(coach.view.student, 'here')
+  assert.equal(coach.view.screens, 1)
+})
+
+test('last week’s page, still open, gets this week’s board and gives nothing of its own', () => {
+  const { world, coach, student, host } = lesson()
+  host.play('e4')
+  student.guest.play('e5')
+  world.run(500)
+  coach.drop()
+  coach.host = null
+  world.run(3000)
+  // Nobody there: what the student goes on playing is theirs alone.
+  student.guest.play('Nf3')
+  world.run(20 * 60_000)
+  assert.equal(student.view.phase, 'idle')
+  coach.connect()
+  coach.goLive(position(3))
+  world.run(3000)
+  together(coach, student)
+  assert.deepEqual(coach.view.board.sans, [])
 })
 
 // ---------- Lights ----------
@@ -418,10 +597,94 @@ test('the lights: before, here, out of sight, dropped, back', () => {
   coach.drop()
   world.run(9000)
   assert.equal(student.view.phase, 'quiet')
-  assert.equal(student.guest.play('e4'), false, 'nobody there to play with')
   coach.connect()
   world.run(300)
   together(coach, student)
+})
+
+test('the coach looks at Zoom and their page freezes: the student plays on, and it’s all there on return', () => {
+  const { world, coach, student, host } = lesson()
+  host.play('e4')
+  world.run(200)
+  host.away(true)
+  coach.sleep()
+  world.run(20_000)
+  assert.equal(student.view.phase, 'quiet')
+  assert.equal(student.view.coachAway, true)
+  assert(student.guest.play('e5'))
+  world.run(3000)
+  assert(student.guest.marks({ arrows: [arrow('g1', 'f3', '#3b9cff')] }))
+  assert.deepEqual(student.board.sans, ['e4', 'e5'])
+  assert.equal(student.view.sending, true)
+  world.run(60_000)
+  coach.wake()
+  host.away(false)
+  world.run(2500)
+  together(coach, student)
+  assert.equal(student.view.coachAway, false)
+  assert.deepEqual(coach.view.board.sans, ['e4', 'e5'])
+  assert.equal(marksAt(coach.view.board, 'student').arrows[0].endSquare, 'f3')
+})
+
+test('heard one way only: neither side is told all is well', () => {
+  for (const deaf of ['coach', 'student']) {
+    const { world, coach, student } = lesson()
+    world.stop = (_m, _from, to) => to.name === deaf
+    world.run(12_000)
+    assert.equal(coach.view.student, 'lost', `the ${deaf} hears nothing`)
+    assert.equal(student.view.phase, 'quiet', `the ${deaf} hears nothing`)
+    world.stop = null
+    world.run(3000)
+    together(coach, student)
+    assert.equal(coach.view.student, 'here')
+  }
+})
+
+test('two screens, and one that stays behind', () => {
+  const { world, coach, student, host } = lesson()
+  assert.equal(coach.view.screens, 1)
+  const phone = new Student(world, 'phone')
+  phone.connect()
+  world.run(1000)
+  assert.equal(coach.view.screens, 2)
+  assert.equal(coach.view.behind, false)
+  // Its messages get out, the board doesn't get in; it hasn't noticed itself yet.
+  world.stop = (m, _from, to) => to === phone && m.t === 'state'
+  host.play('e4')
+  world.run(3000)
+  assert.equal(coach.view.behind, false, 'a moment is nothing')
+  world.run(3000)
+  assert.equal(coach.view.behind, true)
+  world.stop = null
+  world.run(3000)
+  assert.equal(coach.view.behind, false)
+  together(coach, student, phone)
+  phone.drop()
+  world.run(8000)
+  assert.equal(coach.view.screens, 1)
+  assert.equal(coach.view.student, 'here')
+})
+
+test('a clock set back an hour in the middle of the lesson changes nothing', () => {
+  for (const which of ['coach', 'student']) {
+    const { world, coach, student, host } = lesson()
+    const device = which === 'coach' ? coach : student
+    device.skew -= 3600_000
+    world.run(3000)
+    together(coach, student)
+    host.play('e4')
+    student.guest.play('e5')
+    world.run(200)
+    student.guest.play('e5')
+    world.run(500)
+    together(coach, student)
+    assert.deepEqual(coach.view.board.sans, ['e4', 'e5'])
+    const before = world.sent
+    world.run(30_000)
+    assert.equal(coach.view.student, 'here')
+    assert.equal(student.view.phase, 'live')
+    assert((world.sent - before) / 30 < 3)
+  }
 })
 
 test('a page whose timers are asleep still counts as there, and still gets the moves', () => {
@@ -455,6 +718,32 @@ test('two people talking don’t set off a storm', () => {
 })
 
 // ---------- Reloads ----------
+
+test('reloaded just after “Go live”: the board still goes up', () => {
+  const { world, coach, student, host } = lesson()
+  host.play('e4')
+  world.run(300)
+  host.end()
+  world.run(3000)
+  coach.goLive(position(1))
+  world.run(200)
+  coach.host?.marks({ arrows: [arrow('d1', 'd8')] })
+  coach.reload()
+  world.run(3000)
+  together(coach, student)
+  assert.equal(student.board.id, position(1).id)
+  assert.equal(marksAt(student.board, 'coach').arrows.length, 1)
+})
+
+test('ended right after a reload: the student is told', () => {
+  const { world, coach, student } = lesson()
+  coach.reload()
+  world.run(200)
+  assert.equal(coach.view.phase, 'starting')
+  coach.host?.end()
+  world.run(500)
+  assert.equal(student.view.phase, 'ended')
+})
 
 test('the coach’s page reloads: everything is still there', () => {
   const { world, coach, student, host } = lesson()
@@ -565,6 +854,108 @@ test('a device that slept through being replaced doesn’t take the board back w
   together(ipad, student)
 })
 
+test('taking over just after waking up: with everything that happened meanwhile', () => {
+  const { world, coach, student, host } = lesson()
+  const ipad = new Coach(world, 'ipad')
+  ipad.connect()
+  ipad.goLive(position(1))
+  world.run(3000)
+  assert.equal(ipad.view.phase, 'elsewhere')
+  ipad.sleep()
+  for (const san of ['e4', 'e5', 'Nf3']) host.play(san)
+  world.run(20_000)
+  ipad.wake()
+  ipad.host?.takeOver()
+  assert.equal(ipad.view.taking, true)
+  world.run(500)
+  assert.equal(ipad.view.taking, false)
+  together(ipad, student)
+  assert.deepEqual(ipad.view.board.sans, ['e4', 'e5', 'Nf3'])
+  assert.equal(coach.view.phase, 'elsewhere')
+})
+
+test('a device that slept through being replaced says nothing of its own when it wakes or reloads', () => {
+  for (const back of ['wakes', 'reloads']) {
+    const { world, coach, student, host } = lesson()
+    host.play('e4')
+    world.run(300)
+    coach.sleep()
+    world.run(10_000)
+    const ipad = new Coach(world, 'ipad')
+    ipad.connect()
+    ipad.goLive(position(1))
+    world.run(3000)
+    ipad.host?.play('Rd8#')
+    world.run(300)
+    // The new one is out of reach just then: only the student's page is there to say so.
+    ipad.drop()
+    let old = 0
+    world.stop = (m, from) => {
+      if (from === coach && m.t === 'state') old += 1
+      return false
+    }
+    coach.awake = true
+    if (back === 'wakes') coach.wake()
+    else coach.reload()
+    world.run(5000)
+    assert.equal(coach.view.phase, 'elsewhere', back)
+    assert.equal(old, 0, back)
+    ipad.connect()
+    world.run(1000)
+    together(ipad, student)
+    assert.deepEqual(student.board.sans, ['Rd8#'])
+  }
+})
+
+test('with nobody there to say otherwise it carries on, and gives way once the other is back', () => {
+  const { world, coach, student } = lesson()
+  coach.sleep()
+  const ipad = new Coach(world, 'ipad')
+  world.run(10_000)
+  ipad.connect()
+  ipad.goLive(position(1))
+  world.run(3000)
+  ipad.drop()
+  student.drop()
+  coach.wake()
+  world.run(3000)
+  assert.equal(coach.view.phase, 'live')
+  ipad.connect()
+  world.run(3000)
+  assert.equal(coach.view.phase, 'elsewhere')
+  student.connect()
+  world.run(1000)
+  together(ipad, student)
+})
+
+test('a device put in charge by hand isn’t undone by one waking up with a clock that runs ahead', () => {
+  const world = new World(6)
+  const mac = new Coach(world, 'mac')
+  const student = new Student(world, 'student')
+  mac.skew = 2 * 3600_000
+  mac.connect()
+  mac.goLive(position(3))
+  student.connect()
+  world.run(3000)
+  together(mac, student)
+  mac.sleep()
+  student.sleep()
+  world.run(10_000)
+  // No one is there to tell the iPad of the Mac's number.
+  const ipad = new Coach(world, 'ipad')
+  ipad.connect()
+  ipad.goLive(position(1))
+  world.run(3000)
+  assert.equal(ipad.view.phase, 'live')
+  mac.wake()
+  world.run(3000)
+  assert.equal(ipad.view.phase, 'live')
+  assert.equal(mac.view.phase, 'elsewhere')
+  student.wake()
+  world.run(1000)
+  together(ipad, student)
+})
+
 test('a device whose clock is behind still gets through', () => {
   const { world, coach, student } = lesson()
   coach.sleep()
@@ -646,13 +1037,38 @@ test('ending the lesson, and going live again on the same link', () => {
   world.run(3000)
   world.net.loss = 0
   assert.equal(student.view.phase, 'ended')
-  assert.equal(host.finished(), true)
   assert.equal(student.guest.play('e5'), false)
   world.run(60_000)
   coach.goLive(position(3))
   world.run(3000)
   together(coach, student)
   assert.deepEqual(coach.view.board.sans, [], 'a new lesson starts the position afresh')
+})
+
+test('the end reaches a page that was asleep when it came, minutes later', () => {
+  const { world, coach, student, host } = lesson()
+  student.guest.away(true)
+  student.sleep()
+  world.run(5000)
+  host.end()
+  world.run(8 * 60_000)
+  assert.equal(host.finished(), false, 'still there to tell')
+  student.wake()
+  student.guest.away(false)
+  world.run(300)
+  assert.equal(student.view.phase, 'ended')
+  world.run(3 * 60_000)
+  assert.equal(host.finished(), true)
+  // With no one ever there, there's no one to tell.
+  const early = new World(2)
+  const alone = new Coach(early, 'alone')
+  alone.connect()
+  alone.goLive(position(0))
+  early.run(3000)
+  alone.host?.end()
+  early.run(3000)
+  assert.equal(alone.host?.finished(), true)
+  assert.equal(coach.view.phase, 'ended')
 })
 
 test('ended on one device, over on the other, even one that was asleep', () => {
@@ -695,7 +1111,8 @@ test('nonsense is as if it never came', () => {
     { ...good, epoch: 1e300 },
     { ...good, seq: 'x' },
     { ...good, host: '' },
-    { ...good, pick: 'z9' },
+    { ...good, hears: ['a b'] },
+    { ...good, n: undefined },
     { ...good, over: 'abc' },
     { ...good, acks: { a: -1 } },
     { ...good, board: null },
@@ -704,12 +1121,14 @@ test('nonsense is as if it never came', () => {
     { ...good, board: { ...good.board, sans: ['e4'], at: 2 } },
     { ...good, board: { ...good.board, marks: { coach: {}, student: { 0: { arrows: [{ startSquare: 'a1', endSquare: 'a2', color: 'red;}' }], highlights: [] } } } } },
     { v: 1, t: 'hello', me: 'a b' },
+    { v: 1, t: 'who', host: 'abc' },
+    { v: 1, t: 'have', me: 'abc', ago: -5, state: good },
     { v: 1, t: 'acts', me: 'abc', list: 'x' },
   ]
   for (const m of bad) assert.equal(parse(m), null, JSON.stringify(m))
   assert.deepEqual(parse({ ...good, v: 2 }), { t: 'newer' })
   // One bad item is turned down like any other, and doesn't hold up the ones after it.
-  const acts = parse({ v: 1, t: 'acts', me: 'zz', list: [{ n: 1, kind: 'move', san: '???', place: {} }, { n: 2, kind: 'move', san: 'e4', place: { id: coach.view.board.id, at: 0, line: '' } }] })
+  const acts = parse({ v: 1, t: 'acts', me: 'zz', list: [{ n: 1, kind: 'move', san: '???', place: {} }, { n: 2, kind: 'move', san: 'e4', place: { id: coach.view.board.id, at: 0, moves: '' } }] })
   assert(acts && acts.t === 'acts')
   coach.hear(acts)
   world.run(300)
@@ -736,7 +1155,7 @@ test('the student is only ever told what is on the board', () => {
   coach.host?.marks({ arrows: [arrow('g1', 'f3')], highlights: [{ square: 'e4', color: '#2ecc7166' }] })
   coach.host?.look({ skin: 'folder', board: 'wood', pieces: 'cburnett' })
   world.run(3000)
-  assert.deepEqual([...keys].sort(), ['acks', 'arrows', 'at', 'auto', 'board', 'calling', 'coach', 'color', 'endSquare', 'ended', 'epoch', 'highlights', 'host', 'id', 'look', 'marks', 'over', 'pick', 'pieces', 'sans', 'seq', 'side', 'skin', 'square', 'start', 'startSquare', 'student', 't', 'v'].sort())
+  assert.deepEqual([...keys].sort(), ['acks', 'arrows', 'at', 'auto', 'away', 'board', 'coach', 'color', 'endSquare', 'ended', 'epoch', 'hears', 'highlights', 'host', 'id', 'look', 'marks', 'met', 'n', 'over', 'pieces', 'sans', 'seq', 'side', 'skin', 'square', 'start', 'startSquare', 'student', 't', 'v'].sort())
 })
 
 // ---------- Anything can happen ----------
@@ -779,12 +1198,13 @@ function chaos(seed: number, devices: number) {
       return
     }
     const what = roll.below(10)
+    if (roll.chance(0.1)) h.away(roll.chance(0.5))
     if (what < 4) {
       const san = randomMove(roll, v.board)
       if (san) h.play(san)
     } else if (what === 4) h.step(roll.below(v.board.sans.length + 1))
     else if (what === 5) h.marks(randomMarks(roll))
-    else if (what === 6) h.pick(roll.chance(0.5) ? null : randomSquare(roll))
+    else if (what === 6) h.undo()
     else if (what === 7) {
       kept.push(v.board)
       h.show(roll.chance(0.5) ? position(roll.below(4)) : roll.pick(kept))

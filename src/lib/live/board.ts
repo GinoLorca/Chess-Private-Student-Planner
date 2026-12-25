@@ -1,6 +1,6 @@
 import { Chess } from 'chess.js'
 import { calcLine, sideToMove, type CalcLine } from '../captureCalc.ts'
-import { normalizeFen, parsePlacement, serializePlacement } from '../fen.ts'
+import { normalizeFen, parsePlacement, serializePlacement, type Placement } from '../fen.ts'
 import type { BoardArrow, BoardHighlight } from '../../types/domain.ts'
 
 // ---------------------------------------------------------------------------
@@ -37,11 +37,11 @@ export interface LiveBoard {
   marks: Record<Who, MarksByMove>
 }
 
-/** A point on a board: which position, how many moves in, and by which moves. */
+/** Where a board stood: which position, how many moves in, and all the moves on it (also those still to come). */
 export interface Place {
   id: string
   at: number
-  line: string
+  moves: string
 }
 
 export const NO_MARKS: Marks = { arrows: [], highlights: [] }
@@ -54,13 +54,33 @@ export const MAX_MARKS = 40
 export const isFen = (x: unknown): x is string =>
   typeof x === 'string' && x.length <= 100 && /^([pnbrqk1-8]{1,8}\/){7}[pnbrqk1-8]{1,8} [wb] (-|[KQkqA-Ha-h]{1,4}) (-|[a-h][36]) \d{1,4} \d{1,4}$/i.test(x)
 
+/** Castling as far as the pieces allow it: king and rook where they start. */
+function castling(pieces: Placement): string {
+  const side = (king: string, rank: string, short: string, long: string) =>
+    pieces[`e${rank}`] === `${king}K` ? (pieces[`h${rank}`] === `${king}R` ? short : '') + (pieces[`a${rank}`] === `${king}R` ? long : '') : ''
+  return side('w', '1', 'K', 'Q') + side('b', '8', 'k', 'q') || '-'
+}
+
 /**
  * A position as it's shared: always a FEN the other side takes. One saved
- * with a part missing or misspelt keeps its pieces and side to move.
+ * with a part missing or misspelt keeps its pieces, side to move and move
+ * number. Most are saved without saying whether castling is still on; then it
+ * is, wherever king and rook haven't left home.
  */
 export function shareFen(fen: string, side: Side): string {
-  const full = normalizeFen(fen, side)
-  return isFen(full) ? full : `${serializePlacement(parsePlacement(full))} ${sideToMove(full)} - - 0 1`
+  const [placement, toMove, rights, passant, half, full] = normalizeFen(fen, side).split(' ')
+  const pieces = parsePlacement(placement)
+  const count = (x: string, least: string) => (/^\d{1,4}$/.test(x) ? x : least)
+  const whole = [placement, toMove, rights === '-' ? castling(pieces) : rights, passant, half, full].join(' ')
+  return isFen(whole) && loads(whole) ? whole : [serializePlacement(pieces), toMove, castling(pieces), '-', count(half, '0'), count(full, '1')].join(' ')
+}
+function loads(fen: string): boolean {
+  try {
+    new Chess(fen)
+    return true
+  } catch {
+    return false
+  }
 }
 
 export function newBoard(id: string, start: string, side: Side = sideToMove(start)): LiveBoard {
@@ -96,17 +116,21 @@ export function isPlayable(start: string, sans: string[]): boolean {
 }
 
 export function placeOf(board: LiveBoard): Place {
-  return { id: board.id, at: board.at, line: board.sans.slice(0, board.at).join(' ') }
+  return { id: board.id, at: board.at, moves: board.sans.join(' ') }
 }
 
-/** The board stands exactly where `place` says. */
+/**
+ * The board stands exactly where `place` says, with the same moves still to
+ * come: one played there replaces those, so it must have been seen with them.
+ */
 export function isAt(board: LiveBoard, place: Place): boolean {
-  return board.at === place.at && hasPlace(board, place)
+  return board.id === place.id && board.at === place.at && board.sans.join(' ') === place.moves
 }
 
-/** `place` is a point of this board's moves, wherever the board stands now. */
+/** `place` is a point of this board's moves, wherever the board stands now and whatever comes after it. */
 export function hasPlace(board: LiveBoard, place: Place): boolean {
-  return board.id === place.id && place.at <= board.sans.length && board.sans.slice(0, place.at).join(' ') === place.line
+  const there = place.moves ? place.moves.split(' ') : []
+  return board.id === place.id && place.at <= board.sans.length && place.at <= there.length && board.sans.slice(0, place.at).join(' ') === there.slice(0, place.at).join(' ')
 }
 
 const upTo = (marks: MarksByMove, at: number): MarksByMove =>

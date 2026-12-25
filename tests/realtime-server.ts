@@ -24,6 +24,8 @@ export interface RealtimeServer {
   refusing: boolean
   /** Hold every message back this long (ms). */
   delay: number
+  /** Take this long to let a new connection in (ms). */
+  opens: number
   /** Connections made since the start. */
   made: number
   kill: (which?: (c: Conn, i: number) => boolean) => void
@@ -77,6 +79,7 @@ export async function startRealtime(port = 0): Promise<RealtimeServer> {
     heard: [],
     refusing: false,
     delay: 0,
+    opens: 0,
     made: 0,
     kill: (which = () => true) => [...it.conns].filter(which).forEach((c) => c.socket.destroy()),
     blackhole: (which = () => true) => it.conns.filter(which).forEach((c) => (c.dead = true)),
@@ -100,12 +103,17 @@ export async function startRealtime(port = 0): Promise<RealtimeServer> {
     const key = createHash('sha1')
       .update(`${req.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
       .digest('base64')
-    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${key}\r\n\r\n`)
+    const letIn = () => {
+      if (!socket.destroyed) socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${key}\r\n\r\n`)
+    }
+    if (it.opens) setTimeout(letIn, it.opens)
+    else letIn()
     const conn: Conn = { id: ++ids, socket, topics: new Map(), dead: false }
     it.conns.push(conn)
     it.made += 1
     const gone = () => (it.conns = it.conns.filter((c) => c !== conn))
     socket.on('close', gone)
+    socket.on('end', () => socket.end())
     socket.on('error', gone)
 
     const text = (raw: string) => {

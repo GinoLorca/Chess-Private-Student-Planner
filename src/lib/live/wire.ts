@@ -22,6 +22,8 @@ export interface WireHandlers {
   /** Connected (true) or not (false); told only when it changes. */
   joined: (on: boolean) => void
   message: (raw: unknown) => void
+  /** In sight and on a network, yet not connected for half a minute, whatever was tried: perhaps the page itself needs a fresh start. Said again every second. */
+  stuck?: () => void
 }
 
 export interface Wire {
@@ -34,12 +36,15 @@ export interface Wire {
 const HEARTBEAT = 5000
 /** Nothing at all heard for this long on a connection that should be up: it isn't. */
 const SILENT = 12_000
-/** Not connected after this long: start afresh. */
-const STUCK = 10_000
+/** Not connected after this long: start afresh, with more patience each time (a slow line may need it). */
+const STUCK = [10_000, 15_000, 25_000, 40_000]
 /** Back from sleep, or on another network: how long a connection that claims to be up has to prove it. */
 const PROVE = 2500
-/** A page's timers ran late by this much: it was asleep. */
+/** Nothing happened on the page for this long: it was asleep. After a long sleep the connection is gone for sure. */
 const SLEPT = 8000
+const SLEPT_LONG = 60_000
+/** Awake and still not connected after this long: see `stuck`. */
+const HOPELESS = 30_000
 
 /** `server` null: no backend (the demo), pages of the same browser hear each other. */
 export function openWire(server: WireServer | null, room: string, on: WireHandlers): Wire {
@@ -48,30 +53,47 @@ export function openWire(server: WireServer | null, room: string, on: WireHandle
 
 function overRealtime(server: WireServer, topic: string, on: WireHandlers): Wire {
   let line: ReturnType<typeof dial> | null = null
+  /** What the library says of the connection. */
+  let subscribed = false
+  /** The page was asleep: whether it still is what the library says has to be seen first. */
+  let doubted = false
   let up = false
   let closed = false
+  /** Attempts in a row that came to nothing, and those of them that had all the time they were given. */
+  let failed = 0
+  let ranOut = 0
+  let downSince = Date.now()
   let dialledAt = 0
   let heardAt = 0
-  /** When it must have been heard from by (0: not being asked). */
-  let proveBy = 0
   let checkedAt = Date.now()
+  /** The sign of life asked for, and when it must have come by. */
+  let proof: { ref: string; by: number } | null = null
 
-  const heard = () => {
-    heardAt = Date.now()
-    proveBy = 0
-  }
-  const set = (now: boolean) => {
+  function tell() {
+    const now = subscribed && !doubted
     if (now === up || closed) return
     up = now
+    if (up) failed = ranOut = 0
+    else downSince = Date.now()
     on.joined(up)
   }
 
   function dial() {
-    // Every frame that arrives counts as a sign of life, whatever it is.
+    // Every frame that arrives counts as a sign of life, whatever it is; the one asked for by name is proof.
     class Socket extends WebSocket {
       constructor(url: string | URL, protocols?: string | string[]) {
         super(url, protocols)
-        this.addEventListener('message', () => line === mine && heard())
+        this.addEventListener('message', (e: MessageEvent<unknown>) => {
+          if (line !== mine || closed) return
+          noticeSleep()
+          if (line !== mine) return
+          heardAt = Date.now()
+          if (proof && typeof e.data === 'string' && e.data.includes(proof.ref)) {
+            proof = null
+            doubted = false
+            tell()
+          }
+        })
       }
     }
     const client = createClient(server.url, server.key, {
@@ -81,7 +103,7 @@ function overRealtime(server: WireServer, topic: string, on: WireHandlers): Wire
         transport: Socket,
         heartbeatIntervalMs: HEARTBEAT,
         timeout: 8000,
-        reconnectAfterMs: (tries: number) => [300, 1000, 2000][tries - 1] ?? 5000,
+        reconnectAfterMs: (n: number) => [300, 1000, 2000][n - 1] ?? 5000,
       },
     })
     const channel = client.channel(topic, { config: { broadcast: { self: false } } })
@@ -90,7 +112,16 @@ function overRealtime(server: WireServer, topic: string, on: WireHandlers): Wire
       if (line === mine && !closed) on.message(payload)
     })
     channel.subscribe((status) => {
-      if (line === mine) set(status === 'SUBSCRIBED')
+      if (line !== mine || closed) return
+      subscribed = status === 'SUBSCRIBED'
+      if (subscribed) {
+        heardAt = Date.now()
+        proof = null
+        doubted = false
+      }
+      tell()
+      // Out of sight the library doesn't reconnect, and a page's repeating timers run once a minute there; a single one set right now does run.
+      if (!subscribed && document.visibilityState !== 'visible') window.setTimeout(() => line === mine && !subscribed && wake(), Math.min(1600 * (failed + 1), 10_000))
     })
     return mine
   }
@@ -98,42 +129,69 @@ function overRealtime(server: WireServer, topic: string, on: WireHandlers): Wire
   function start() {
     const old = line
     line = null
-    set(false)
+    if (old && !subscribed) {
+      failed += 1
+      if (Date.now() - dialledAt > patience()) ranOut += 1
+    }
+    subscribed = false
+    doubted = false
+    proof = null
+    tell()
     dialledAt = Date.now()
-    proveBy = 0
     line = dial()
     if (old) hangUp(old)
   }
+  const patience = () => STUCK[Math.min(ranOut, STUCK.length - 1)]
 
   /** Still there? Ask the server, and give it a moment to answer. */
   function prove() {
-    if (proveBy || !line) return
-    proveBy = Date.now() + PROVE
-    line.client.realtime.push({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref: `prove${proveBy}` })
+    if (proof || !line) return
+    proof = { ref: `prove${Date.now()}`, by: Date.now() + PROVE }
+    line.client.realtime.push({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref: proof.ref })
     window.setTimeout(check, PROVE + 50)
+  }
+
+  /**
+   * First on anything that happens: was the page asleep until now? Then what
+   * it knows is old, and the connection may be gone without a word: nobody is
+   * told it's up before it has shown that it is.
+   */
+  function noticeSleep() {
+    const now = Date.now()
+    const gap = now - Math.max(checkedAt, heardAt, dialledAt)
+    checkedAt = now
+    if (gap < SLEPT) return
+    downSince = now
+    if (proof) return
+    if (gap > SLEPT_LONG) return start()
+    if (!subscribed) return
+    doubted = true
+    tell()
+    prove()
   }
 
   /** The page is back in sight, or the network changed. */
   function wake() {
     if (closed) return
-    checkedAt = Date.now()
-    if (up) prove()
+    noticeSleep()
+    if (subscribed) prove()
     // One just started is left to finish.
     else if (Date.now() - dialledAt > 1500) start()
   }
 
   function check() {
     if (closed) return
+    noticeSleep()
     const now = Date.now()
-    const slept = now - checkedAt > SLEPT
-    checkedAt = now
-    if (proveBy && now >= proveBy) start()
-    else if (slept) wake()
-    else if (up ? now - heardAt > SILENT : now - dialledAt > STUCK) start()
+    // While an answer is awaited, only that counts: after a sleep everything else is long ago.
+    if (proof) {
+      if (now >= proof.by) start()
+    } else if (subscribed ? now - heardAt > SILENT : now - dialledAt > patience()) start()
+    if (!up && now - downSince > HOPELESS && navigator.onLine !== false && document.visibilityState === 'visible') on.stuck?.()
   }
 
   const seen = () => document.visibilityState === 'visible' && wake()
-  const lost = () => up && prove()
+  const lost = () => subscribed && prove()
   const timer = window.setInterval(check, 1000)
   document.addEventListener('visibilitychange', seen)
   window.addEventListener('pageshow', wake)

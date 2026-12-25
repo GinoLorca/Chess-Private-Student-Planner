@@ -12,6 +12,12 @@ setMaxListeners(0, page, doc)
 Object.assign(globalThis, { window: page, document: doc })
 const { openWire } = await import('../src/lib/live/wire.ts')
 
+/** The device sleeps: time goes by, nothing on the page runs. */
+const clock = Date.now.bind(Date)
+let skipped = 0
+Date.now = () => clock() + skipped
+export const sleep = (ms: number) => (skipped += ms)
+
 export const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
 export async function until(what: string, ok: () => boolean, ms: number) {
   const from = Date.now()
@@ -25,7 +31,7 @@ export async function until(what: string, ok: () => boolean, ms: number) {
 export async function room() {
   const server = await startRealtime()
   const side = () => {
-    const it = { up: false, ups: 0, downs: 0, got: [] as unknown[], wire: null as unknown as ReturnType<typeof openWire> }
+    const it = { up: false, ups: 0, downs: 0, stuck: 0, got: [] as unknown[], wire: null as unknown as ReturnType<typeof openWire> }
     it.wire = openWire({ url: server.url, key: 'public-key' }, 'abcdef1234567890', {
       joined: (on) => {
         it.up = on
@@ -33,6 +39,7 @@ export async function room() {
         else it.downs += 1
       },
       message: (m) => it.got.push(m),
+      stuck: () => (it.stuck += 1),
     })
     return it
   }

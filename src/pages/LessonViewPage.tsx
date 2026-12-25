@@ -72,7 +72,7 @@ export function LessonViewPage({ mode }: { mode: Mode }) {
   // another lesson (a live lesson's strip goes from one to the other).
   const { lessonPlanId = '' } = useParams()
   const [params] = useSearchParams()
-  return <LessonView key={`${lessonPlanId}:${params.get('levels') ?? ''}`} mode={mode} />
+  return <LessonView key={`${mode}:${lessonPlanId}:${params.get('levels') ?? ''}`} mode={mode} />
 }
 
 function LessonView({ mode }: { mode: Mode }) {
@@ -120,7 +120,7 @@ function LessonView({ mode }: { mode: Mode }) {
   // Where it is: the position turned to; until then the one the link says, else the live lesson's.
   const [turned, setTurned] = useState<{ id: string; index: number } | null>(null)
   const find = (id: string) => items.findIndex((it) => it.puzzle.id === id || it.puzzle.id === positionId(id))
-  const wanted = turned?.id ?? startId ?? onAir?.at?.key
+  const wanted = turned?.id ?? startId ?? (levelsOf ? undefined : onAir?.at?.key)
   const found = wanted ? find(wanted) : -1
   // One that's gone from the lesson leaves its place to the next.
   const index = found >= 0 ? found : Math.max(0, Math.min(turned?.index ?? 0, items.length - 1))
@@ -160,10 +160,11 @@ function LessonView({ mode }: { mode: Mode }) {
   // The student sees what this screen shows: its position is the one on the shared board, and the coach hasn't stepped away.
   const shared = running && !onAir.justMe && items.length > 0 && onAir.at?.key === shownAt(index).puzzle.id ? onAir.at : null
 
+  const fromLesson = params.get('from')
   const turnTo = (next: number) => {
     setDirection(next > index ? 1 : -1)
     setTurned({ id: items[next].puzzle.id, index: next })
-    setParams({ p: items[next].puzzle.id, ...(levelsOf ? { levels: levelsOf } : {}) }, { replace: true })
+    setParams({ p: items[next].puzzle.id, ...(levelsOf ? { levels: levelsOf } : {}), ...(fromLesson ? { from: fromLesson } : {}) }, { replace: true })
   }
   const go = (next: number) => {
     if (next < 0 || next >= items.length) return
@@ -200,7 +201,8 @@ function LessonView({ mode }: { mode: Mode }) {
     } else {
       // In another lesson; by itself when it isn't known here, or not in its lesson any more.
       if (at) showLevelOf(at.key)
-      navigate(at && !at.href.startsWith(`${base}/`) ? at.href : '/live')
+      const here = Object.values(lesson?.puzzlesBySection ?? {}).some((list) => list.some((p) => at && p.id === positionId(at.key)))
+      navigate(at && (here || !at.href.startsWith(`${base}/`)) ? at.href : '/live')
     }
   }
   // Taken over from another device: on to what the student has.
@@ -219,7 +221,6 @@ function LessonView({ mode }: { mode: Mode }) {
   const base = `/students/${studentId}/lessons/${lessonPlanId}`
   // Levels opened from a lesson go back to that position in it; from the position's page or the
   // De-Construct page, back there.
-  const fromLesson = params.get('from')
   const exitTo = solo
     ? '/'
     : levelsOf
@@ -510,7 +511,7 @@ function PuzzleView({
   const shared = onAir?.shared ?? null
   const view = useLiveView()
   const board = view?.board
-  const onBoard = shared && board ? answerOn(board, steps, shared.step) : null
+  const onBoard = shared && board ? answerOn(board, steps, Math.min(shared.step, steps.length - 1)) : null
   if (onBoard && onBoard.at !== step) setStep(onBoard.at)
   const [fingerDraws, toggleFingerDraws] = useDrawMode(board?.id)
   /** A move of the answer: on the shared board if it has been played there already, else on the coach's own. */
@@ -729,7 +730,7 @@ function PuzzleView({
   return (
     <div
       className={clsx(
-        'grid gap-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(320px,0.75fr)] lg:items-start pointer-fine:lg:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)]',
+        'grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(320px,0.75fr)] lg:items-start pointer-fine:lg:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)]',
         // The live board's controls: under the board, or at the top of the right column.
         onAir && 'lg:grid-rows-[auto_1fr]',
       )}
@@ -739,7 +740,7 @@ function PuzzleView({
           moves up beside the section tab, giving the board its height. A Mac
           (a mouse or trackpad) keeps the smaller board it had before. */}
       <div
-        className="mx-auto w-full min-w-0 [--board-max:736px] [--board-reserve:236px] lg:row-span-2 lg:[--board-reserve:200px] pointer-fine:[--board-max:640px] pointer-fine:lg:[--board-reserve:236px]"
+        className={clsx('mx-auto w-full min-w-0 [--board-max:736px] lg:row-span-2 lg:[--board-reserve:200px] pointer-fine:[--board-max:640px] pointer-fine:lg:[--board-reserve:236px]', onAir ? '[--board-reserve:300px]' : '[--board-reserve:236px]')}
         style={{ maxWidth: 'min(var(--board-max), calc(100svh - var(--board-reserve) - var(--strip)))' }}
       >
         <div className="flex items-end gap-3 pl-3">
@@ -775,7 +776,7 @@ function PuzzleView({
               value={levelKey}
               tone="page"
               className="shrink-0 pb-0.5"
-              runTo={`/students/${studentId}/lessons/${lessonPlanId}/${mode}?levels=${original.id}&from=${mode}`}
+              runTo={`/students/${studentId}/lessons/${lessonPlanId}/${mode}?levels=${original.id}&p=${levelRun(original)[0].puzzle.id}&from=${mode}`}
               editTo={`/students/${studentId}/lessons/${lessonPlanId}/puzzles/${original.id}/deconstruct`}
               onPick={onAir?.onLevel}
             />
@@ -874,13 +875,19 @@ function PuzzleView({
         </div>
         </LevelMarks>
         {showing && <LineBar demo={demo} puzzle={puzzle} className="mt-2" />}
-        <Caption className="wall-plate mt-2 flex lg:hidden" dot={dot} position={position} label={revealed && !notesHidden ? puzzle.label : ''} toMove={toMove} />
+        {/* (The shared board's card says whose move it is, and needs the room.) */}
+        <Caption className={clsx('wall-plate mt-2 flex lg:hidden', onAir && 'hidden!')} dot={dot} position={position} label={revealed && !notesHidden ? puzzle.label : ''} toMove={toMove} />
         <ArrowProfileLabel className="mt-1 block px-1 sm:hidden" />
       </div>
 
       {onAir &&
         (shared ? (
-          <SharedCard position={{ puzzle, steps, place: onAir.place, step: shared.step }} drawing={fingerDraws} onDraw={toggleFingerDraws} className="lg:mt-6" />
+          <SharedCard
+            position={{ puzzle, steps, place: onAir.place, step: Math.min(shared.step, steps.length - 1), hidden: notesHidden }}
+            drawing={fingerDraws}
+            onDraw={toggleFingerDraws}
+            className="lg:mt-6"
+          />
         ) : (
           <PrivateCard puzzle={puzzle} place={onAir.place} look={ownLook()} onBack={onAir.onShared} className="lg:mt-6" />
         ))}

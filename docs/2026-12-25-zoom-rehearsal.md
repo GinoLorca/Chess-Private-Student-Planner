@@ -23,7 +23,7 @@ About 30 minutes, once, before the first lesson. It checks the few things that c
 | | Do this | You should see |
 |---|---|---|
 | 8 | Student's phone: touch the page once, then leave it alone for 5 minutes | The screen stays on |
-| 9 | Student's phone: go to Zoom for 10 seconds and come back. Then 1 minute. Then 5 | *…'s in another app*, then *…'s here* again, on the current board |
+| 9 | Student's phone: go to Zoom for 10 seconds and come back. Then 1 minute. Then 5 | *…'s in another app*, then *…'s here* again, on the current board. The phone may say *One moment…* first |
 | 10 | You: Zoom over the whole screen for 3 minutes, then back to Lesson Desk | Student: *Your coach is looking at Zoom. Keep going.* When you're back, everything the student played is there |
 | 11 | Student's Wi-Fi off, play a move, Wi-Fi on again after 20 seconds | *Lost …*, then *…'s here* and the move |
 | 12 | Close Lesson Desk completely and open it again | The strip across the top, **Back to the board**, and the same board |

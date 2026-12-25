@@ -27,13 +27,14 @@ export function PrivateCard({ puzzle, place, look, onBack, className }: { puzzle
   const info = useLiveInfo()
   if (!info || info.phase === 'elsewhere') return null
   const name = firstName(info.student.name)
-  const same = info.at?.key === puzzle.id
+  // (Changed since it was sent, it's another position again.)
+  const same = info.at?.key === puzzle.id && (info.at.step > 0 || info.at.start === livePosition(place, puzzle).start)
   const send = (moves?: string[]) => {
     const position = livePosition(place, puzzle)
     const sent = live.share(position, moves) || live.share(livePosition(place, puzzle, look.step))
     const board = live.view()?.board
-    // What the coach drew goes along, when the board stands where it was drawn.
-    if (!sent || !board || board.at !== (moves ? moves.length : 0) || (!moves && look.moves?.length !== 0)) return
+    // What the coach drew goes along with the moves it was drawn on; the position by itself never gives anything away.
+    if (!sent || !moves || !board || board.at !== moves.length) return
     const { arrows, highlights } = look.drawn
     if (!arrows.length && !highlights.length) return
     const mine = marksAt(board, 'coach')

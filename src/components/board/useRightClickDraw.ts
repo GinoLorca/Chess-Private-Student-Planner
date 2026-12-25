@@ -9,7 +9,7 @@ import {
 import type { BoardArrow, BoardHighlight } from '../../types/domain'
 import { DEFAULT_PEN, HIGHLIGHT_ALPHA, PENS, currentPen, heldPen, type Pen } from '../../lib/pens'
 import { nextSeq, recolor, useArrowProfile } from '../../lib/arrowProfiles'
-import { DRAG_THRESHOLD, isSecondaryButton, squareAtPoint } from './pointer'
+import { DRAG_THRESHOLD, RESTING_AFTER, isSecondaryButton, squareAtPoint } from './pointer'
 
 const NONE_ARROWS: BoardArrow[] = []
 const NONE_HIGHLIGHTS: BoardHighlight[] = []
@@ -36,6 +36,8 @@ export interface RightClickDraw {
   claimed: () => boolean
   /** A touch drawing is under way, for hosts that must pause a swipe meanwhile. */
   drawing: boolean
+  /** The press was a move: resting the finger on it a little longer doesn't draw as well. */
+  drop: () => void
 }
 
 interface Options {
@@ -131,6 +133,8 @@ export function useRightClickDraw({
   const [drawing, setDrawing] = useState(false)
   const claimedRef = useRef(false)
   const holdingRef = useRef(false)
+  /** The finger that draws, or will once it has rested; `going`: it has left the square it came down on. */
+  const touchRef = useRef<{ id: number; since: number; going: () => boolean; drop: () => void } | null>(null)
 
   // No save handlers: a sketch of the board's own, gone with the position.
   const local = !onArrowsChange
@@ -310,6 +314,13 @@ export function useRightClickDraw({
       target.removeEventListener('pointermove', onMove)
       target.removeEventListener('pointerup', onUp)
       target.removeEventListener('pointercancel', onUp)
+      if (touchRef.current?.id === id) touchRef.current = null
+    }
+    const done = () => {
+      holdingRef.current = false
+      setDrawing(false)
+      setPreview(null)
+      setFrom(null)
     }
     const onMove = (ev: PointerEvent) => {
       if (ev.pointerId !== id) return
@@ -343,15 +354,21 @@ export function useRightClickDraw({
         }
         return
       }
-      holdingRef.current = false
-      setDrawing(false)
-      setPreview(null)
-      setFrom(null)
+      done()
       swallowNextClick()
       if (ev.type === 'pointercancel') return
       const end = squareAtPoint(ev.clientX, ev.clientY, boardRef.current) ?? last
       if (!dragging || end === start) cycleHighlight(start)
       else cycleArrow(start, end)
+    }
+    touchRef.current = {
+      id,
+      since: performance.now(),
+      going: () => last !== start,
+      drop: () => {
+        stop()
+        if (holdingRef.current) done()
+      },
     }
     target.addEventListener('pointermove', onMove)
     target.addEventListener('pointerup', onUp)
@@ -362,7 +379,17 @@ export function useRightClickDraw({
   function onPointerDown(e: ReactPointerEvent<HTMLDivElement>): boolean {
     claimedRef.current = false
     if (!enabled) return false
-    if (e.pointerType !== 'mouse') return e.isPrimary ? onTouchDown(e) : false
+    if (e.pointerType !== 'mouse') {
+      const first = touchRef.current
+      if (first && first.id !== e.pointerId) {
+        // Another finger, or a palm, while one draws: nothing at all. Unless that one is only resting on the board, or this one takes a piece: then it's this one that counts.
+        const square = drawAtOnce || !restsOn ? null : squareAtPoint(e.clientX, e.clientY, boardRef.current)
+        const takes = square !== null && !restsOn?.(square)
+        if (first.going() || !(takes || performance.now() - first.since > RESTING_AFTER)) return true
+        first.drop()
+      }
+      return e.isPrimary || drawAtOnce ? onTouchDown(e) : false
+    }
     if (e.button === 0 && !drawAtOnce) {
       // A plain left click on marks it may wipe wipes them and does nothing
       // else; with none, it's the board's own click as usual.
@@ -424,5 +451,6 @@ export function useRightClickDraw({
     from,
     claimed: () => claimedRef.current,
     drawing,
+    drop: () => touchRef.current?.drop(),
   }
 }

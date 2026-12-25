@@ -45,7 +45,7 @@ export function MoveStrip({
         className,
       )}
     >
-      {moves.length === 0 && <span className={clsx('truncate px-1 text-[14px] text-ink-3', beside && 'landscape:whitespace-normal')}>{empty}</span>}
+      {moves.length === 0 && <span className={clsx('truncate px-1 text-[14px] text-ink-2', beside && 'landscape:whitespace-normal')}>{empty}</span>}
       {moves.map((m, i) => {
         // "1." before White's moves, "1..." before Black's only when it comes first.
         const number = m.color === 'w' || i === 0 ? m.label.slice(0, m.label.length - m.san.length) : ''
@@ -56,7 +56,7 @@ export function MoveStrip({
           </>
         )
         const here = i + 1 === board.at
-        const look = clsx(chip, here ? 'bg-accent text-accent-ink' : i + 1 > board.at ? 'text-ink-3' : 'text-ink')
+        const look = clsx(chip, here ? 'bg-accent text-accent-ink' : i + 1 > board.at ? 'text-ink-2' : 'text-ink')
         return onGo ? (
           <button key={i} type="button" aria-current={here ? 'step' : undefined} onClick={() => onGo(i + 1)} className={clsx(look, !here && 'hover:bg-surface-2')}>
             {text}

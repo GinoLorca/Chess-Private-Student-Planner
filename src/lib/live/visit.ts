@@ -44,7 +44,8 @@ export function createVisit(server: WireServer | null, room: string, own: boolea
         const msg = parse(raw)
         if (msg) guest.receive(msg)
       },
-      stuck: () => void freshStart(server),
+      // What the student did since is only here, and gone with the page.
+      stuck: () => !guest.view().sending && void freshStart(server),
     })
     guest.away(document.visibilityState !== 'visible')
     usedAt = Date.now()

@@ -15,7 +15,7 @@ import { FullscreenButton } from '../components/ui/FullscreenButton'
 export function SolveSharePage() {
   const { code = '' } = useParams()
   const share = useMemo(() => decodeSolve(code), [code])
-  const room = share ? null : roomFromCode(code)
+  const room = share || /^live/i.test(code) ? null : roomFromCode(code) // (a live lesson's link with letters missing is no puzzle's)
   // Not a link this copy knows: it may be an old copy kept on the device; look for the new one (the page reloads itself onto it).
   useEffect(() => {
     if (!share && !room) checkForUpdate().catch(() => undefined)
@@ -26,7 +26,7 @@ export function SolveSharePage() {
     return (
       <main className="grid min-h-svh place-items-center px-6 text-center">
         <div>
-          <p className="text-[17px] text-on-bg-2">This puzzle link isn't complete. Ask your coach to send it again.</p>
+          <p className="text-[17px] text-on-bg-2">This link isn't complete. Ask your coach to send it again.</p>
           <button type="button" onClick={() => window.location.reload()} className="mt-4 rounded-xl border border-line bg-surface px-4 py-2 text-[15px] font-semibold text-ink">
             Try again
           </button>

@@ -19,7 +19,8 @@ export async function freshStart(server: WireServer | null) {
       fetch(`${server.url}/auth/v1/health`, { mode: 'no-cors', cache: 'no-store' }),
       new Promise((_, fail) => setTimeout(() => fail(new Error('no answer')), 6000)),
     ])
-    if (document.visibilityState !== 'visible') return
+    // Not while something is being written: most texts are saved only once they're left.
+    if (document.visibilityState !== 'visible' || document.activeElement?.matches('input, textarea, [contenteditable]')) return
     sessionStorage.setItem(KEY, String(Date.now()))
     window.location.reload()
   } catch {

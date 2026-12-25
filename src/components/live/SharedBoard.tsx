@@ -85,7 +85,7 @@ function Board({ board, who, orientation, onPlay, onMarks, picked, onPick, drawA
           over: { arrows: who === 'student', highlights: true },
           pen: who === 'student' ? STUDENT_PEN : undefined,
           drawAtOnce,
-          movesFirst: true,
+          movesFirst: who === 'student',
           overlay: picked ? <PickOverlay fen={fen} square={picked} orientation={orientation} /> : null,
         }}
       />

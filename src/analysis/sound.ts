@@ -32,6 +32,8 @@ const out = () => {
 // Browsers keep audio suspended until a user gesture. Creating/resuming the
 // context inside a gesture handler unlocks it, so do that on the first press.
 let unlocking = false
+/** A sound held back longer than this isn't played any more, ms. */
+const LATE = 500
 export function unlockSounds() {
   if (unlocking || typeof window === 'undefined') return
   unlocking = true
@@ -39,8 +41,7 @@ export function unlockSounds() {
     const c = getCtx()
     if (c && c.state === 'suspended') c.resume().catch(() => {})
   }
-  window.addEventListener('pointerdown', unlock, { capture: true })
-  window.addEventListener('keydown', unlock, { capture: true })
+  for (const touch of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) window.addEventListener(touch, unlock, { capture: true, passive: true })
 }
 
 /** One percussive knock: a pitch-dropping sine "thump" plus a tiny noise click. */
@@ -222,11 +223,14 @@ async function playRecorded(key: SoundKey): Promise<boolean> {
   const c = getCtx()
   if (!c) return false
   if (c.state !== 'running') {
+    const asked = performance.now()
     try {
       await c.resume()
     } catch {
       return false
     }
+    // Held back until the first touch, which may be many moves later: its moment has passed.
+    if (performance.now() - asked > LATE) return true
   }
   try {
     const node = c.createBufferSource()
@@ -245,12 +249,14 @@ function withAudio(fn: (c: Ctx) => void) {
     const c = getCtx()
     if (!c) return
     if (c.state === 'running') fn(c)
-    else
+    else {
+      const asked = performance.now()
       c.resume()
         .then(() => {
-          if (c.state === 'running') fn(c)
+          if (c.state === 'running' && performance.now() - asked <= LATE) fn(c)
         })
         .catch(() => {})
+    }
   } catch {
     // audio is best-effort
   }

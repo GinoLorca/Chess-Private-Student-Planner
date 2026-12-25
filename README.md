@@ -289,7 +289,8 @@ drawing* to move pieces again. *Show my prepared arrows* puts up the ones from t
 **More**, above the board, has Mia's link, the theme (it changes on both screens), which colour Mia
 plays (her board turns to face it), your own board's flip, the Capture Calculator, Analyze, Send to
 Teach and De-Construct. You can go anywhere else in the app during a lesson: a strip across the top
-leads back to the board.
+leads back to the board. If you edit the position meanwhile, Mia keeps it as it was until you press
+*Send it to Mia*.
 
 **When something drops.** Your device holds the board and keeps sending the whole of it, so a reload,
 a sleeping phone or lost Wi-Fi on either side puts itself right. The light says what's going on:

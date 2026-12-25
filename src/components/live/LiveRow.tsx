@@ -34,7 +34,7 @@ export function GoLiveButton({ student, position, onLive }: { student: Student; 
   }
   const press = () => {
     if (teach) setAsking('who')
-    else if (info && view?.student === 'here') setAsking('sure')
+    else if (info && info.phase !== 'elsewhere' && view && view.student !== 'none') setAsking('sure')
     else void start(student)
   }
   return (
@@ -46,7 +46,7 @@ export function GoLiveButton({ student, position, onLive }: { student: Student; 
       <ConfirmDialog
         open={asking === 'sure'}
         title={`End the lesson with ${firstName(info?.student.name ?? '')}?`}
-        body={`They’re still there. Going live with ${firstName(student.name)} ends their lesson.`}
+        body={`${view?.student === 'here' ? 'They’re still there. ' : ''}Going live with ${firstName(student.name)} ends their lesson and closes their board.`}
         confirmLabel={`Go live with ${firstName(student.name)}`}
         onConfirm={() => start(student)}
         onClose={() => setAsking(null)}

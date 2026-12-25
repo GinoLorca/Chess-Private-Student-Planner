@@ -109,7 +109,16 @@ export function LevelPicker({
             </button>
           ))}
           <span className="my-1 block h-px bg-line" />
-          <Link to={runTo} role="menuitem" className={item} onClick={() => setOpen(false)}>
+          <Link
+            to={runTo}
+            role="menuitem"
+            className={item}
+            onClick={() => {
+              setOpen(false)
+              // In a live lesson the student goes along from the first one.
+              onPick?.(run[0].key)
+            }}
+          >
             <Play size={16} className="shrink-0 text-ink-3" /> Run all three
           </Link>
           <Link to={editTo} role="menuitem" className={item} onClick={() => setOpen(false)}>

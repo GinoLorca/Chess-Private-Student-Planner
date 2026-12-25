@@ -19,6 +19,15 @@ interface ModalProps {
  */
 export function Modal({ open, onClose, title, children, variant = 'sheet' }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null)
+  // The tap that opened this may not be over: the click it ends in, or a double tap's second one, lands
+  // on the backdrop. Only a press that began there, once this has been up a moment, closes it.
+  const openedAt = useRef(0)
+  const pressed = useRef(false)
+  useEffect(() => {
+    if (!open) return
+    openedAt.current = performance.now()
+    pressed.current = false
+  }, [open])
 
   useEffect(() => {
     if (!open) return
@@ -48,7 +57,10 @@ export function Modal({ open, onClose, title, children, variant = 'sheet' }: Mod
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18 }}
-            onClick={onClose}
+            onPointerDown={() => {
+              pressed.current = performance.now() - openedAt.current > 400
+            }}
+            onClick={() => pressed.current && onClose()}
           />
           <motion.div
             ref={panelRef}

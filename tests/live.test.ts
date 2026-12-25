@@ -626,6 +626,22 @@ test('the coach looks at Zoom and their page freezes: the student plays on, and 
   assert.equal(marksAt(coach.view.board, 'student').arrows[0].endSquare, 'f3')
 })
 
+test('back after a quarter of an hour on another app: what the student played meanwhile still counts', () => {
+  const { world, coach, student, host } = lesson()
+  host.play('e4')
+  world.run(200)
+  host.away(true)
+  coach.sleep()
+  world.run(60_000)
+  assert(student.guest.play('e5'))
+  world.run(15 * 60_000)
+  coach.wake()
+  host.away(false)
+  world.run(3000)
+  together(coach, student)
+  assert.deepEqual(coach.view.board.sans, ['e4', 'e5'])
+})
+
 test('heard one way only: neither side is told all is well', () => {
   for (const deaf of ['coach', 'student']) {
     const { world, coach, student } = lesson()

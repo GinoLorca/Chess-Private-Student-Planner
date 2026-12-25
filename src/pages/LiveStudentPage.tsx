@@ -123,9 +123,11 @@ const LIGHTS = { good: '#2e9b4e', wait: '#e0a800', over: '#8a8a84' }
 const NOBODY: Words = { tone: 'over', text: 'Your coach isn’t connected right now.', more: 'If your lesson is over, you can close this page.' }
 
 /** What's going on, in the student's words; null while it's the board that has something to say. */
-function connection({ phase, closed, coachAway }: VisitView): Words | null {
+function connection({ phase, closed, coachAway }: VisitView, back: boolean): Words | null {
   if (closed || phase === 'idle') return NOBODY
   if (phase === 'ended') return { tone: 'over', text: 'Lesson over. Nice work!', more: 'You can close this page.' }
+  // Back from another app: the device let the connection go meanwhile, and nothing is wrong.
+  if (back && (phase === 'reconnecting' || (phase === 'quiet' && !coachAway))) return { tone: 'wait', text: 'One moment…', more: 'Getting your board back.' }
   if (phase === 'reconnecting') return { tone: 'wait', text: 'Your internet dropped.', more: 'Trying again…' }
   if (phase === 'quiet') {
     return coachAway ? { tone: 'good', text: 'Your coach is looking at Zoom.', more: 'Keep going.' } : { tone: 'wait', text: 'Your coach is reconnecting.', more: 'Hang on, and stay on this page.' }
@@ -153,6 +155,25 @@ function useFresh(what: string, ms = 4000): boolean {
   return seen !== what
 }
 
+/** The page has just come back into sight. */
+function useJustBack(ms = 5000): boolean {
+  const [back, setBack] = useState(false)
+  useEffect(() => {
+    let t = 0
+    const look = () => {
+      window.clearTimeout(t)
+      setBack(document.visibilityState === 'visible')
+      t = window.setTimeout(() => setBack(false), ms)
+    }
+    document.addEventListener('visibilitychange', look)
+    return () => {
+      window.clearTimeout(t)
+      document.removeEventListener('visibilitychange', look)
+    }
+  }, [ms])
+  return back
+}
+
 function useSlow(waiting: boolean, ms: number): boolean {
   const [slow, setSlow] = useState(false)
   useEffect(() => {
@@ -177,7 +198,7 @@ function Lobby({ visit, view }: { visit: Visit; view: VisitView }) {
       ? { tone: 'wait', text: 'Opening your board…', more: slow ? 'This is taking a while. Check that this device is on the internet.' : undefined }
       : { tone: 'good', text: 'You’re in! Waiting for your coach.', more: slow ? 'Your board shows up here by itself. Stay on this page.' : undefined }
   return (
-    <main className="grid min-h-svh place-items-center px-6">
+    <main className="grid min-h-svh touch-pan-y place-items-center px-6">
       <div className="w-full max-w-sm rounded-2xl border border-line bg-surface p-6 text-center shadow-card">
         <span aria-hidden className={clsx('mx-auto mb-4 block h-3.5 w-3.5 rounded-full', !view.closed && 'animate-pulse')} style={{ background: LIGHTS[words.tone] }} />
         <h1 role="status" className="text-[20px] leading-snug font-bold text-ink">
@@ -202,7 +223,8 @@ function Lesson({ visit, view, board }: { visit: Visit; view: VisitView; board: 
   const gone = useSlow(view.phase !== 'live', AWAKE_FOR)
   const lock = useWakeLock(!over && !gone && !view.closed)
   const touched = useTouched()
-  const words = connection(view) ?? onTheBoard(board, fresh)
+  const back = useJustBack()
+  const words = connection(view, back) ?? onTheBoard(board, fresh)
   useEventSound(!over && turnOf(board).over === 'checkmate', 'solved')
   const mine = marksAt(board, 'student')
   const told = (error: unknown) => visit.oops(messageOf(error))
@@ -210,11 +232,12 @@ function Lesson({ visit, view, board }: { visit: Visit; view: VisitView; board: 
   return (
     <main
       className={clsx(
-        'grid min-h-svh content-start justify-center gap-x-4 gap-y-2.5 pt-[max(0.5rem,env(safe-area-inset-top))] pr-[max(0.5rem,env(safe-area-inset-right))] pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))]',
+        // No zooming with two fingers: the board can't be pinched, so a page zoomed in beside it couldn't be put back.
+        'grid min-h-svh touch-pan-y grid-cols-[minmax(0,max(20rem,var(--board)))] content-start justify-center gap-x-4 gap-y-2.5 pt-[max(0.5rem,env(safe-area-inset-top))] pr-[max(0.5rem,env(safe-area-inset-right))] pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))]',
         // On its side: the board takes the height, the rest goes beside it.
         'landscape:grid-cols-[min(calc(100svh-1rem),calc(100vw-17.5rem))_15.5rem] landscape:grid-rows-[auto_1fr]',
       )}
-      style={{ '--tools': '13.5rem' } as React.CSSProperties}
+      style={{ '--board': 'min(calc(100vw - 1rem), calc(100svh - 13.5rem))' } as React.CSSProperties}
     >
       <div className="flex min-h-[3.75rem] items-center gap-3 rounded-xl border border-line bg-surface px-4 py-2 shadow-card landscape:col-start-2">
         <span aria-hidden className={clsx('h-3 w-3 shrink-0 rounded-full', words.tone === 'wait' && 'animate-pulse')} style={{ background: LIGHTS[words.tone] }} />
@@ -229,7 +252,7 @@ function Lesson({ visit, view, board }: { visit: Visit; view: VisitView; board: 
         )}
       </div>
 
-      <div className="w-[min(calc(100vw-1rem),calc(100svh-var(--tools)))] justify-self-center landscape:col-start-1 landscape:row-span-2 landscape:row-start-1 landscape:w-full">
+      <div className="w-(--board) justify-self-center landscape:col-start-1 landscape:row-span-2 landscape:row-start-1 landscape:w-full">
         <SharedBoard
           board={board}
           who="student"
@@ -247,7 +270,11 @@ function Lesson({ visit, view, board }: { visit: Visit; view: VisitView; board: 
       <div className="space-y-2.5 landscape:col-start-2">
         {(!over || board.sans.length > 0) && (
           <div className="rounded-xl border border-line bg-surface px-2 py-1 shadow-card">
-            <MoveStrip board={board} beside empty={drawing ? 'Drag from square to square to draw.' : 'Drag a piece, or tap it and then a square.'} />
+            <MoveStrip
+              board={board}
+              beside
+              empty={drawing ? 'Drag from square to square to draw.' : turnOf(board).turn && !turnOf(board).over ? 'Drag a piece, or tap it and then a square.' : 'No moves to play here.'}
+            />
           </div>
         )}
         {!over && (

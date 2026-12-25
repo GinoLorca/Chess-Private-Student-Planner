@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { live } from '../../lib/live'
 import { fenOf, followsAnswer, marksAt, playMove, stepTo, turnOf, type LiveBoard } from '../../lib/live/board'
@@ -11,6 +11,7 @@ import { updateNow } from '../../lib/updates'
 import { PaperCard } from '../lesson/Folder'
 import { Button, IconButton } from '../ui/Button'
 import { ChevronLeft, ChevronRight } from '../ui/Icons'
+import { LinkSheet } from './LinkSheet'
 import { MoveStrip } from './MoveStrip'
 import { firstName } from './LiveLight'
 
@@ -46,7 +47,7 @@ export function SharedCard({
   className,
 }: {
   /** The position it is and where that stands; without one, just the board (a position this device doesn't have). */
-  position?: { puzzle: Puzzle; steps: LineStep[]; place: LessonPlace; step: number }
+  position?: { puzzle: Puzzle; steps: LineStep[]; place: LessonPlace; step: number; /** The answer isn't to be named: the coach's screen may be shared. */ hidden?: boolean }
   /** A finger on the board draws, from any piece, instead of moving it. */
   drawing: boolean
   onDraw: () => void
@@ -76,7 +77,7 @@ export function SharedCard({
         <p className="px-1 pt-1 text-[13px] text-ink-3">
           {over ? (over === 'checkmate' ? 'Checkmate.' : 'Stalemate.') : (problem ?? `${turn === 'b' ? 'Black' : 'White'} to move. ${name} plays ${board.side === 'b' ? 'Black' : 'White'}.`)}
         </p>
-        {view.trying && <Note text={`${name} isn’t here yet: the moves you try now stay on this screen.`} />}
+        {view.student === 'none' && <Waiting name={name} trying={view.trying} />}
         {view.undo && (
           <Note
             text={view.undo.by === 'student' ? `${name} played ${view.undo.label}.` : view.undo.label ? `You played ${view.undo.label}.` : 'Started over.'}
@@ -84,30 +85,73 @@ export function SharedCard({
             onAction={live.undo}
           />
         )}
+        {position && info.at && info.at.start !== livePosition(position.place, position.puzzle, position.step).start && (
+          <Note text={`You changed this position. ${name} still has it as it was.`} action={`Send it to ${name}`} onAction={() => live.share(livePosition(position.place, position.puzzle))} />
+        )}
         {view.oops && <Note text={`Something went wrong on ${name}’s page. Ask them to reload it.`} detail={view.oops} />}
         {view.outdated && <Note text={`${name}’s page is newer than this app.`} action="Update now" onAction={() => void updateNow()} />}
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 px-1">
           <Small on={drawing} onClick={onDraw} title="Drag from square to square, or tap one. (With a mouse, the right button always draws.)">
             {drawing ? 'Done drawing' : 'Draw arrows'}
           </Small>
+          {/* Always in the same places: a second tap on one never lands on the next. */}
+          <Small onClick={() => live.marks({ arrows: [], highlights: [] })} disabled={!mine.arrows.length && !mine.highlights.length}>
+            Clear my arrows
+          </Small>
+          <Small onClick={() => live.step(0)} disabled={board.at === 0}>
+            To the start
+          </Small>
+          <Small
+            onClick={live.reset}
+            title="Every move and drawing off the board"
+            disabled={!board.sans.length && !Object.keys(board.marks.coach).length && !Object.keys(board.marks.student).length}
+          >
+            Start over
+          </Small>
           {position && <PreparedMarks {...position} board={board} />}
-          {(mine.arrows.length > 0 || mine.highlights.length > 0) && <Small onClick={() => live.marks({ arrows: [], highlights: [] })}>Clear my arrows</Small>}
-          {board.at > 0 && <Small onClick={() => live.step(0)}>To the start</Small>}
-          {(board.sans.length > 0 || Object.keys(board.marks.coach).length > 0 || Object.keys(board.marks.student).length > 0) && (
-            <Small onClick={live.reset} title="Every move and drawing off the board">
-              Start over
-            </Small>
-          )}
         </div>
       </div>
     </PaperCard>
   )
 }
 
+/** Nobody has come yet: the link at hand, for when they can't find it. */
+function Waiting({ name, trying }: { name: string; trying: boolean }) {
+  const [link, setLink] = useState(false)
+  return (
+    <>
+      <Note text={`${name} isn’t here yet${trying ? ': the moves you try now stay on this screen' : ''}.`} action={`${name}’s link`} onAction={() => setLink(true)} />
+      <LinkSheet open={link} onClose={() => setLink(false)} />
+    </>
+  )
+}
+
 /** The only way the answer gets onto the shared board: one move at a time, named. */
-function AnswerButton({ puzzle, steps, place, step, board, name }: { puzzle: Puzzle; steps: LineStep[]; place: LessonPlace; step: number; board: LiveBoard; name: string }) {
+function AnswerButton({
+  puzzle,
+  steps,
+  place,
+  step,
+  board,
+  name,
+  hidden,
+}: {
+  puzzle: Puzzle
+  steps: LineStep[]
+  place: LessonPlace
+  step: number
+  board: LiveBoard
+  name: string
+  hidden?: boolean
+}) {
   const { on, at } = answerOn(board, steps, step)
   const next = steps[at + 1]
+  // A press right after it says something else was meant for what it said before (or it's a double tap's second one).
+  const since = useRef(0)
+  const stands = `${board.id}:${at}:${on}`
+  useEffect(() => {
+    since.current = performance.now()
+  }, [stands])
   const block = 'h-12 min-w-0 flex-1 px-3'
   if (!next) {
     return (
@@ -126,13 +170,16 @@ function AnswerButton({ puzzle, steps, place, step, board, name }: { puzzle: Puz
       variant={on && reply ? 'primary' : 'secondary'}
       className={block}
       onClick={() => {
+        if (performance.now() - since.current < 400) return
         // A recorded answer that can't be played out (a move typed for the wrong square): the position after it instead.
         if (!plays) return void live.share(livePosition(place, puzzle, next.index))
         if (!on) live.step(at - step)
         live.play(next.san ?? '')
       }}
     >
-      <span className="truncate">{!plays ? `Show it after ${move}` : on ? `Play ${move} for ${name}` : `Take back, play ${move}`}</span>
+      <span className="truncate">
+        {!plays ? (hidden ? 'Show what comes next' : `Show it after ${move}`) : on ? (hidden ? 'Play the next move' : `Play ${move} for ${name}`) : hidden ? 'Take back, play on' : `Take back, play ${move}`}
+      </span>
     </Button>
   )
 }
@@ -148,14 +195,15 @@ function PreparedMarks({ steps, step, board }: { steps: LineStep[]; step: number
   return <Small onClick={() => live.marks({ arrows: [...mine.arrows, ...newArrows], highlights: [...mine.highlights, ...newHighlights] })}>Show my prepared arrows</Small>
 }
 
-function Small({ on, onClick, title, children }: { on?: boolean; onClick: () => void; title?: string; children: string }) {
+function Small({ on, onClick, title, disabled, children }: { on?: boolean; onClick: () => void; title?: string; disabled?: boolean; children: string }) {
   return (
     <button
       type="button"
       onClick={onClick}
       title={title}
+      disabled={disabled}
       aria-pressed={on}
-      className={clsx('min-h-9 text-[13px] font-semibold', on ? 'rounded-lg bg-accent px-2.5 text-accent-ink' : 'text-ink-2 hover:text-ink')}
+      className={clsx('min-h-9 text-[13px] font-semibold disabled:opacity-40', on ? 'rounded-lg bg-accent px-2.5 text-accent-ink' : 'text-ink-2 hover:text-ink')}
     >
       {children}
     </button>

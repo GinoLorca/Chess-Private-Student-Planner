@@ -37,7 +37,7 @@
   --surface-3: color-mix(in srgb, var(--surface-2) 82%, var(--ink));
   --accent: var(--brass);
   --accent-strong: var(--brass-text, color-mix(in srgb, var(--brass) 82%, var(--ink)));
-  --accent-ink: var(--brass-ink);
+  --accent-ink: #ffffff;
   --accent-soft: color-mix(in srgb, var(--brass) 18%, var(--surface));
   --danger: var(--bad);
   --danger-soft: var(--bad-soft);
@@ -446,7 +446,7 @@
   --surface-3: color-mix(in srgb, var(--surface-2) 82%, var(--ink));
   --accent: var(--brass);
   --accent-strong: var(--brass-text, color-mix(in srgb, var(--brass) 82%, var(--ink)));
-  --accent-ink: var(--brass-ink);
+  --accent-ink: #ffffff;
   --accent-soft: color-mix(in srgb, var(--brass) 18%, var(--surface));
   --danger: var(--bad);
   --danger-soft: var(--bad-soft);

@@ -422,6 +422,12 @@ function pageInk(t, onPicture) {
   }
 }
 
+/** Words on an accent fill: the theme's ink for it, or white or black where that's hard to read (Felt and Game Boy by day). */
+function accentInk(t) {
+  if (contrast(t['--brass-ink'], t['--brass']) >= 4.5) return {}
+  return { '--accent-ink': contrast('#ffffff', t['--brass']) >= contrast('#111111', t['--brass']) ? '#ffffff' : '#111111' }
+}
+
 // Arcade's colours onto this app's names. Accent fills are the theme's
 // "brass"; accent text uses --brass-text where the theme has one. Repeated in
 // the dark block: the app's own dark colours come later in the cascade.
@@ -648,7 +654,7 @@ for (const id of THEME_IDS) {
     declBlock([
       ...Object.entries(t),
       ...(t['--brass-text'] ? [] : [['--brass-text', 'initial']]),
-      ...Object.entries(BRIDGE),
+      ...Object.entries({ ...BRIDGE, ...accentInk(t) }),
       ...Object.entries(pageInk(t, onPicture)),
       ['--font-display', display],
       ...(body ? [['--font-sans', body]] : []),

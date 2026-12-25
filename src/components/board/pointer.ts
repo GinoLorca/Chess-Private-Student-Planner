@@ -14,3 +14,6 @@ export function isSecondaryButton(e: { pointerType: string; button: number }) {
 
 /** Distance a pointer must travel before a press counts as a drag, not a tap. */
 export const DRAG_THRESHOLD = 6
+
+/** A finger still where it came down after this long, ms, is only resting there (a thumb holding the iPad, a palm): another one plays or draws as if it weren't. */
+export const RESTING_AFTER = 600

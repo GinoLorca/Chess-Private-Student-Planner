@@ -137,8 +137,8 @@ export function createGuest({ me, own = false, now, send, onChange }: GuestDeps)
     // The first board comes once the coach's device knows someone's here: until then it may be one nobody was meant to see.
     if (!state && !heardHere) return hello()
     const quiet = since(heardAt)
-    // What was done with nobody there so long ago is no part of this lesson.
-    if (quiet > STALE_AFTER || m.ended) pending = []
+    // What was done with nobody there so long ago is no part of this lesson. (The same page of the coach's back after all: it is.)
+    if ((quiet > STALE_AFTER && claim > 0) || m.ended) pending = []
     if (claim > 0 || m.n > said) {
       said = m.n
       coachAway = m.away

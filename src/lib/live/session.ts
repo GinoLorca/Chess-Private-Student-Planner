@@ -234,6 +234,10 @@ export function createLive(server: WireServer | null, storage: { device: () => S
       document.addEventListener('visibilitychange', seen)
       window.addEventListener('pagehide', () => current?.host.away(true))
       window.addEventListener('pageshow', seen)
+      // Another tab of this browser let go of the lesson ("Hide"), and with it of the copy of this one, which runs it.
+      window.addEventListener('storage', (e) => {
+        if (e.key === KEY && !e.newValue && current) keep(current)
+      })
     }
     return s
   }
@@ -275,7 +279,12 @@ export function createLive(server: WireServer | null, storage: { device: () => S
     if (!s) return
     s.host.tick()
     if (s !== current) return
-    if (Date.now() - s.usedAt > FORGET_AFTER) return api.end()
+    // Forgotten hours ago: let go of it without a word (someone may be waiting on the link for the next one).
+    if (Date.now() - s.usedAt > FORGET_AFTER) {
+      leave(s)
+      close(s)
+      return tell()
+    }
     const minutes = Math.max(0, Math.floor((Date.now() - s.startedAt) / 60_000))
     entitle(s.host.view().phase === 'elsewhere' ? null : `Live ${minutes} min · ${s.student.name}`)
     tell()
@@ -392,7 +401,7 @@ export function createLive(server: WireServer | null, storage: { device: () => S
       if (!s || s.host.view().phase === 'elsewhere') return false
       const fresh = boardFor(s, position)
       const now = s.host.view().board
-      const left = now.id === fresh.id ? now : parseBoard(s.boards.get(fresh.id))
+      const left = now.id === fresh.id ? s.host.lesson() : parseBoard(s.boards.get(fresh.id))
       const as = left?.id === fresh.id ? { ...left, side: fresh.side } : fresh
       const next = moves ? playAlong(as, moves) : as
       if (!next) return false

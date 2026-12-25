@@ -44,7 +44,7 @@ export function LivePage() {
           <LiveRow onLink={() => setLink(true)} className="flex min-w-0 flex-1" />
         </div>
       </header>
-      <main className="mx-auto grid w-full max-w-7xl flex-1 content-start gap-4 px-4 pt-4 pb-10 lg:grid-cols-[minmax(0,1.25fr)_minmax(320px,0.75fr)] lg:items-start">
+      <main className="mx-auto grid w-full max-w-7xl flex-1 grid-cols-1 content-start gap-4 px-4 pt-4 pb-10 lg:grid-cols-[minmax(0,1.25fr)_minmax(320px,0.75fr)] lg:items-start">
         <div className="mx-auto w-full max-w-[min(736px,calc(100svh-120px))] min-w-0">
           <SharedBoard board={board} who="coach" orientation={facing} onPlay={live.play} onMarks={live.marks} picked={view.studentPick} drawAtOnce={drawing} className="shadow-float" />
         </div>

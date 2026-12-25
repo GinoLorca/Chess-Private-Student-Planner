@@ -1,4 +1,4 @@
-import test from 'node:test'
+import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
 import { page, doc, until, wait } from './wire-room.ts'
 import { fenOf, marksAt } from '../src/lib/live/board.ts'
@@ -12,7 +12,14 @@ import type { LivePosition } from '../src/lib/live/session.ts'
 // its own.  npm test
 
 Object.assign(doc, { title: 'Planner' })
-Object.assign(page, { location: { origin: 'https://planner.test', pathname: '/', reload: () => assert.fail('the page was reloaded') } })
+const beats: ReturnType<typeof setInterval>[] = []
+Object.assign(page, {
+  location: { origin: 'https://planner.test', pathname: '/', reload: () => assert.fail('the page was reloaded') },
+  setInterval: (fn: () => void, ms: number) => {
+    beats.push(setInterval(fn, ms))
+    return beats.at(-1)
+  },
+})
 const { createLive } = await import('../src/lib/live/session.ts')
 const { openWire } = await import('../src/lib/live/wire.ts')
 const { liveLink, liveRoom, roomFor, knownRoom } = await import('../src/lib/live/room.ts')
@@ -32,6 +39,11 @@ class Line extends BroadcastChannel {
   }
 }
 Object.assign(globalThis, { BroadcastChannel: Line })
+// The pages left open on purpose go with the file: then it ends by itself, and every test in it is reported.
+after(() => {
+  for (const line of lines) line.close()
+  for (const beat of beats) clearInterval(beat)
+})
 const goneSince = (n: number) => {
   for (const line of lines.slice(n, n + 1)) {
     line.gone = true
@@ -289,6 +301,60 @@ test('the coach’s live lesson', { concurrency: true }, async (t) => {
     }
     assert.deepEqual(reopened(2), { running: true, back: true, left: false })
     assert.deepEqual(reopened(4), { running: false, back: false, left: false })
+  })
+
+  await t.test('left open until it is forgotten: a page waiting on the link isn’t told it’s over', async () => {
+    const room = newRoom()
+    const device = storage()
+    const live = app(device)
+    live.goLive({ student: JOJO, room, position: at(1) })
+    const kept = JSON.parse(device.map.get('live-lesson')!) as object
+    live.end()
+    // Last used three hours ago, but for a few seconds.
+    device.map.set('live-lesson', JSON.stringify({ ...kept, usedAt: Date.now() - 3 * 3600_000 + 5000 }))
+    const next = app(device)
+    next.resume()
+    const s = student(room)
+    await until('live', together(next, s), SOON)
+    await until('forgotten', () => next.info() === null, 8000)
+    assert.equal(device.map.has('live-lesson'), false)
+    await wait(1000)
+    assert.notEqual(s.guest.view().phase, 'ended')
+    s.close()
+  })
+
+  await t.test('hidden in a second tab: the tab that runs the lesson still has its copy', async () => {
+    const room = newRoom()
+    const device = storage()
+    const first = app(device)
+    first.goLive({ student: JOJO, room, position: at(1) })
+    await until('live', () => is(first, 'live'), SOON)
+    const second = app(device)
+    second.resume()
+    await until('the second looks on', () => is(second, 'elsewhere'), SOON)
+    second.dismiss()
+    // As browsers do, for every tab but the one that did it.
+    page.dispatchEvent(Object.assign(new Event('storage'), { key: 'live-lesson', newValue: null }))
+    assert(device.map.has('live-lesson'))
+    first.end()
+    assert.equal(device.map.has('live-lesson'), false)
+  })
+
+  await t.test('sent after trying something out: only the moves asked for', async () => {
+    const room = newRoom()
+    const live = app(storage())
+    live.goLive({ student: JOJO, room, position: at(1) })
+    await until('live', () => is(live, 'live'), SOON)
+    live.play('e4')
+    live.play('e5')
+    assert.equal(live.view()!.trying, true)
+    assert(live.share(at(1), ['e4']))
+    assert.deepEqual(live.view()!.board.sans, ['e4'])
+    const s = student(room)
+    await until('there', together(live, s), SOON)
+    assert.deepEqual(boardOf(s.guest).sans, ['e4'])
+    live.end()
+    s.close()
   })
 
   await t.test('whatever is found on the device, the app opens', () => {

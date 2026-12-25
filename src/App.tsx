@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, type ReactNode } from 'react'
 import { HashRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { AuthProvider } from './auth/AuthProvider'
 import { ProtectedRoute } from './auth/ProtectedRoute'
@@ -66,6 +66,19 @@ function Screens({ children }: { children: ReactNode }) {
   )
 }
 
+/** The connection went just as a student's page was opening: says so, and opens it again once the server answers. */
+function BoardNotLoaded() {
+  useEffect(() => {
+    const again = window.setInterval(() => void fetch(window.location.pathname, { cache: 'no-store' }).then((answer) => answer.ok && window.location.reload()).catch(() => undefined), 4000)
+    return () => window.clearInterval(again)
+  }, [])
+  return (
+    <main className="grid min-h-svh place-items-center px-6 text-center">
+      <p role="status" className="text-[17px] text-on-bg">Your board couldn’t load. Check your internet. Trying again…</p>
+    </main>
+  )
+}
+
 function App() {
   // A student link (#/solve/…) opens with no account: just that puzzle, on the default look.
   if (window.location.hash.startsWith('#/solve/')) {
@@ -75,9 +88,11 @@ function App() {
     if (room) {
       return (
         <AppearanceProvider>
-          <Suspense fallback={<LoadingPage />}>
-            <LiveStudentPage room={room} />
-          </Suspense>
+          <ScreenBoundary fallback={<BoardNotLoaded />}>
+            <Suspense fallback={<LoadingPage />}>
+              <LiveStudentPage room={room} />
+            </Suspense>
+          </ScreenBoundary>
         </AppearanceProvider>
       )
     }

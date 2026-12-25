@@ -2,7 +2,7 @@ import clsx from 'clsx'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Chess, type Square } from 'chess.js'
 import { Board } from './Board'
-import { squareAtPoint, DRAG_THRESHOLD } from './pointer'
+import { squareAtPoint, DRAG_THRESHOLD, RESTING_AFTER } from './pointer'
 import { useRightClickDraw } from './useRightClickDraw'
 import { usePieceSet } from '../../state/PieceSetContext'
 import { normalizeFen, squareToCell, type Orientation } from '../../lib/fen'
@@ -78,6 +78,8 @@ export function MoveBoard({
     setPromotion(null)
   }
   const fenNow = useRef(fen)
+  /** The finger (or mouse) that has a piece, until it lets go; `going`: it's on its way with it. */
+  const held = useRef<{ id: number; since: number; going: boolean } | null>(null)
   useLayoutEffect(() => {
     fenNow.current = fen
   }, [fen])
@@ -144,23 +146,32 @@ export function MoveBoard({
     if (draw.onPointerDown(e)) return
     if (disabled || !chess) return
     if (e.pointerType === 'mouse' && e.button !== 0) return
+    // Another finger, or a palm, while one has a piece: nothing at all when that one is taking it somewhere. Else it may take
+    // a piece too, but where it lands isn't where the first one's goes, unless that one is only resting there (a thumb holding the iPad).
+    const other = held.current && held.current.id !== e.pointerId && !e.isPrimary ? held.current : null
+    if (other?.going) return
+    const counts = !other || performance.now() - other.since > RESTING_AFTER
     const square = squareAtPoint(e.clientX, e.clientY, boardRef.current)
     if (!square) return
     const piece = chess.get(square as Square)
     const isOwn = piece && piece.color === chess.turn()
 
     if (selected && targets.has(square)) {
+      if (!counts) return
+      draw.drop()
       tryMove(selected, square)
       return
     }
     if (!isOwn) {
-      setSelected(null)
+      if (counts) setSelected(null)
       return
     }
 
     setSelected(square)
     const code = `${piece.color}${piece.type.toUpperCase()}`
     const id = e.pointerId
+    const hold = { id, since: performance.now(), going: false }
+    held.current = hold
     const target = e.currentTarget
     try {
       target.setPointerCapture(id)
@@ -185,7 +196,15 @@ export function MoveBoard({
     let lastY = startY
     const paint = () => {
       frame = 0
-      placeGhost(lastX, lastY)
+      if (!hold.going && Math.hypot(lastX - startX, lastY - startY) > size * 0.4) {
+        hold.going = true
+        // Another finger has taken a piece meanwhile: it's this one that's playing.
+        if (held.current !== hold) {
+          held.current = hold
+          setDrag({ code, x: lastX, y: lastY, from: square, size })
+        }
+      }
+      if (held.current === hold) placeGhost(lastX, lastY)
     }
     const onMove = (ev: PointerEvent) => {
       if (ev.pointerId !== id) return
@@ -202,12 +221,16 @@ export function MoveBoard({
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onUp)
-      setDrag(null)
+      const mine = held.current === hold || held.current === null
+      if (mine) {
+        held.current = null
+        setDrag(null)
+      }
       // Pressed and let go in place: it's a selection, the piece drops back. (Nor is it a move once the position has changed.)
       if (!moved || draw.claimed() || ev.type === 'pointercancel' || fenNow.current !== fen) return
       const to = squareAtPoint(ev.clientX, ev.clientY, boardRef.current)
       if (to && to !== square && tryMove(square, to)) return
-      setSelected(square)
+      if (mine) setSelected(square)
     }
     // Listened for on the whole window, not just the board: the pointer
     // is followed wherever it goes, whatever the browser does with capture.

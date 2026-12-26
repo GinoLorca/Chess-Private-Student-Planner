@@ -82,6 +82,8 @@ export function createVisit(server: WireServer | null, room: string, own: boolea
   let aside = false
   /** The way to Zoom is in front of the board. */
   let covered = false
+  /** This page has been in the lesson while it was on. (The coach's device says for ten minutes that one is over, also to whoever opens the link for the next.) */
+  let met = false
   let early = keptEarly()
   let view: VisitView
 
@@ -168,8 +170,12 @@ export function createVisit(server: WireServer | null, room: string, own: boolea
       // (It comes by here again.)
       if (!early && begun.who?.seat !== seat && guest.enter(name)) return
     }
+    const now = guest.view()
+    if (now.board && now.phase !== 'ended') met = true
+    // A lesson that's over is for those who were in it. Whoever has just come, or is on the way to Zoom, is here for the next one.
+    const past = now.phase === 'ended' && (!met || covered)
     // (While the child is on another page nobody sees this one; looked at, it's back before anything is drawn.)
-    view = { ...guest.view(), closed: wire === null && !aside, early: early?.name ?? null }
+    view = { ...now, ...(past && { phase: 'waiting', board: null, group: null }), closed: wire === null && !aside, early: early?.name ?? null }
     if (!inSight() || view.group) keepIfNeeded()
     const group = view.group
     // (What was answered on another page of this device is known here too, before this one puts by that it has no answer.)
@@ -181,7 +187,9 @@ export function createVisit(server: WireServer | null, room: string, own: boolea
   function join() {
     if (wire) return
     aside = false
-    guest = createGuest({ me: newId(), own, before: kept(), now: () => Date.now(), send: (msg) => wire?.send(msg), onChange: refresh })
+    const before = kept()
+    met = before !== null
+    guest = createGuest({ me: newId(), own, before, now: () => Date.now(), send: (msg) => wire?.send(msg), onChange: refresh })
     wire = openWire(server, room, {
       joined: (on) => guest.wire(on),
       message: (raw) => {
@@ -254,7 +262,7 @@ export function createVisit(server: WireServer | null, room: string, own: boolea
       const name = cleanName(typed)
       if (!name) return false
       if (guest.enter(name)) setEarly(null)
-      else if (guest.view().board) return false
+      else if (view.board) return false
       else setEarly(name)
       try {
         storage.device().setItem(NAME, name)
@@ -266,13 +274,15 @@ export function createVisit(server: WireServer | null, room: string, own: boolea
     },
     /** Here for a lesson: one that's over is put away, and a page that has hung up joins again. */
     anew: () => {
-      if (guest.view().phase === 'ended') hangUp()
       join()
+      met = false
+      refresh()
     },
     /** The way to Zoom is in front of the board: the coach isn't told that they see it. */
     cover: (on: boolean) => {
       covered = on
       away()
+      refresh()
     },
     /** The name that was typed last on this device. It's nowhere else. */
     knownName: (): string | null => {

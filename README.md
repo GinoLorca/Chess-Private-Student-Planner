@@ -273,6 +273,23 @@ live**, then **Copy Mia's link**, and paste it in the Zoom chat. The light at th
 has one link, the same every lesson, and it only works while you're live. In a Teach folder, *Go
 live* asks who with.
 
+**One link for Zoom too.** Save your Zoom meeting's link once in **Settings** (paste the link, or the
+whole invitation), and a lesson's link leads to both. It opens with **Join on Zoom**, also before you're
+live, and the page it was pressed on is the board when Mia comes back to it. For you:
+
+- **Go live**, then **Open Zoom** in the sheet that comes up: let them in, say hello, come back, **To
+  the board**. Under those two are the links for whoever has no board: one for the Zoom chat, which
+  goes straight to the board, and one to send to a parent.
+- Before the lesson, **Lesson link** in a student's folder and **Group link** in Teach have a message
+  for the parents, ready to send. You don't have to be live for it.
+- The parents' link stays the same when you change the meeting in Settings.
+- Under the board a small **Zoom** button leads Mia back to the call.
+
+Everyone who ever had a lesson's link can find the meeting with it, so leave Zoom's waiting room on.
+On a phone it's Zoom or the board, not both side by side; on an iPad or a computer they fit next to
+each other. Without a saved link the button and *Join on Zoom* aren't there, and you paste the
+lesson's link in the Zoom chat as above.
+
 **Two boards.** The tab above the board says which one you're looking at, and **Shared / Just me**
 in the top bar switches between them.
 
@@ -307,10 +324,14 @@ version of the app waits until the lesson is over, on both sides.
 **What the student's device gets**: the board, its moves and drawings, their colour and your theme.
 Never the answer, your notes, the position's or the lesson's name, or the student's. Nothing is stored on a
 server (Supabase Realtime broadcast). Whoever has the link can join that student's board while you're
-live, so give it only to them. Don't share your screen in Zoom as well: yours shows the answer.
+live, so give it only to them. Don't share your screen in Zoom as well: yours shows the answer. Your
+Zoom link, if you saved one, is in your settings in the database. The page asks for it by the lesson's
+code (`lesson_zoom`, migration 0017) and never takes it from what's said in the lesson, where anyone
+with the link could send the children somewhere else.
 
 In the code: `src/lib/live` (`host.ts` and `guest.ts` are the two sides, `protocol.ts` the messages,
-`wire.ts` the connection, `session.ts` the coach's lesson, `visit.ts` the student's page),
+`wire.ts` the connection, `session.ts` the coach's lesson, `visit.ts` the student's page, `zoom.ts`
+when that page shows the way to Zoom), `src/lib/zoomLink.ts` (what counts as a Zoom link),
 `src/components/live`, `src/pages/LiveStudentPage.tsx`. `npm test` plays hundreds of random lessons
 over a connection that loses, delays and repeats messages (`RUNS=1000 npm test` for more).
 
@@ -321,7 +342,8 @@ folder: **Go live**, then *A group (one link for everyone)*, then **Copy the gro
 it in the Zoom chat. Each child types a first name once; the next time their device knows it, and one
 tap is enough. The sheet with the link stays open while they come in (*Here so far: Mia, Leo, Zoe*);
 **To the board** when you're ready. It's the same link for every group lesson, and it only works while
-you're live.
+you're live. With your Zoom link saved (above) it opens Zoom first: the child types the name, presses
+**Join on Zoom**, and is on your card as *in another app* until they come back to the board.
 
 **Teaching** goes as in a lesson with one student: what you play and draw is on every board at once.
 The children only watch, until you ask for a move or tap a name on the group's card. That child then

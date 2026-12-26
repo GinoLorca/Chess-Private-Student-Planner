@@ -104,4 +104,4 @@ export const ZoomTool = ({ link }: { link: string }) => (
 )
 
 /** For when it doesn't: from a chat or mail app's own little browser, or with no Zoom on the device. */
-export const NO_ZOOM = 'Zoom doesn’t open? Check that the Zoom app is on this device, or open this page in Safari or Chrome.'
+export const NO_ZOOM = 'Zoom doesn’t open? Check for the Zoom app, or open this page in Safari or Chrome.'

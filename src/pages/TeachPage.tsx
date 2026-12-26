@@ -11,9 +11,11 @@ import { InputModal } from '../components/ui/InputModal'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { MigrationNotice } from '../components/ui/MigrationNotice'
 import { FolderBody, FolderTab } from '../components/lesson/Folder'
+import { LessonLinkButton } from '../components/live/LessonLink'
 import { LessonMenu, type LessonMenuNote } from '../components/lesson/LessonMenu'
 import { useLongPress } from '../hooks/useLongPress'
 import { onColor } from '../lib/colors'
+import { GROUP } from '../lib/live/session'
 import { ChevronRight, Document, More, Pencil, Plus, Trash } from '../components/ui/Icons'
 import teachSql from '../../supabase/migrations/0014_teach_and_levels.sql?raw'
 
@@ -73,6 +75,7 @@ export function TeachPage() {
       width="wide"
       actions={
         <>
+          <LessonLinkButton student={GROUP} />
           <Button
             variant="ghost"
             size="sm"

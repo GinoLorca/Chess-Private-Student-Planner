@@ -18,6 +18,7 @@ import { Button, IconButton } from '../components/ui/Button'
 import { Modal } from '../components/ui/Modal'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { ThemeGrid } from '../components/ui/ThemeGrid'
+import { ZoomCard } from '../components/live/ZoomCard'
 import { Board } from '../components/board/Board'
 import { describeTrigger, keyLabel, loadToggle, saveToggle, type Trigger } from '../lib/clicker'
 import { DEFAULT_SHORTCUT_NAME, loadShortcutName, saveShortcutName } from '../lib/schedule'
@@ -50,6 +51,9 @@ export function SettingsPage() {
 
   return (
     <Page back="/" title="Settings">
+      <SectionLabel tone="page">Zoom</SectionLabel>
+      <ZoomCard />
+
       <SectionLabel tone="page">Appearance</SectionLabel>
       <Card className="mb-8 flex gap-1 p-1.5">
         {APPEARANCES.map((a) => (

@@ -57,10 +57,12 @@ import { useFlip } from '../hooks/useFlip'
 import { useResumeState } from '../lib/resume'
 import { MyNotes } from '../components/lesson/MyNotes'
 import { analysisHref } from '../lib/analysisLink'
+import { isZoomLink } from '../lib/zoomLink'
 import { findMentions, type MentionTarget } from '../lib/moveMentions'
 import { useMoveDemo } from '../hooks/useMoveDemo'
 import { LineBar, MoveText } from '../components/lesson/MoveText'
 import { playEventSound, useEventSound, useMoveSound } from '../analysis/sound'
+import { useVisuals } from '../state/PieceSetContext'
 
 type Mode = 'coach' | 'present' | 'learn'
 
@@ -119,6 +121,7 @@ function LessonView({ mode }: { mode: Mode }) {
 
   // Coach view in a live lesson: this screen shows the board the student has, or one of the coach's own.
   const info = useLiveInfo()
+  const { settings } = useVisuals()
   const onAir = mode === 'coach' && !solo ? info : null
   const running = onAir !== null && onAir.phase !== 'elsewhere'
 
@@ -286,6 +289,7 @@ function LessonView({ mode }: { mode: Mode }) {
         onAir && running
           ? {
               info: onAir,
+              zoom: isZoomLink(settings?.zoom_link),
               shared,
               place: placeOf(index),
               onShared: toShared,
@@ -430,6 +434,8 @@ function LessonView({ mode }: { mode: Mode }) {
 /** Coach view in a live lesson. */
 interface OnAir {
   info: LiveInfo
+  /** The coach's Zoom link is saved: it's in the sheet with the student's. */
+  zoom: boolean
   /** The position as it was put on the shared board, when that's the board on this screen; null on the coach's own. */
   shared: LivePosition | null
   place: LessonPlace
@@ -1148,7 +1154,7 @@ function PuzzleView({
           onClose={() => setMenu(false)}
           title={`Live with ${who}`}
           items={[
-            { label: `${Who}’s link`, onSelect: () => onAir.onSheet('link') },
+            { label: onAir.zoom ? `Zoom and ${who}’s link` : `${Who}’s link`, onSelect: () => onAir.onSheet('link') },
             { label: 'Theme', onSelect: () => onAir.onSheet('theme') },
             // (While a question is open the board stays as it is.)
             ...(asking ? [] : [{ label: `${Who} plays ${board?.side === 'b' ? 'White' : 'Black'} instead`, onSelect: () => void live.side(board?.side === 'b' ? 'w' : 'b') }]),

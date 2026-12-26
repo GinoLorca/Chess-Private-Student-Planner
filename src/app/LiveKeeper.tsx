@@ -42,6 +42,8 @@ function useArrivals(on: boolean) {
   useEffect(() => {
     if (!on) return
     let was = live.view()?.student
+    /** They've had the board before: back from another app is no news. (With Zoom first, their page is “in another app” until they come from there.) */
+    let met = was === 'here' || was === 'away'
     let group = live.view()?.group ?? null
     let hear = group && groupEars(group)
     return live.subscribe(() => {
@@ -60,8 +62,10 @@ function useArrivals(on: boolean) {
       }
       const now = live.view()?.student
       if (now === undefined || now === was) return
-      if (now === 'here' && was !== 'away') playArrival(true)
+      if (now === 'here' && (was !== 'away' || !met)) playArrival(true)
       else if (now === 'lost') playArrival(false)
+      if (now === 'here') met = true
+      else if (now === 'none') met = false
       was = now
     })
   }, [on])

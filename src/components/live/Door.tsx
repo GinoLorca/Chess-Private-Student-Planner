@@ -31,8 +31,9 @@ function ZoomWords({ zoom }: { zoom: ZoomPart }) {
   return mouse() ? 'Zoom opens in a new tab. When you hear your coach, come back to the tab “Chessboard”.' : 'Zoom opens. When you hear your coach, come back here for the board.'
 }
 
+// (Not the form's own button: that's what the keyboard's own key would press.)
 const OnZoomAlready = ({ onClick }: { onClick: () => void }) => (
-  <Button size="lg" block className="mt-3.5 !text-[16px]" onClick={onClick}>
+  <Button type="button" size="lg" block className="mt-3.5 !text-[16px]" onClick={onClick}>
     <span>I’m on Zoom already</span>
   </Button>
 )

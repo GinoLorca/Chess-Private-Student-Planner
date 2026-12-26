@@ -7,6 +7,7 @@ import { isTeach } from '../lib/teach'
 import { ExpandingFile, FolderBody, FolderTab, HangingFile } from '../components/lesson/Folder'
 import { Page, LoadingPage, SectionLabel } from '../components/ui/Page'
 import { PaperCard } from '../components/lesson/Folder'
+import { LessonLinkButton } from '../components/live/LessonLink'
 import type { UscfEvent } from '../lib/data'
 import { ExternalLink, Folder, Knight } from '../components/ui/Icons'
 
@@ -29,7 +30,7 @@ export function StudentPage() {
   const palette = FOLDER_COLORS.filter((c) => c !== student.color)
 
   return (
-    <Page back="/" className="pt-6">
+    <Page back="/" className="pt-6" actions={<LessonLinkButton student={student} />}>
       <FolderTab
         color={student.color}
         name={student.name}

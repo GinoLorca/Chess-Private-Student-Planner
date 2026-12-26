@@ -4,6 +4,7 @@ import { newBoard, playMove, type LiveBoard } from '../src/lib/live/board.ts'
 import { childLine, groupEars, groupLight, hereSoFar, otherSide, stepWords, whyNotAsk } from '../src/lib/live/coachWords.ts'
 import type { Answer, Round } from '../src/lib/live/group.ts'
 import type { ChildView, GroupView } from '../src/lib/live/host.ts'
+import { inviteFor, inviteNow } from '../src/lib/live/invite.ts'
 import { areIn } from '../src/lib/live/words.ts'
 
 // What the coach's screen says about a group: the light, the big button, a line for each child, and what's heard.
@@ -112,10 +113,25 @@ test('why no move can be asked for', () => {
 test('who has come, for the sheet with the link', () => {
   assert.equal(hereSoFar(group([])), null)
   assert.equal(hereSoFar(group(['Mia lost'])), null)
-  assert.equal(hereSoFar(group(['Mia', 'Leo away!', 'Zoe lost'])), 'Here so far: Mia, Leo')
+  assert.equal(hereSoFar(group(['Mia', 'Zoe', 'Ben lost'])), 'Here so far: Mia, Zoe')
+  // In Zoom, with the board behind it: they haven't got the board.
+  assert.equal(hereSoFar(group(['Mia', 'Leo away!', 'Zoe', 'Ava away'])), 'Here so far: Mia, Zoe · in another app: Leo, Ava')
+  assert.equal(hereSoFar(group(['Leo away!'], { joining: 1 })), 'In another app: Leo · 1 is joining')
   assert.equal(hereSoFar(group([], { joining: 2 })), '2 are joining')
   assert.equal(hereSoFar(group(['Mia'], { stuck: 1, joining: 1 })), 'Here so far: Mia · 1 can’t get in: they need to tap the link again')
   assert.equal(hereSoFar(group(['Mia', 'Leo'], { joining: 1, watching: 1 })), 'Here so far: Mia, Leo · 1 is joining · 1 more only watching')
+})
+
+test('the message for a parent: the link has a line to itself, and it names the button their child will see', () => {
+  const link = 'https://example.com/#/solve/liveabcdefgh01234567'
+  for (const text of [inviteFor(null, link), inviteFor('Mia', link), inviteNow(link)]) {
+    assert.equal(text.split('\n')[1], link)
+    assert.equal(text.split(link).length, 2)
+    assert.match(text, /press “Join on Zoom”/)
+  }
+  assert.match(inviteFor(null, link), /^Our chess lessons are on Zoom\..*type your child’s first name.*Once your child hears me/s)
+  assert.match(inviteFor('Mia', link), /^Mia’s chess lessons are on Zoom\..*Once Mia hears me.*the device Mia will use/s)
+  assert.doesNotMatch(inviteFor('Mia', link), /first name/)
 })
 
 test('a child’s line: the move, whether it’s the answer, and why', () => {

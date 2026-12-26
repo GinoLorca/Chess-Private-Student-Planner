@@ -68,12 +68,14 @@ export function whyNotAsk({ children, present }: GroupView, board: LiveBoard): s
   return turnOf(board).over ? 'The game is over here.' : 'No moves can be played here.'
 }
 
-/** Who has come, by name, for the sheet with the link; null while there's nobody to name. */
+/** Who has come, by name, for the sheet with the link; null while there's nobody to name. (Whoever is in Zoom with the board behind it hasn't got the board.) */
 export function hereSoFar({ children, joining, stuck, watching }: GroupView): string | null {
-  const here = children.filter((c) => c.light === 'here' || c.light === 'away').map((c) => c.name)
+  const those = (light: ChildView['light']) => children.filter((c) => c.light === light).map((c) => c.name).join(', ')
+  const here = those('here')
+  const away = those('away')
   const door = stuck ? stuckWords(stuck) : atTheDoor(joining)
-  const parts = [here.length ? `Here so far: ${here.join(', ')}` : null, door, watching ? `${watching} more only watching` : null]
-  return here.length || door ? parts.filter(Boolean).join(' · ') : null
+  const parts = [here && `Here so far: ${here}`, away && `in another app: ${away}`, door, watching && `${watching} more only watching`].filter(Boolean)
+  return here || away || door ? upper(parts.join(' · ')) : null
 }
 
 export interface ChildLine {

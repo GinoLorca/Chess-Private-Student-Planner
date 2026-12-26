@@ -13,13 +13,14 @@ About 40 minutes, once, before the first lesson. It checks the few things that c
 | A | In Zoom, copy your meeting's invitation. In Coach's Notebook: **Settings** → Zoom, paste it, **Save** | *Meeting* and its number, and *Passcode included* |
 | B | **Open Zoom**, right there, on each device you may teach from. Open Coach's Notebook from the Home Screen, as you always do | Zoom opens and you're in as the host. (If it says to wait for the host, sign in to your account in the Zoom app.) Leave the call again |
 | C | The student's folder → **Lesson link** → **Send it**, to the second device | One message, with the link on a line of its own |
-| D | Student, before you're live or in the call: tap the link, then **Join on Zoom** | Zoom opens and asks to wait. Back on the page: *You're in! Waiting for your coach.* |
+| D | Student, before you're live or in the call: tap the link, then press **Join on Zoom** a little long, as children do | Zoom opens and asks to wait. Back on the page: *You're in! Waiting for your coach.* |
 | E | You: the student's lesson → **Coach view** → **Go live** → **Open Zoom** | The student is waiting, and only comes in when you let them in. (If they're in by themselves, turn on the waiting room in Zoom's settings: everyone who ever had a lesson link can knock) |
 | | Say hello, and come back to Coach's Notebook | The sheet is still there. It says *Waiting for …* or *…'s in another app* |
 | F | Student: go back to the page | The board. On yours a soft sound, and the sheet closes by itself |
 | G | Student: **Zoom** under the board, then back to the board | The same call, with nothing to join again |
 | H | Student's phone: swipe the browser away (not Zoom), and open it again | The board, without *Join on Zoom* in front |
 | I | Student: leave the call and join again, but this time go straight from Zoom's waiting room to the board, and stay there for 2 minutes. Then you let them in | Do you hear each other? If not, children have to wait in Zoom until you've let them in. (The page tells them to) |
+| J | If a student uses an iPad: Zoom and the page side by side on one. Tap the link in the message again, then **Join on Zoom** | The same call. If the page stays as it is, **I'm on Zoom already** leads to the board (it says so after three seconds) |
 
 ## The lesson (10 minutes)
 
@@ -64,5 +65,6 @@ Student's phone: in the call, leave the board in front for 10 minutes and keep t
 - It still says *Waiting for …* or *…'s in another app*? Say in Zoom: "Go back to the chess page." If they can't hear you, look into Zoom: they may still be in its waiting room.
 - They can't find the page? A tap on the light at the top brings the sheet back: **Copy the link for the Zoom chat**.
 - Don't share your screen in Zoom as well: yours shows the answer.
+- Another lesson right after? Stay in the call, let the first student leave, then let the next one in. Ending the meeting would send away whoever is waiting.
 - Another meeting this time? Change the link in Settings. The parents' link stays the same.
 - Best for the student: Zoom on one device and the board on another. On an iPad the two fit side by side.

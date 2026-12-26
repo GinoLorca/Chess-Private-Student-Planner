@@ -3,11 +3,11 @@ import clsx from 'clsx'
 import { MAX_NAME, cleanName, seatOf } from '../../lib/live/group'
 import type { GuestGroup } from '../../lib/live/guest'
 import type { Visit, VisitView } from '../../lib/live/visit'
-import { NOBODY, connection, type Words } from '../../lib/live/words'
+import { NOBODY, connection, upper, type Words } from '../../lib/live/words'
 import { AWAKE_FOR, useJustBack, useSlow } from '../../hooks/useMoments'
 import { useWakeLock } from '../../hooks/useWakeLock'
 import { Button } from '../ui/Button'
-import { Big, JoinOnZoom, Light, NO_ZOOM, Small, Title, type ZoomPart } from './StudentParts'
+import { Big, JoinOnZoom, Light, Small, Title, ZOOM_HELP, type ZoomPart } from './StudentParts'
 
 // What a student sees before the board: a child's first name in a group, the
 // way to Zoom, and the wait for the coach.
@@ -27,7 +27,8 @@ const Card = ({ under, children }: { under?: ReactNode; children: ReactNode }) =
  * down behind another app while its sound isn't connected. (On a computer Zoom's own page is in front then.)
  */
 function ZoomWords({ zoom }: { zoom: ZoomPart }) {
-  if (zoom.unopened) return NO_ZOOM
+  // (Nothing has come in front of the page. On an iPad that may be because Zoom is beside it.)
+  if (zoom.unopened) return `Can you see Zoom? Press “I’m on Zoom already”. If not, ${ZOOM_HELP}`
   return mouse() ? 'Zoom opens in a new tab. When you hear your coach, come back to the tab “Chessboard”.' : 'Zoom opens. When you hear your coach, come back here for the board.'
 }
 
@@ -289,7 +290,7 @@ export function Lobby({
             <JoinOnZoom link={zoomLink} className="mt-4">
               Open Zoom
             </JoinOnZoom>
-            <p className="mt-3 text-[13px] leading-snug text-ink-2">{NO_ZOOM}</p>
+            <p className="mt-3 text-[13px] leading-snug text-ink-2">Zoom doesn’t open? {upper(ZOOM_HELP)}</p>
           </>
         )}
         {name && onName && (

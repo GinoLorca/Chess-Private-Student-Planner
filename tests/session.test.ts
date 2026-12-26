@@ -23,7 +23,7 @@ Object.assign(page, {
 const { createLive, GROUP } = await import('../src/lib/live/session.ts')
 const { createVisit } = await import('../src/lib/live/visit.ts')
 const { openWire } = await import('../src/lib/live/wire.ts')
-const { liveLink, liveRoom, readLiveLink, roomFor, knownRoom } = await import('../src/lib/live/room.ts')
+const { liveLink, liveRoom, markLink, readLiveLink, roomFor, knownRoom } = await import('../src/lib/live/room.ts')
 
 // ---------- Devices and pages ----------
 
@@ -882,6 +882,17 @@ test('a student’s link', async () => {
   for (const ending of ['', '.', '%20', '?utm_source=zoom', ' see you']) assert.deepEqual(readLiveLink(`${code}-in${ending}`), { room, inZoom: true }, ending)
   assert.deepEqual(readLiveLink(`${code}-IN`), { room, inZoom: true })
   for (const ending of ['', '-', '-i', '-into', '.', '?-in']) assert.deepEqual(readLiveLink(code + ending), { room, inZoom: false }, ending)
+  // What a page puts into its own address once its child is on Zoom: it counts for this lesson, not for good.
+  let address = ''
+  Object.assign(page, { history: { state: null, replaceState: (_state: unknown, _title: string, to: string) => (address = to) } })
+  markLink(room, true)
+  const own = /^#\/solve\/(.*-in-([0-9]+))$/.exec(address)!
+  assert.deepEqual(readLiveLink(own[1]), { room, inZoom: true })
+  const after = (minutes: number) => readLiveLink(`${code}-in-${Number(own[2]) - minutes}`)
+  assert.deepEqual([after(110), after(130), after(3 * 24 * 60)].map((x) => x?.inZoom), [true, false, false])
+  assert.deepEqual([after(3 * 24 * 60)?.room, after(-5)?.inZoom], [room, true])
+  markLink(room, false)
+  assert.equal(address, `#/solve/${code}`)
 })
 
 // (The last one: the clock is hours ahead after it.)

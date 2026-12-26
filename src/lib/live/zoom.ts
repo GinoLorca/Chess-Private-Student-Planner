@@ -1,4 +1,5 @@
 import { isZoomLink } from '../zoomLink.ts'
+import { IN_ZOOM_FOR } from './room.ts'
 import type { WireServer } from './wire.ts'
 
 // ---------------------------------------------------------------------------
@@ -77,6 +78,8 @@ export function createZoom(ask: AskZoom, room: string, inZoom: boolean, mark: (i
   let marked = inZoom
   /** When the lesson was over. */
   let overAt = Infinity
+  /** Out of sight since. */
+  let leftAt = Infinity
   let askedAt = -Infinity
   let asking = false
   let failed = 0
@@ -100,8 +103,9 @@ export function createZoom(ask: AskZoom, room: string, inZoom: boolean, mark: (i
     stage = next
     refresh()
   }
+  /** (On: every time, so that it's the time they were last there.) */
   function note(on: boolean) {
-    if (on !== marked) mark((marked = on))
+    if (on || marked) mark((marked = on))
   }
 
   async function askNow() {
@@ -129,9 +133,16 @@ export function createZoom(ask: AskZoom, room: string, inZoom: boolean, mark: (i
     if (document.visibilityState === 'visible' && (failed || Date.now() - askedAt > FRESH_FOR)) void askNow()
   }
   document.addEventListener('visibilitychange', () => {
-    // Something has come in front of the page: Zoom, or its own page.
-    if (document.visibilityState === 'hidden' && opening && stage === 'first') there()
-    if (document.visibilityState === 'visible' && Date.now() - overAt > NEXT_AFTER) anew()
+    const now = Date.now()
+    if (document.visibilityState === 'hidden') {
+      leftAt = now
+      // Something has come in front of the page: Zoom, or its own page.
+      if (opening && stage === 'first') there()
+      return
+    }
+    // (Not from this lesson any more, or never heard that it was over: they tried the link out, days ago.)
+    if (stage === 'in' && (now - overAt > NEXT_AFTER || now - leftAt > IN_ZOOM_FOR)) anew()
+    leftAt = Infinity
     askAgain()
   })
   window.addEventListener('pageshow', askAgain)

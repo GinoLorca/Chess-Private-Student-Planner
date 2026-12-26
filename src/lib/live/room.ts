@@ -22,7 +22,12 @@ export async function roomFor(coachId: string, studentId: string): Promise<strin
   return room
 }
 
-const hashOf = (room: string, inZoom: boolean) => `#/solve/live${room}${inZoom ? '-in' : ''}`
+const hashOf = (room: string, ending: string) => `#/solve/live${room}${ending}`
+const IN = '-in'
+
+/** How long a child who was on Zoom counts as being there: for this lesson, not for the one next week. */
+export const IN_ZOOM_FOR = 2 * 3600_000
+const minuteNow = () => Math.floor(Date.now() / 60_000)
 
 /**
  * A copy of the app from before live lessons takes this for a short puzzle link: it says "Getting your puzzle…" while it updates itself.
@@ -31,14 +36,16 @@ const hashOf = (room: string, inZoom: boolean) => `#/solve/live${room}${inZoom ?
  */
 export function liveLink(room: string, inZoom = false): string {
   const { origin, pathname } = window.location
-  return `${origin}${pathname}${hashOf(room, inZoom)}`
+  return `${origin}${pathname}${hashOf(room, inZoom ? IN : '')}`
 }
 
 /** A live lesson's link, from what comes after #/solve/; whatever a chat app stuck on the end is left off. Null for any other link. */
 export function readLiveLink(code: string): { room: string; inZoom: boolean } | null {
   try {
-    const [, room, ending] = /^live([a-z0-9]{16})(-in)?(?![a-z0-9])/.exec(decodeURIComponent(code).trim().toLowerCase()) ?? []
-    return room ? { room, inZoom: ending !== undefined } : null
+    const [, room, ending, minute] = /^live([a-z0-9]{16})(-in(?:-([0-9]{1,9}))?)?(?![a-z0-9])/.exec(decodeURIComponent(code).trim().toLowerCase()) ?? []
+    // (With the minute the page has put there itself, see markLink. The link in Zoom's chat has none.)
+    const inZoom = ending !== undefined && (minute === undefined || Math.abs(minuteNow() - Number(minute)) * 60_000 <= IN_ZOOM_FOR)
+    return room ? { room, inZoom } : null
   } catch {
     return null
   }
@@ -48,11 +55,12 @@ export const liveRoom = (code: string) => readLiveLink(code)?.room ?? null
 /**
  * On the page itself: its own address says that the child is on Zoom. A phone may shut the whole browser down while
  * Zoom is in front, and what a page has kept in its tab is gone then. The address isn't: the page comes back as if
- * it had been opened from Zoom's chat. (Changed like this, it doesn't load again.)
+ * it had been opened from Zoom's chat. (Changed like this, it doesn't load again.) With the time, because the tab
+ * stays: a family tries the link out, and days later the child finds the page there.
  */
 export function markLink(room: string, inZoom: boolean) {
   try {
-    window.history.replaceState(window.history.state, '', hashOf(room, inZoom))
+    window.history.replaceState(window.history.state, '', hashOf(room, inZoom ? `${IN}-${minuteNow()}` : ''))
   } catch {
     // Then it asks once more.
   }

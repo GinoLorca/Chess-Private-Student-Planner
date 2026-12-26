@@ -235,6 +235,28 @@ test('on Zoom: once the page has gone out of sight, or they say so', async () =>
   assert.deepEqual([z.view().stage, z.view().unopened], ['in', false])
 })
 
+test('tried out once, and found again days later: the way to Zoom comes first', async () => {
+  const z = zoomPage(database(GROUPS))
+  await until('the way to Zoom', () => z.view().stage === 'first', 500)
+  z.there()
+  // Most of a long lesson in Zoom, and back at the board: that's the time their address has from then on.
+  sight('hidden')
+  sleep(110 * 60_000)
+  sight('visible')
+  assert.equal(z.view().stage, 'in')
+  z.there()
+  assert.deepEqual(z.marks, [true, true])
+  // In front of them all the while: whatever the time, nothing changes by itself.
+  sleep(3 * HOUR)
+  sight('visible')
+  assert.equal(z.view().stage, 'in')
+  // Out of sight for days. (It never heard that a lesson was over: there was none.)
+  sight('hidden')
+  sleep(50 * HOUR)
+  sight('visible')
+  assert.deepEqual([z.view().stage, z.marks], ['first', [true, true, false]])
+})
+
 test('the coach takes the link away while the way to Zoom is in front: the page goes on without it', async () => {
   const db = database(GROUPS)
   const z = zoomPage(db)

@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { LessonBundle } from '../lib/data'
 import { live } from '../lib/live'
-import { groupEars } from '../lib/live/coachWords'
+import { groupEars, studentEars } from '../lib/live/coachWords'
 import { findPosition } from '../lib/live/positions'
 import { playAllIn, playArrival } from '../analysis/sound'
 import { useLiveInfo } from '../hooks/useLive'
@@ -41,9 +41,7 @@ export function LiveKeeper({ loadScreens }: { loadScreens: () => void }) {
 function useArrivals(on: boolean) {
   useEffect(() => {
     if (!on) return
-    let was = live.view()?.student
-    /** They've had the board before: back from another app is no news. (With Zoom first, their page is “in another app” until they come from there.) */
-    let met = was === 'here' || was === 'away'
+    const hearOne = studentEars(live.view()?.student)
     let group = live.view()?.group ?? null
     let hear = group && groupEars(group)
     return live.subscribe(() => {
@@ -61,12 +59,8 @@ function useArrivals(on: boolean) {
         return
       }
       const now = live.view()?.student
-      if (now === undefined || now === was) return
-      if (now === 'here' && (was !== 'away' || !met)) playArrival(true)
-      else if (now === 'lost') playArrival(false)
-      if (now === 'here') met = true
-      else if (now === 'none') met = false
-      was = now
+      const heard = now && hearOne(now)
+      if (heard) playArrival(heard === 'here')
     })
   }, [on])
 }

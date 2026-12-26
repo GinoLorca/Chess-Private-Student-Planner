@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { newBoard, playMove, type LiveBoard } from '../src/lib/live/board.ts'
-import { childLine, groupEars, groupLight, hereSoFar, otherSide, stepWords, whyNotAsk } from '../src/lib/live/coachWords.ts'
+import { childLine, groupEars, groupLight, hereSoFar, otherSide, stepWords, studentEars, whyNotAsk } from '../src/lib/live/coachWords.ts'
 import type { Answer, Round } from '../src/lib/live/group.ts'
-import type { ChildView, GroupView } from '../src/lib/live/host.ts'
+import type { ChildView, GroupView, HostView } from '../src/lib/live/host.ts'
 import { inviteFor, inviteNow } from '../src/lib/live/invite.ts'
 import { areIn } from '../src/lib/live/words.ts'
 
@@ -162,6 +162,28 @@ test('a child’s line: the move, whether it’s the answer, and why', () => {
   // Another position is up: the moves belong to the other one.
   assert.equal(line('Mia', round({ mia: answer('e4') }, up), other), '')
   assert.equal(line('Mia', round({ mia: answer('e4') }, up), playMove(board, 'd4')!), 'e4 ✓', 'moves played on it make no other position')
+})
+
+test('what the coach hears of one student: here, and dropped out', () => {
+  const heard = (all: string, before?: HostView['student']) => {
+    const ears = studentEars(before)
+    return all.split(' ').map((now) => ears(now as HostView['student']) ?? '-').join(' ')
+  }
+  assert.equal(heard('none here here'), '- here -')
+  // From Zoom, or the page has only just opened: “in another app” first.
+  assert.equal(heard('none away here'), '- - here')
+  assert.equal(heard('away away here'), '- - here')
+  // To Zoom and back is no news, however often.
+  assert.equal(heard('here away here away here'), 'here - - - -')
+  // Dropped out, and back: with the link tapped again, the page is “in another app” for a moment.
+  assert.equal(heard('here lost here'), 'here lost here')
+  assert.equal(heard('here lost away here away here'), 'here lost - here - -')
+  assert.equal(heard('here away lost away here'), 'here - lost - here')
+  // The student's next lesson, and the coach's device loaded again in the middle of one.
+  assert.equal(heard('here none away here'), 'here - - here')
+  assert.equal(heard('away here', 'here'), '- -')
+  assert.equal(heard('here', 'away'), '-')
+  assert.equal(heard('here', 'none'), 'here')
 })
 
 test('what the coach hears: the first time someone’s here, someone lost, everyone in', () => {

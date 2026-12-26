@@ -1,6 +1,6 @@
 import { turnOf, type LiveBoard, type Side } from './board.ts'
 import { canAsk, type Seat, type Step } from './group.ts'
-import type { ChildView, GroupView } from './host.ts'
+import type { ChildView, GroupView, HostView } from './host.ts'
 import { areIn, colour, upper } from './words.ts'
 
 // ---------------------------------------------------------------------------
@@ -98,6 +98,25 @@ export function childLine({ seat, light }: ChildView, { round }: GroupView, boar
   if (asked && answer && move) return { move, right: move === right, why: answer.why, note: asked.open && answer.sent !== asked.go ? 'not sent yet' : '' }
   const note = light === 'away' ? 'in another app' : light === 'lost' ? 'lost connection' : light === 'wait' || !asked ? '' : asked.open ? 'thinking…' : 'no move'
   return { move: null, right: false, why: '', note }
+}
+
+/**
+ * What the coach hears of one student: here, or dropped out. Back from another
+ * app is no news, unless that's where they came from: with Zoom first, and for
+ * a moment whenever the link is opened, the board isn't in front of them yet.
+ */
+export function studentEars(before?: HostView['student']) {
+  let was = before
+  /** They had the board when they went to the other app. */
+  let met = was === 'here' || was === 'away'
+  return (now: HostView['student']): 'here' | 'lost' | null => {
+    const news = was !== 'away' || !met
+    if (now === was) return null
+    was = now
+    if (now === 'away') return null
+    met = now === 'here'
+    return now === 'none' ? null : now === 'lost' || news ? now : null
+  }
 }
 
 /**

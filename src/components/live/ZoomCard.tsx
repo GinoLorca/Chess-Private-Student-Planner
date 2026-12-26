@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import clsx from 'clsx'
 import { hasPasscode, meetingOf, readZoomLink, ZOOM_PROBLEMS } from '../../lib/zoomLink'
 import { useSaveZoomLink, useZoomLink } from '../../hooks/useZoomLink'
 import { Button, LinkButton } from '../ui/Button'
@@ -28,8 +29,11 @@ export function ZoomCard() {
         <LinkButton href={link} target="_blank" rel="noopener noreferrer" variant="primary" icon={<Video size={18} />}>
           Open Zoom
         </LinkButton>
-        <Button onClick={() => setChanging(true)}>Change</Button>
-        <Button variant="ghost" onClick={() => setRemoving(true)}>
+        {/* (All three beside each other on a phone.) */}
+        <Button className="!px-3" onClick={() => setChanging(true)}>
+          Change
+        </Button>
+        <Button variant="ghost" className="!px-3" onClick={() => setRemoving(true)}>
           Remove
         </Button>
       </div>
@@ -94,7 +98,7 @@ function ZoomForm({ save, onDone, onCancel }: { save: (link: string) => Promise<
             className="block w-full rounded-xl border border-line-strong bg-surface-2 px-3.5 py-2.5 text-[16px] leading-snug break-all text-ink outline-none focus:border-accent"
           />
         </label>
-        <p id="zoom-link-hint" role={wrong ? 'alert' : undefined} className={wrong ? 'mt-2 text-[14px] font-semibold text-warn' : 'mt-2 text-[14px] text-ink-3'}>
+        <p id="zoom-link-hint" role={wrong ? 'alert' : undefined} className={clsx('mt-2 text-[14px]', wrong ? 'font-semibold text-warn' : 'text-ink-2')}>
           {wrong ?? 'In Zoom, copy your meeting’s invitation and paste all of it here.'}
         </p>
         <div className="mt-3 flex gap-2">

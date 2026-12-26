@@ -289,7 +289,7 @@ export function Lobby({
             <JoinOnZoom link={zoomLink} className="mt-4">
               Open Zoom
             </JoinOnZoom>
-            <p className="mt-3 text-[13px] leading-snug text-ink-3">{NO_ZOOM}</p>
+            <p className="mt-3 text-[13px] leading-snug text-ink-2">{NO_ZOOM}</p>
           </>
         )}
         {name && onName && (

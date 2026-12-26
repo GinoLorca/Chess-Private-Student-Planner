@@ -131,7 +131,7 @@ test('the coach’s Zoom link: asked for, and asked for again', async () => {
   assert.deepEqual(z.marks, [])
 })
 
-test('no answer: asked again and again, and out of sight not at all until the page is back', async () => {
+test('no answer: asked again and again, and at once when the internet is back', async () => {
   const db = database('down')
   const z = zoomPage(db)
   await until('a third time', () => db.asked.length === 3, 4000)

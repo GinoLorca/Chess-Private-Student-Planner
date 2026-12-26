@@ -1,10 +1,9 @@
-import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { marksAt, placeOf, turnOf, type LiveBoard, type Place } from '../../lib/live/board'
-import { MAX_NAME, cleanName, seatOf } from '../../lib/live/group'
 import type { GuestGroup } from '../../lib/live/guest'
 import type { Visit, VisitView } from '../../lib/live/visit'
-import { MAX_WORDS, REASONS, childWords, connection, isAsked, joinWhy, roundOn, splitWhy, type ChildWords } from '../../lib/live/words'
+import { MAX_WORDS, REASONS, childWords, isAsked, joinWhy, roundOn, splitWhy, type ChildWords } from '../../lib/live/words'
 import { andHold } from '../../lib/holdTaps'
 import { playMoveSound, useEventSound } from '../../analysis/sound'
 import { useDrawMode } from '../../hooks/useDrawMode'
@@ -13,15 +12,18 @@ import { AWAKE_FOR, useFresh, useJustBack, useSlow, useTouched } from '../../hoo
 import { useWakeLock } from '../../hooks/useWakeLock'
 import { Button } from '../ui/Button'
 import { Check } from '../ui/Icons'
+import { Door, Lobby } from './Door'
 import { MoveStrip } from './MoveStrip'
 import { SharedBoard } from './SharedBoard'
-import { FullScreenTool, Hint, Light, Tool } from './StudentParts'
+import { Big, FullScreenTool, Hint, Light, Tool, ZoomTool, type ZoomPart } from './StudentParts'
 
 interface Props {
   visit: Visit
   view: VisitView
   board: LiveBoard
   group: GuestGroup
+  /** Null: the coach has saved no Zoom link. */
+  zoom: ZoomPart | null
   /** The coach's own look at the page. */
   own: boolean
   onBroken: (error: unknown) => void
@@ -34,9 +36,8 @@ interface Props {
  * the board. When the coach asks for a move the board is their own, and what
  * they play on it goes to the coach.
  */
-export function GroupLesson(props: Props) {
-  const { own, ...lesson } = props
-  const { visit, view, group } = lesson
+export function GroupLesson({ own, board, group, ...rest }: Omit<Props, 'board' | 'group'> & { /** Both null: the lesson hasn't begun. */ board: LiveBoard | null; group: GuestGroup | null }) {
+  const { visit, view, zoom } = rest
   const over = view.phase === 'ended'
   const gone = useSlow(view.phase !== 'live', AWAKE_FOR)
   const lock = useWakeLock(!over && !gone && !view.closed)
@@ -44,170 +45,24 @@ export function GroupLesson(props: Props) {
   const [renaming, setRenaming] = useState(false)
   /** The coach looks on without a name. */
   const [looking, setLooking] = useState(false)
-  const named = group.who !== null || (own && looking)
+  const named = (group ? group.who : view.early) !== null || (own && looking)
   const goIn = () => setRenaming(false)
   const lookOn = () => {
+    zoom?.onThere()
     setLooking(true)
     goIn()
   }
-  if (!over && (renaming || !named)) return <Door visit={visit} view={view} group={group} onIn={goIn} onBack={named ? goIn : null} onLook={own ? lookOn : null} />
-  return <Lesson {...lesson} asleep={lock === 'off'} onName={() => setRenaming(true)} />
-}
-
-// ---------- The door ----------
-
-/** "What's your first name?", or one tap on a device that knows it. In the upper half of the screen: a phone's keyboard takes the lower one. */
-function Door({
-  visit,
-  view,
-  group,
-  onIn,
-  onBack,
-  onLook,
-}: {
-  visit: Visit
-  view: VisitView
-  group: GuestGroup
-  onIn: () => void
-  /** They have a name already, and are here to change it. */
-  onBack: (() => void) | null
-  onLook: (() => void) | null
-}) {
-  const me = group.who
-  const [known] = useState(() => (me ? null : visit.knownName()))
-  const [asking, setAsking] = useState<'name' | 'known' | 'twin'>(known ? 'known' : 'name')
-  const [typed, setTyped] = useState('')
-  const [hint, setHint] = useState<string | null>(null)
-  const box = useRef<HTMLInputElement>(null)
-  const trouble = connection(view, useJustBack())
-  // (With its capital: on a computer nothing puts it there while typing.)
-  const name = cleanName(typed.trim().replace(/^\p{L}/u, (letter) => letter.toUpperCase()))
-
-  const enter = (as: string) => {
-    if (visit.enter(as)) onIn()
+  // (With Zoom first, whoever they are. And one door from before the lesson into it: a half-typed name stays, unless the one they gave can't go in.)
+  if (zoom?.first || (!over && (renaming || !named))) {
+    return <Door key={group && view.early ? 'refused' : 'door'} visit={visit} view={view} group={group} zoom={zoom} onIn={goIn} onBack={renaming ? goIn : null} onLook={own ? lookOn : null} />
   }
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    if (!name) {
-      setHint('Type your first name here.')
-      box.current?.focus()
-    } else if (seatOf(name) !== me?.seat && group.seats.includes(seatOf(name))) setAsking('twin')
-    else enter(name)
-  }
-  return (
-    <main className="min-h-svh touch-pan-y px-5 pt-[calc(env(safe-area-inset-top)+clamp(0.75rem,9svh,5.25rem))] pb-6">
-      <div className="mx-auto w-full max-w-sm rounded-2xl border border-line bg-surface px-[1.375rem] py-6 shadow-card">
-        {asking === 'known' && known && (
-          <>
-            <Title>Hi, {known}!</Title>
-            <Big className="mt-4" onClick={() => enter(known)}>
-              I’m in!
-            </Big>
-            <Small onClick={() => setAsking('name')}>I’m not {known}</Small>
-          </>
-        )}
-        {asking === 'twin' && (
-          <>
-            <Title>{name} is already here.</Title>
-            <p className="mt-1.5 text-[17px] text-ink">Is that you on another screen?</p>
-            <div className="mt-4 grid grid-cols-[3fr_2fr] gap-2">
-              <Big onClick={() => enter(name)}>Yes, that’s me</Big>
-              <Button
-                size="lg"
-                className="!text-[17px]"
-                onClick={() => {
-                  setAsking('name')
-                  setHint(`Add a letter, like ${name.slice(0, MAX_NAME - 3)} B.`)
-                }}
-              >
-                No
-              </Button>
-            </div>
-          </>
-        )}
-        {asking === 'name' && (
-          <form onSubmit={submit}>
-            {/* (Room for two lines from the start: with its own font, which comes a moment later, it may need them, and the box would slip down under a finger.) */}
-            <Title id="first-name" className="flex min-h-[2.4em] items-end">
-              Hi! What’s your first name?
-            </Title>
-            <input
-              ref={box}
-              aria-labelledby="first-name"
-              aria-describedby="first-name-hint"
-              value={typed}
-              onChange={(e) => {
-                setTyped(e.target.value)
-                setHint(null)
-              }}
-              // (Typed at once where there's a keyboard; on a phone it would come up by itself.)
-              autoFocus={hint !== null || window.matchMedia('(pointer: fine)').matches}
-              maxLength={MAX_NAME * 2}
-              autoComplete="off"
-              autoCorrect="off"
-              autoCapitalize="words"
-              spellCheck={false}
-              enterKeyHint="go"
-              className="mt-4 mb-3 block h-14 w-full rounded-xl border-2 border-accent bg-surface px-4 text-[20px] text-ink outline-none focus-visible:ring-4 focus-visible:ring-accent/25"
-            />
-            <Big type="submit">I’m in!</Big>
-            <p id="first-name-hint" role={hint ? 'alert' : undefined} className={clsx('mt-3.5 text-[14px] leading-snug', hint ? 'font-semibold text-ink' : 'text-ink-2')}>
-              {hint ?? 'Your coach sees your name. The others see it when you’re at the board.'}
-            </p>
-            {onBack && me && <Small onClick={onBack}>I’m still {me.name}</Small>}
-          </form>
-        )}
-        {onLook && (
-          <p className="mt-3 border-t border-line pt-3 text-[14px] leading-snug text-ink-2">
-            This is your own look. Type a name to try it as a child, or{' '}
-            <button type="button" className="font-semibold text-ink underline underline-offset-2" onClick={onLook}>
-              just look on
-            </button>
-            .
-          </p>
-        )}
-      </div>
-      {trouble && (
-        <div role="status" className="mx-auto mt-3 flex w-full max-w-sm items-center gap-3 rounded-xl border border-line bg-surface px-4 py-2.5 text-[14px] leading-snug text-ink-2 shadow-card">
-          <Light tone={trouble.tone} className={clsx('h-3 w-3 shrink-0 rounded-full', trouble.tone === 'wait' && 'animate-pulse')} />
-          <p>
-            <span className="font-semibold text-ink">{trouble.text}</span> <span>{trouble.more}</span>
-          </p>
-          {view.closed && (
-            <Button variant="primary" className="ml-auto" onClick={visit.join}>
-              Join again
-            </Button>
-          )}
-        </div>
-      )}
-    </main>
-  )
+  if (!board || !group) return <Lobby visit={visit} view={view} name={view.early} zoomLink={zoom?.link} onName={() => setRenaming(true)} />
+  return <Lesson {...rest} board={board} group={group} asleep={lock === 'off'} onName={() => setRenaming(true)} />
 }
-
-const Title = ({ id, className, children }: { id?: string; className?: string; children: ReactNode }) => (
-  <h1 id={id} className={clsx('font-display text-[26px] leading-[1.2] font-bold break-words text-ink', className)}>
-    {children}
-  </h1>
-)
-
-/** The one thing to press next. */
-function Big({ type = 'button', onClick, className, children }: { type?: 'button' | 'submit'; onClick?: () => void; className?: string; children: ReactNode }) {
-  return (
-    <Button type={type} variant="primary" size="lg" block className={clsx('!text-[17px] !font-bold', className)} onClick={onClick}>
-      <span>{children}</span>
-    </Button>
-  )
-}
-
-const Small = ({ onClick, children }: { onClick: () => void; children: ReactNode }) => (
-  <button type="button" onClick={onClick} className="mt-1 -mb-2 block py-2.5 text-[14px] font-semibold text-ink-2 hover:text-ink">
-    {children}
-  </button>
-)
 
 // ---------- The lesson ----------
 
-function Lesson({ visit, view, board, group, onBroken, asleep, onName }: Omit<Props, 'own'> & { asleep: boolean; onName: () => void }) {
+function Lesson({ visit, view, board, group, zoom, onBroken, asleep, onName }: Omit<Props, 'own'> & { asleep: boolean; onName: () => void }) {
   const { who, move, sent, isIn, round } = group
   const over = view.phase === 'ended'
   const back = useJustBack()
@@ -330,7 +185,8 @@ function Lesson({ visit, view, board, group, onBroken, asleep, onName }: Omit<Pr
           </div>
         )}
         {atBoard && !drawing && <Line>You can move the pieces and draw.</Line>}
-        {!over && (!asked || choosing) && (
+        {/* (The way back to Zoom is there in any case: the coach may have gone silent just when a move is in.) */}
+        {!over && (!asked || choosing || zoom) && (
           <div className="flex flex-wrap gap-2">
             {atBoard && (
               <Tool on={drawing} onClick={toggleDrawing}>
@@ -338,8 +194,9 @@ function Lesson({ visit, view, board, group, onBroken, asleep, onName }: Omit<Pr
               </Tool>
             )}
             {atBoard && (mine.arrows.length > 0 || mine.highlights.length > 0) && <Tool onClick={() => visit.marks({ arrows: [], highlights: [] }, placeOf(board))}>Clear my arrows</Tool>}
-            <Tool onClick={flip}>Flip board</Tool>
+            {(!asked || choosing) && <Tool onClick={flip}>Flip board</Tool>}
             {!asked && <FullScreenTool />}
+            {zoom && <ZoomTool link={zoom.link} />}
           </div>
         )}
         {drawing && <Hint>Pieces don’t move while you’re drawing. Tap “Done drawing” to play.</Hint>}

@@ -1,6 +1,6 @@
 import type { Marks, Place } from './board.ts'
 import { freshStart } from './fresh.ts'
-import { isName, seatOf, type ChildPart } from './group.ts'
+import { cleanName, isName, seatOf, type ChildPart } from './group.ts'
 import { createGuest, type ChildName, type Guest, type GuestSave, type GuestView } from './guest.ts'
 import { VERSION, parse, parseChild } from './protocol.ts'
 import { onTick } from './ticker.ts'
@@ -18,6 +18,8 @@ const HANG_UP_AFTER = 3 * 3600_000
 export interface VisitView extends GuestView {
   /** Hung up after hours with nobody there. */
   closed: boolean
+  /** The name a child gave before the coach was live: it goes in by itself once the lesson has begun and they look at the page. */
+  early: string | null
 }
 
 const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) => (byte % 36).toString(36)).join('')
@@ -51,6 +53,9 @@ function parseSave(raw: unknown, room: string): GuestSave | null {
   }
 }
 
+/** In this tab, until the lesson begins: the name given before it. */
+const EARLY = 'live-early'
+
 /** The first name typed last on this device: for the next group lesson one tap is enough. */
 const NAME = 'live-name'
 /** Until the lesson is over: who the child on this device is in it, and their answer. For the next page of it: the link tapped again in the chat opens a new one each time. */
@@ -75,6 +80,9 @@ export function createVisit(server: WireServer | null, room: string, own: boolea
   let usedAt = 0
   /** Hung up because the child is on another page of this device. */
   let aside = false
+  /** The way to Zoom is in front of the board. */
+  let covered = false
+  let early = keptEarly()
   let view: VisitView
 
   const inSight = () => document.visibilityState === 'visible'
@@ -96,6 +104,23 @@ export function createVisit(server: WireServer | null, room: string, own: boolea
     }
   }
   const keepIfNeeded = () => keep(inSight() && !guest.view().group ? null : guest.save())
+  function keptEarly(): { name: string; at: number } | null {
+    try {
+      const x = JSON.parse(storage.tab().getItem(EARLY) ?? 'null') as { room?: unknown; name?: unknown; at?: unknown } | null
+      return x?.room === room && isName(x.name) ? { name: x.name, at: Number(x.at) } : null
+    } catch {
+      return null
+    }
+  }
+  function setEarly(name: string | null) {
+    early = name === null ? null : { name, at: Date.now() }
+    try {
+      if (early) storage.tab().setItem(EARLY, JSON.stringify({ room, ...early }))
+      else storage.tab().removeItem(EARLY)
+    } catch {
+      // see above
+    }
+  }
 
   // (Not on a device of the coach's: there every tab is a child of its own, to try things out.)
   /** What this page has put by about its child for the others on this device, with its mark: the page in front puts it by last. */
@@ -132,8 +157,19 @@ export function createVisit(server: WireServer | null, room: string, own: boolea
   }
 
   function refresh() {
+    if (early && !(Date.now() - early.at < KEPT_FOR && Date.now() >= early.at)) setEarly(null)
+    const { group: begun, phase } = guest.view()
+    // (In sight only: a page forgotten behind others, from trying the link, would bring in a child who isn't there.)
+    if (early && begun && phase !== 'ended' && inSight()) {
+      const { name } = early
+      const seat = seatOf(name)
+      // (Another page of this device may have been here before. Somebody else of that name, or the child's other device: then the page asks.)
+      if (begun.who?.seat === seat || !begun.seats.includes(seat)) setEarly(null)
+      // (It comes by here again.)
+      if (!early && begun.who?.seat !== seat && guest.enter(name)) return
+    }
     // (While the child is on another page nobody sees this one; looked at, it's back before anything is drawn.)
-    view = { ...guest.view(), closed: wire === null && !aside }
+    view = { ...guest.view(), closed: wire === null && !aside, early: early?.name ?? null }
     if (!inSight() || view.group) keepIfNeeded()
     const group = view.group
     // (What was answered on another page of this device is known here too, before this one puts by that it has no answer.)
@@ -154,7 +190,7 @@ export function createVisit(server: WireServer | null, room: string, own: boolea
       },
       stuck: (connect) => void freshStart(server, connect),
     })
-    guest.away(!inSight())
+    away()
     askDevice()
     keepIfNeeded()
     usedAt = Date.now()
@@ -174,8 +210,9 @@ export function createVisit(server: WireServer | null, room: string, own: boolea
     refresh()
   }
 
+  const away = () => guest.away(!inSight() || covered)
   const looked = () => {
-    guest.away(!inSight())
+    away()
     keepIfNeeded()
     if (!inSight()) {
       told.text = ''
@@ -184,6 +221,7 @@ export function createVisit(server: WireServer | null, room: string, own: boolea
     usedAt = Date.now()
     join()
     askDevice()
+    if (early) refresh()
     if (view.group) tellDevice()
   }
   document.addEventListener('visibilitychange', looked)
@@ -213,14 +251,28 @@ export function createVisit(server: WireServer | null, room: string, own: boolea
     pick: (square: string | null) => guest.pick(square),
     // In a group (guest.ts).
     enter: (typed: string) => {
-      const who = guest.enter(typed) ? guest.view().group?.who : null
-      if (!who) return false
+      const name = cleanName(typed)
+      if (!name) return false
+      if (guest.enter(name)) setEarly(null)
+      else if (guest.view().board) return false
+      else setEarly(name)
       try {
-        storage.device().setItem(NAME, who.name)
+        storage.device().setItem(NAME, name)
       } catch {
         // then it's typed again next time
       }
+      refresh()
       return true
+    },
+    /** Here for a lesson: one that's over is put away, and a page that has hung up joins again. */
+    anew: () => {
+      if (guest.view().phase === 'ended') hangUp()
+      join()
+    },
+    /** The way to Zoom is in front of the board: the coach isn't told that they see it. */
+    cover: (on: boolean) => {
+      covered = on
+      away()
     },
     /** The name that was typed last on this device. It's nowhere else. */
     knownName: (): string | null => {

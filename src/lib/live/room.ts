@@ -2,7 +2,8 @@
 // A student's link. Each student has one room of their own, always the same,
 // so the link from last week still opens the right lesson. It's worked out
 // from the coach's account and the student's record; neither can be read back
-// from it, and nobody can guess it.
+// from it, and nobody can guess it. (The database works it out the same way,
+// to find the Zoom link that goes with it: migration 0017.)
 // ---------------------------------------------------------------------------
 
 const LETTERS = 'abcdefghijklmnopqrstuvwxyz0123456789'
@@ -21,17 +22,38 @@ export async function roomFor(coachId: string, studentId: string): Promise<strin
   return room
 }
 
-/** A copy of the app from before live lessons takes this for a short puzzle link: it says "Getting your puzzle…" while it updates itself. */
-export function liveLink(room: string): string {
+const hashOf = (room: string, inZoom: boolean) => `#/solve/live${room}${inZoom ? '-in' : ''}`
+
+/**
+ * A copy of the app from before live lessons takes this for a short puzzle link: it says "Getting your puzzle…" while it updates itself.
+ * Once the coach has saved a Zoom link its page opens with "Join on Zoom". `inZoom`: the one for Zoom's own chat. Whoever
+ * taps that is on Zoom already, and the page opens with the board. (An older copy of the app opens both as the plain one.)
+ */
+export function liveLink(room: string, inZoom = false): string {
   const { origin, pathname } = window.location
-  return `${origin}${pathname}#/solve/live${room}`
+  return `${origin}${pathname}${hashOf(room, inZoom)}`
 }
 
-/** The room of a live lesson's link, from what comes after #/solve/; whatever a chat app stuck on the end is left off. Null for any other link. */
-export function liveRoom(code: string): string | null {
+/** A live lesson's link, from what comes after #/solve/; whatever a chat app stuck on the end is left off. Null for any other link. */
+export function readLiveLink(code: string): { room: string; inZoom: boolean } | null {
   try {
-    return /^live([a-z0-9]{16})(?![a-z0-9])/.exec(decodeURIComponent(code).trim().toLowerCase())?.[1] ?? null
+    const [, room, ending] = /^live([a-z0-9]{16})(-in)?(?![a-z0-9])/.exec(decodeURIComponent(code).trim().toLowerCase()) ?? []
+    return room ? { room, inZoom: ending !== undefined } : null
   } catch {
     return null
+  }
+}
+export const liveRoom = (code: string) => readLiveLink(code)?.room ?? null
+
+/**
+ * On the page itself: its own address says that the child is on Zoom. A phone may shut the whole browser down while
+ * Zoom is in front, and what a page has kept in its tab is gone then. The address isn't: the page comes back as if
+ * it had been opened from Zoom's chat. (Changed like this, it doesn't load again.)
+ */
+export function markLink(room: string, inZoom: boolean) {
+  try {
+    window.history.replaceState(window.history.state, '', hashOf(room, inZoom))
+  } catch {
+    // Then it asks once more.
   }
 }

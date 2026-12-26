@@ -5,7 +5,8 @@ import type { Duplex } from 'node:stream'
 
 // A stand-in for Supabase Realtime: just the parts a live lesson uses (join a
 // channel, heartbeats, broadcasts), speaking the same protocol to the same
-// library, and able to misbehave the way networks do. For the tests only.
+// library, and able to misbehave the way networks do. And the one question a
+// child's page asks the database. For the tests only.
 
 interface Conn {
   id: number
@@ -28,6 +29,8 @@ export interface RealtimeServer {
   opens: number
   /** Connections made since the start. */
   made: number
+  /** What a lesson's code gets from the database (0017_zoom_link.sql): its rows, an error's number, or null for no answer at all. */
+  lookup: (room: string) => { link: string; for_group: boolean }[] | number | null
   kill: (which?: (c: Conn, i: number) => boolean) => void
   blackhole: (which?: (c: Conn, i: number) => boolean) => void
   close: () => Promise<void>
@@ -69,15 +72,22 @@ function writeBroadcast(topic: string, event: string, body: Uint8Array) {
 
 export async function startRealtime(port = 0): Promise<RealtimeServer> {
   let ids = 0
-  const http: Server = createServer((_req, res) => {
-    res.writeHead(404)
-    res.end()
+  const http: Server = createServer(async (req, res) => {
+    const anywhere = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' }
+    if (req.method === 'OPTIONS') return void res.writeHead(204, anywhere).end()
+    if (req.url !== '/rest/v1/rpc/lesson_zoom') return void res.writeHead(404, anywhere).end()
+    let asked = ''
+    for await (const part of req) asked += part
+    const rows = it.lookup((JSON.parse(asked) as { p_room: string }).p_room)
+    if (typeof rows === 'number') res.writeHead(rows, anywhere).end()
+    else if (rows) res.writeHead(200, { ...anywhere, 'Content-Type': 'application/json' }).end(JSON.stringify(rows))
   })
   const it: RealtimeServer = {
     url: '',
     conns: [],
     heard: [],
     refusing: false,
+    lookup: () => [],
     delay: 0,
     opens: 0,
     made: 0,
@@ -87,6 +97,7 @@ export async function startRealtime(port = 0): Promise<RealtimeServer> {
       new Promise((done) => {
         it.conns.forEach((c) => c.socket.destroy())
         http.close(() => done())
+        http.closeAllConnections()
       }),
   }
   const later = (fn: () => void) => (it.delay ? setTimeout(fn, it.delay) : fn())

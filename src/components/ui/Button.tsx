@@ -1,15 +1,16 @@
 import clsx from 'clsx'
-import type { ButtonHTMLAttributes, ReactNode } from 'react'
+import type { ButtonHTMLAttributes, ComponentProps, ReactNode } from 'react'
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'soft'
 type Size = 'sm' | 'md' | 'lg'
 
-export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+interface Look {
   variant?: Variant
   size?: Size
   icon?: ReactNode
   block?: boolean
 }
+export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>, Look {}
 
 const variants: Record<Variant, string> = {
   primary: 'bg-accent text-accent-ink hover:bg-accent-strong shadow-card',
@@ -27,21 +28,31 @@ const sizes: Record<Size, string> = {
   lg: 'h-13 px-5 text-[16px] gap-2',
 }
 
-export function Button({ variant = 'secondary', size = 'md', icon, block, className, children, ...rest }: ButtonProps) {
+const look = ({ variant = 'secondary', size = 'md', block }: Look, className?: string) =>
+  clsx(
+    'inline-flex items-center justify-center rounded-xl font-semibold whitespace-nowrap transition active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50',
+    variants[variant],
+    sizes[size],
+    block && 'w-full',
+    className,
+  )
+
+export function Button({ variant, size, icon, block, className, children, ...rest }: ButtonProps) {
   return (
-    <button
-      {...rest}
-      className={clsx(
-        'inline-flex items-center justify-center rounded-xl font-semibold whitespace-nowrap transition active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50',
-        variants[variant],
-        sizes[size],
-        block && 'w-full',
-        className,
-      )}
-    >
+    <button {...rest} className={look({ variant, size, block }, className)}>
       {icon}
       {children}
     </button>
+  )
+}
+
+/** A link that looks like a button. */
+export function LinkButton({ variant, size, icon, block, className, children, ...rest }: ComponentProps<'a'> & Look) {
+  return (
+    <a {...rest} className={look({ variant, size, block }, className)}>
+      {icon}
+      {children}
+    </a>
   )
 }
 

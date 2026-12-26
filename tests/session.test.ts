@@ -23,7 +23,7 @@ Object.assign(page, {
 const { createLive, GROUP } = await import('../src/lib/live/session.ts')
 const { createVisit } = await import('../src/lib/live/visit.ts')
 const { openWire } = await import('../src/lib/live/wire.ts')
-const { liveLink, liveRoom, roomFor, knownRoom } = await import('../src/lib/live/room.ts')
+const { liveLink, liveRoom, readLiveLink, roomFor, knownRoom } = await import('../src/lib/live/room.ts')
 
 // ---------- Devices and pages ----------
 
@@ -866,6 +866,9 @@ test('a student’s link', async () => {
   assert.equal(knownRoom('coach-1', 'student-9'), null)
   assert.notEqual(await roomFor('coach-1', 'student-2'), room)
   assert.notEqual(await roomFor('coach-2', 'student-1'), room)
+  // As the database works it out too (0017_zoom_link.sql, tried on a real one): the parents have these links, and the Zoom button depends on both being the same.
+  const coach = '11111111-1111-4111-8111-111111111111'
+  assert.deepEqual([await roomFor(coach, 'group'), await roomFor(coach, '22222222-2222-4222-8222-222222222222')], ['d7jcp0lp23xy1ve2', 'bnk3mp9jd0z5dy2e'])
   const link = liveLink(room)
   assert.equal(link, `https://planner.test/#/solve/live${room}`)
   const code = link.split('#/solve/')[1]
@@ -874,6 +877,11 @@ test('a student’s link', async () => {
   assert.equal(liveRoom(code.toUpperCase()), room)
   // Not a lesson: a puzzle's link, short or long; a room cut short or run on.
   for (const other of ['abc123', 'N4IgzgLgTg', code.slice(0, -1), `${code}x`, '', '%E0%A4%A']) assert.equal(liveRoom(other), null, other)
+  // The one for Zoom's chat: the same room, for someone who's on Zoom. An ending that was cut off or run on is the plain link.
+  assert.equal(liveLink(room, true), `${link}-in`)
+  for (const ending of ['', '.', '%20', '?utm_source=zoom', ' see you']) assert.deepEqual(readLiveLink(`${code}-in${ending}`), { room, inZoom: true }, ending)
+  assert.deepEqual(readLiveLink(`${code}-IN`), { room, inZoom: true })
+  for (const ending of ['', '-', '-i', '-into', '.', '?-in']) assert.deepEqual(readLiveLink(code + ending), { room, inZoom: false }, ending)
 })
 
 // (The last one: the clock is hours ahead after it.)

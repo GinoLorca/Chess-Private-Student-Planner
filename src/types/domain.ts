@@ -191,6 +191,8 @@ export interface UserSettings {
   custom_board?: CustomBoard | null
   /** 'folder' or a Chess Arcade skin id. */
   skin?: string
+  /** The link to join the coach's Zoom meeting (lib/zoomLink.ts). */
+  zoom_link?: string | null
   updated_at: string
 }
 

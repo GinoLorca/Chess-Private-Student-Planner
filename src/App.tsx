@@ -6,7 +6,7 @@ import { PieceSetProvider, PublicVisualsProvider } from './state/PieceSetContext
 import { AppearanceProvider, QueryProvider } from './app/providers'
 import { LoadingPage } from './components/ui/Page'
 import { ScreenBoundary } from './components/ui/ScreenBoundary'
-import { liveRoom } from './lib/live/room'
+import { readLiveLink } from './lib/live/room'
 import { decodeSolve } from './lib/shareSolve'
 import { OfflineBar } from './components/ui/OfflineBar'
 import { SaveErrorBar } from './components/ui/SaveErrorBar'
@@ -84,13 +84,13 @@ function App() {
   if (`${window.location.hash}/`.startsWith('#/solve/')) {
     const code = window.location.hash.slice('#/solve/'.length).split(/[?#/]/)[0]
     // Or the board of their live lesson.
-    const room = liveRoom(code)
-    if (room) {
+    const lesson = readLiveLink(code)
+    if (lesson) {
       return (
         <AppearanceProvider>
           <ScreenBoundary fallback={<BoardNotLoaded />}>
             <Suspense fallback={<LoadingPage />}>
-              <LiveStudentPage room={room} />
+              <LiveStudentPage {...lesson} />
             </Suspense>
           </ScreenBoundary>
         </AppearanceProvider>

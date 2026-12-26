@@ -2,8 +2,10 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import clsx from 'clsx'
 import { marksAt, placeOf, turnOf, type LiveBoard } from '../lib/live/board'
 import { parseLook } from '../lib/live/protocol'
+import { markLink } from '../lib/live/room'
 import { createVisit, type Visit, type VisitView } from '../lib/live/visit'
-import { NOBODY, connection, onTheBoard, type Words } from '../lib/live/words'
+import { connection, onTheBoard } from '../lib/live/words'
+import { askServer, createZoom, type Zoom } from '../lib/live/zoom'
 import { isDemo, liveServer } from '../lib/supabase'
 import type { SolveLook } from '../lib/shareSolve'
 import { holdUpdates, updateNow } from '../lib/updates'
@@ -13,26 +15,27 @@ import { useFlipOf } from '../hooks/useFlip'
 import { AWAKE_FOR, useFresh, useJustBack, useSlow, useTouched } from '../hooks/useMoments'
 import { useWakeLock } from '../hooks/useWakeLock'
 import { PublicVisualsProvider } from '../state/PieceSetContext'
+import { Lobby, ZoomDoor } from '../components/live/Door'
 import { GroupLesson } from '../components/live/GroupLesson'
 import { MoveStrip } from '../components/live/MoveStrip'
 import { SharedBoard } from '../components/live/SharedBoard'
-import { FullScreenTool, Hint, Light, Tool } from '../components/live/StudentParts'
+import { FullScreenTool, Hint, Light, Tool, ZoomTool, type ZoomPart } from '../components/live/StudentParts'
 import { Button } from '../components/ui/Button'
 import { ScreenBoundary } from '../components/ui/ScreenBoundary'
 
 const LOOK = 'live-look'
-/** Still nobody there after this long: a word on what to do. */
-const SLOW = 20_000
 
 /**
- * The student's side of a live lesson, from the link the coach pastes in the
- * Zoom chat: the shared board, as big as it goes, with no account and nothing
- * to set up. It shows whatever the coach puts on it, and the student moves
- * and draws on it too. Nothing else of the coach's comes here: not the
- * answer, not the notes, not whose lesson it is.
+ * The student's side of a live lesson, from the link their parents have or the
+ * coach pastes in the Zoom chat: the shared board, as big as it goes, with no
+ * account and nothing to set up. It shows whatever the coach puts on it, and
+ * the student moves and draws on it too. Nothing else of the coach's comes
+ * here: not the answer, not the notes, not whose lesson it is. With a Zoom
+ * link saved it also leads to the call: first, unless the link says that
+ * they're on Zoom (`inZoom`).
  */
-export function LiveStudentPage({ room }: { room: string }) {
-  const visit = visitTo(room)
+export function LiveStudentPage({ room, inZoom }: { room: string; inZoom: boolean }) {
+  const { visit, zoom } = pageOf(room, inZoom)
   const view = useSyncExternalStore(visit.subscribe, visit.view)
   // Until the first board is here, the look of the last lesson.
   const [last] = useState(lastLook)
@@ -45,15 +48,20 @@ export function LiveStudentPage({ room }: { room: string }) {
     if (view.outdated) void updateNow()
   }, [view.outdated])
   useReportTrouble(visit)
+  const { stage, part, group } = useZoom(zoom, visit, view)
   return (
     <PublicVisualsProvider look={look}>
       <ScreenBoundary onError={(error) => visit.oops(messageOf(error))} fallback={<Broken />}>
-        {!view.board ? (
-          <Lobby visit={visit} view={view} />
-        ) : view.group ? (
-          <GroupLesson visit={visit} view={view} board={view.board} group={view.group} own={own} onBroken={(error) => visit.oops(messageOf(error))} />
+        {stage === 'asking' ? (
+          <Lobby visit={visit} view={view} opening />
+        ) : group ? (
+          <GroupLesson visit={visit} view={view} board={view.board} group={view.group} zoom={part} own={own} onBroken={(error) => visit.oops(messageOf(error))} />
+        ) : part?.first ? (
+          <ZoomDoor zoom={part} />
+        ) : !view.board ? (
+          <Lobby visit={visit} view={view} zoomLink={part?.link} />
         ) : (
-          <Lesson visit={visit} view={view} board={view.board} />
+          <Lesson visit={visit} view={view} board={view.board} zoomLink={part?.link} />
         )}
       </ScreenBoundary>
     </PublicVisualsProvider>
@@ -61,13 +69,55 @@ export function LiveStudentPage({ room }: { room: string }) {
 }
 
 /** One visit for as long as the page is open, whatever React does. */
-let visit: Visit | null = null
-function visitTo(room: string): Visit {
-  if (visit) return visit
-  const mine = createVisit(liveServer, room, own)
+let page: { visit: Visit; zoom: Zoom } | null = null
+function pageOf(room: string, inZoom: boolean) {
+  if (page) return page
+  const visit = createVisit(liveServer, room, own)
+  const ask = liveServer ? askServer(liveServer) : async (of: string) => (await import('../lib/demo/demoApi')).lessonZoom(of)
+  const zoom = createZoom(ask, room, inZoom, (on) => markLink(room, on))
+  visit.cover(zoom.view().stage !== 'in')
   // A new version of the app waits until the lesson is over.
-  holdUpdates(() => mine.view().board !== null && mine.view().phase !== 'ended')
-  return (visit = mine)
+  holdUpdates(() => visit.view().board !== null && visit.view().phase !== 'ended')
+  return (page = { visit, zoom })
+}
+
+/** The way to Zoom, as far as the lesson has a say in it. `group`: the page is a group lesson's, which may not have begun. */
+function useZoom(zoom: Zoom, visit: Visit, view: VisitView): { stage: 'asking' | 'first' | 'in'; part: ZoomPart | null; group: boolean } {
+  const { zoom: saved, stage, unopened } = useSyncExternalStore(zoom.subscribe, zoom.view)
+  const first = stage === 'first' && saved !== null
+  const { board, phase, closed, early } = view
+  // The coach may have saved another link since.
+  useEffect(() => zoom.again(), [zoom, phase])
+  useEffect(() => visit.cover(stage !== 'in'), [visit, stage])
+  // With the board in front of them they've arrived, however they got here.
+  const arrived = stage === 'in' && saved !== null && phase === 'live' && (!view.group || view.group.who !== null)
+  useEffect(() => {
+    if (arrived) zoom.there()
+  }, [zoom, arrived])
+  useEffect(() => {
+    if (phase === 'ended') zoom.over()
+  }, [zoom, phase])
+  useEffect(() => {
+    if (closed) zoom.anew()
+  }, [zoom, closed])
+  // On a computer Zoom opens in a tab beside this one: the way back has a name.
+  useEffect(() => {
+    if (saved) document.title = 'Chessboard'
+  }, [saved])
+  const part = saved && {
+    link: saved.link,
+    first,
+    unopened,
+    onGo: () => {
+      visit.anew()
+      zoom.going()
+    },
+    onThere: () => {
+      visit.anew()
+      zoom.there()
+    },
+  }
+  return { stage, part, group: board ? view.group !== null : early !== null || (first && saved.group) }
 }
 
 /** The coach opened the link where their own app is signed in: a look at what the student sees, not the student. */
@@ -121,35 +171,7 @@ function useReportTrouble(visit: Visit) {
   }, [visit])
 }
 
-/** Before the first board. */
-function Lobby({ visit, view }: { visit: Visit; view: VisitView }) {
-  const idle = useSlow(view.phase === 'waiting' || view.phase === 'connecting', AWAKE_FOR)
-  useWakeLock(!idle && !view.closed)
-  const slow = useSlow(true, SLOW)
-  const words: Words = view.closed
-    ? NOBODY
-    : view.phase === 'connecting'
-      ? { tone: 'wait', text: 'Opening your board…', more: slow ? 'This is taking a while. Check that this device is on the internet.' : undefined }
-      : { tone: 'good', text: 'You’re in! Waiting for your coach.', more: slow ? 'Your board shows up here by itself. Stay on this page.' : undefined }
-  return (
-    <main className="grid min-h-svh touch-pan-y place-items-center px-6">
-      <div className="w-full max-w-sm rounded-2xl border border-line bg-surface p-6 text-center shadow-card">
-        <Light tone={words.tone} className={clsx('mx-auto mb-4 block h-3.5 w-3.5 rounded-full', !view.closed && 'animate-pulse')} />
-        <h1 role="status" className="text-[20px] leading-snug font-bold text-ink">
-          {words.text}
-        </h1>
-        {words.more && <p className="mt-2 text-[15px] text-ink-2">{words.more}</p>}
-        {view.closed && (
-          <Button variant="primary" size="lg" block className="mt-4" onClick={visit.join}>
-            Join again
-          </Button>
-        )}
-      </div>
-    </main>
-  )
-}
-
-function Lesson({ visit, view, board }: { visit: Visit; view: VisitView; board: LiveBoard }) {
+function Lesson({ visit, view, board, zoomLink }: { visit: Visit; view: VisitView; board: LiveBoard; zoomLink?: string }) {
   // (With another position, or the other colour, it faces their side again.)
   const [flipped, flip] = useFlipOf(`${board.id}:${board.side}`)
   const [drawing, toggleDrawing] = useDrawMode(board.id)
@@ -220,6 +242,7 @@ function Lesson({ visit, view, board }: { visit: Visit; view: VisitView; board: 
             {(mine.arrows.length > 0 || mine.highlights.length > 0) && <Tool onClick={() => visit.marks({ arrows: [], highlights: [] }, placeOf(board))}>Clear my arrows</Tool>}
             <Tool onClick={flip}>Flip board</Tool>
             <FullScreenTool />
+            {zoomLink && <ZoomTool link={zoomLink} />}
           </div>
         )}
         {drawing && !over && <Hint>Pieces don’t move while you’re drawing. Tap “Done drawing” to play.</Hint>}

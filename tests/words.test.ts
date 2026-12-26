@@ -15,7 +15,7 @@ const NO_KING = '8/8/8/3q4/8/8/8/K7 w - - 0 1'
 const board = newBoard('here', START, 'w')
 const after = (b: LiveBoard, ...sans: string[]) => sans.reduce((on, san) => playMove(on, san)!, b)
 
-const at = (over: Partial<VisitView> = {}): VisitView => ({ phase: 'live', closed: false, coachAway: false, full: false, board, look: {}, sending: false, outdated: false, group: null, ...over })
+const at = (over: Partial<VisitView> = {}): VisitView => ({ phase: 'live', closed: false, early: null, coachAway: false, full: false, board, look: {}, sending: false, outdated: false, group: null, ...over })
 const who = { lesson: 'l', name: 'Mia', seat: 'mia' }
 const group = (over: Partial<GuestGroup> = {}): GuestGroup => ({ who, seats: ['mia', 'leo'], full: false, turn: null, round: null, move: null, why: '', sent: false, isIn: true, elsewhere: false, own: null, ...over })
 const round = (over: Partial<RoundPart> = {}): RoundPart => ({ id: 1, go: 1, at: { id: 'here', at: 0, moves: '' }, open: true, in: {}, sent: 0, of: 5, kinds: 0, up: null, answer: null, ...over })

@@ -124,6 +124,7 @@ policies that already exist.
 | `0014_teach_and_levels.sql` | the Teach folders, and the Beginner / Intermediate levels De-Construct makes |
 | `0015_venues.sql` | places and codes that belong to no student (a café bathroom, a school office): the Schedule's *Other places* |
 | `0016_slot_dates.sql` | a first and last week for each regular lesson, so changing or removing one that has run keeps its past weeks (and what's owed for them) as they were |
+| `0017_zoom_link.sql` | your Zoom link in Settings, and the look-up that lets the page of a lesson's link find it |
 
 Before `0016`, open the app once on every device (iPhone, iPad, Mac) after the new version is
 deployed: each reloads itself onto it. Until `0016` runs, the new version doesn't change or remove

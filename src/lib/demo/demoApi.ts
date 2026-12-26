@@ -21,6 +21,9 @@ import type {
   UserSettings,
   Venue,
 } from '../../types/domain'
+import { roomFor } from '../live/room'
+import { GROUP } from '../live/session'
+import type { LessonZoom } from '../live/zoom'
 import { addDays, reminderFor, todayIso, weekStart } from '../schedule'
 import { applyReshape, type ReshapeVars } from '../reshape'
 
@@ -526,6 +529,14 @@ export async function getUserSettings(): Promise<UserSettings | null> {
 export async function updateUserSettings(patch: SettingsPatch) {
   db().settings = { user_id: 'demo', piece_set: 'classic', ...db().settings, ...patch, updated_at: now() }
   save()
+}
+
+/** What the database answers a child's page (0017_zoom_link.sql). */
+export async function lessonZoom(room: string): Promise<LessonZoom | null> {
+  const link = db().settings?.zoom_link
+  if (!link) return null
+  for (const id of [GROUP.id, ...db().students.map((s) => s.id)]) if ((await roomFor('demo', id)) === room) return { link, group: id === GROUP.id }
+  return null
 }
 
 // custom piece sets ---------------------------------------------------------------

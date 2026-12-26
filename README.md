@@ -430,6 +430,7 @@ browser's localStorage). The AI helpers return sample responses in demo mode.
    | `supabase/migrations/0014_teach_and_levels.sql` | the Teach folders, and De-Construct's Beginner / Intermediate levels |
    | `supabase/migrations/0015_venues.sql` | places and codes that belong to no student: the Schedule's *Other places* |
    | `supabase/migrations/0016_slot_dates.sql` | a first and last week for each regular lesson, so changing or removing one keeps its past weeks as they were |
+   | `supabase/migrations/0017_zoom_link.sql` | your Zoom link in Settings, and the look-up that lets the page of a lesson's link find it |
 
 3. In **Project Settings → API**, copy the **Project URL** and **anon public key** into
    `.env.local`:

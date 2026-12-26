@@ -141,6 +141,12 @@ export const Camera = (p: IconProps) => (
     <circle cx="12" cy="13" r="3.2" />
   </svg>
 )
+export const Video = (p: IconProps) => (
+  <svg {...base(p)}>
+    <rect x="2.5" y="6" width="13" height="12" rx="3" />
+    <path d="m15.5 10.6 6-3.4v9.6l-6-3.4z" />
+  </svg>
+)
 export const Sparkle = (p: IconProps) => (
   <svg {...base(p)}>
     <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z" />

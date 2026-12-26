@@ -461,6 +461,45 @@ test('the lesson before is only just over: whoever opens the link now is here fo
   live.end()
 })
 
+test('two groups, one after the other: whoever comes early for the second hasn’t missed anything when the first is over', async () => {
+  const room = newRoom()
+  const live = app()
+  live.goLive({ student: GROUP, room, position })
+  const mia = childPage(room)
+  await until('there', () => groupOf(mia) !== null, SOON)
+  mia.enter('Mia')
+  await until('on the list', () => names(live).length === 1, 2000)
+  // Ben types the name with the way to Zoom in front, and is in Zoom's waiting room when that lesson ends. So is Ava, whose phone shuts the page down meanwhile.
+  const [phone, tab, kept] = [storage(), storage(), storage()]
+  const ben = childPage(room)
+  const n = lines.length
+  const ava = childPage(room, phone, tab)
+  for (const p of [ben, ava]) p.cover(true)
+  await until('their pages', () => [ben, ava].every((p) => groupOf(p) !== null), SOON)
+  assert(ben.enter('Ben') && ava.enter('Ava'))
+  sight('hidden')
+  for (const p of [ben, ava]) p.cover(false)
+  await wait(600)
+  lines[n].close()
+  tab.map.forEach((text, key) => kept.map.set(key, text))
+  live.end()
+  await until('over', () => mia.view().phase === 'ended', 2000)
+  sleep(60_000)
+  await wait(600)
+  sight('visible')
+  const back = childPage(room, phone, kept)
+  await wait(1500)
+  assert.equal(mia.view().phase, 'ended')
+  for (const p of [ben, back]) assert.deepEqual([p.view().phase, p.view().board, p.view().group], ['waiting', null, null])
+  // The one they came for has been in front of them, however shortly: when that's over, the page says so.
+  sight('hidden')
+  live.goLive({ student: GROUP, room, position })
+  await until('the next one', () => ben.view().phase === 'live', SOON)
+  sight('visible')
+  live.end()
+  await until('over for Ben too', () => ben.view().phase === 'ended', 2000)
+})
+
 test('one student’s link, tried out by the coach a moment before: they wait for the lesson', async () => {
   const room = newRoom()
   const live = app()

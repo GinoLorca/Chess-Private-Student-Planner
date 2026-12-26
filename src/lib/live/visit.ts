@@ -82,7 +82,7 @@ export function createVisit(server: WireServer | null, room: string, own: boolea
   let aside = false
   /** The way to Zoom is in front of the board. */
   let covered = false
-  /** This page has been in the lesson while it was on. (The coach's device says for ten minutes that one is over, also to whoever opens the link for the next.) */
+  /** They've had the lesson's board in front of them. (Only then it's over for them too: the coach's device says so for ten minutes, also to those who are here for the next one.) */
   let met = false
   let early = keptEarly()
   let view: VisitView
@@ -92,15 +92,17 @@ export function createVisit(server: WireServer | null, room: string, own: boolea
   // Storage can be full or off: then the board comes from the coach's device, and the name is typed again.
   function keep(save: GuestSave | null) {
     try {
-      if (save) storage.tab().setItem(KEY, JSON.stringify({ room, ...save }))
+      if (save) storage.tab().setItem(KEY, JSON.stringify({ room, met, ...save }))
       else storage.tab().removeItem(KEY)
     } catch {
       // see above
     }
   }
-  function kept(): GuestSave | null {
+  function kept(): (GuestSave & { met: boolean }) | null {
     try {
-      return parseSave(JSON.parse(storage.tab().getItem(KEY) ?? 'null'), room)
+      const x = JSON.parse(storage.tab().getItem(KEY) ?? 'null') as { met?: unknown } | null
+      const save = parseSave(x, room)
+      return save && { ...save, met: x?.met !== false }
     } catch {
       return null
     }
@@ -171,8 +173,9 @@ export function createVisit(server: WireServer | null, room: string, own: boolea
       if (!early && begun.who?.seat !== seat && guest.enter(name)) return
     }
     const now = guest.view()
-    if (now.board && now.phase !== 'ended') met = true
-    // A lesson that's over is for those who were in it. Whoever has just come, or is on the way to Zoom, is here for the next one.
+    // (`live`, not just a board: back from Zoom a phone still has the one from before, for a moment.)
+    if (now.board && now.phase === 'live' && !covered && inSight()) met = true
+    // A lesson that's over is for those who were in it. Whoever came while it was ending, or is on the way to Zoom, is here for the next one.
     const past = now.phase === 'ended' && (!met || covered)
     // (While the child is on another page nobody sees this one; looked at, it's back before anything is drawn.)
     view = { ...now, ...(past && { phase: 'waiting', board: null, group: null }), closed: wire === null && !aside, early: early?.name ?? null }
@@ -188,7 +191,7 @@ export function createVisit(server: WireServer | null, room: string, own: boolea
     if (wire) return
     aside = false
     const before = kept()
-    met = before !== null
+    met = before?.met === true
     guest = createGuest({ me: newId(), own, before, now: () => Date.now(), send: (msg) => wire?.send(msg), onChange: refresh })
     wire = openWire(server, room, {
       joined: (on) => guest.wire(on),
@@ -229,7 +232,7 @@ export function createVisit(server: WireServer | null, room: string, own: boolea
     usedAt = Date.now()
     join()
     askDevice()
-    if (early) refresh()
+    refresh()
     if (view.group) tellDevice()
   }
   document.addEventListener('visibilitychange', looked)

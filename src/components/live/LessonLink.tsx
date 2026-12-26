@@ -40,7 +40,8 @@ function Invite({ student }: { student: LiveStudent }) {
   }, [coach, student.id])
   const [copied, setCopied] = useState<'no' | 'yes' | 'failed'>('no')
   if (!room) return null
-  const text = inviteFor(student.id === GROUP.id ? null : firstName(student.name), liveLink(room))
+  const group = student.id === GROUP.id
+  const text = inviteFor(group ? null : firstName(student.name), liveLink(room))
   const share = typeof navigator.share === 'function'
   return (
     <div className="space-y-3">
@@ -61,6 +62,8 @@ function Invite({ student }: { student: LiveStudent }) {
       </Button>
       {copied === 'failed' && <p className="text-[14px] text-warn">It couldn’t be copied here. Press and hold the text above to copy it.</p>}
       <p className="text-[14px] text-ink-2">It’s the same link every time. You don’t have to be live to send it.</p>
+      {/* (Two pages waiting with the same name go in at the same moment, as one child on two screens: neither can ask.) */}
+      {group && <p className="text-[14px] text-ink-2">Two children with the same first name? Ask one family to type a letter with it, like “Mia B.”</p>}
     </div>
   )
 }

@@ -85,9 +85,9 @@ function pageOf(room: string, inZoom: boolean) {
 function useZoom(zoom: Zoom, visit: Visit, view: VisitView): { stage: 'asking' | 'first' | 'in'; part: ZoomPart | null; group: boolean } {
   const { zoom: saved, stage, unopened } = useSyncExternalStore(zoom.subscribe, zoom.view)
   const first = stage === 'first' && saved !== null
-  const { board, phase, closed, early } = view
-  // The coach may have saved another link since.
-  useEffect(() => zoom.again(), [zoom, phase])
+  const { board, phase, closed, early, coachAway } = view
+  // The coach may have saved another link since. (They're off to Zoom, or back from it: a good moment to ask.)
+  useEffect(() => zoom.again(), [zoom, phase, coachAway])
   useEffect(() => visit.cover(stage !== 'in'), [visit, stage])
   // With the board in front of them they've arrived, however they got here.
   const arrived = stage === 'in' && phase === 'live' && (!view.group || view.group.who !== null)

@@ -62,6 +62,8 @@ export interface ZoomView {
 const HOLD = 4000
 /** Something that opens does so much sooner. */
 const OPENS_IN = 3000
+/** Or the device asks first whether Zoom may open. Whoever leaves the page later than this has something else to do. */
+const OPENS_WITHIN = 30_000
 /** Asked and told: not again before this, however often the page is looked at. */
 const FRESH_FOR = 10_000
 /** And while it stays in sight, as it does with Zoom beside it: the coach may have changed the meeting. */
@@ -87,6 +89,8 @@ export function createZoom(ask: AskZoom, room: string, inZoom: boolean, mark: (i
   let failed = 0
   let again = 0
   let opening = 0
+  /** When "Join on Zoom" was pressed. */
+  let pressedAt = -Infinity
   let view: ZoomView = { zoom: null, stage, unopened }
 
   const holding = stage === 'asking' ? window.setTimeout(() => settle('in'), HOLD) : 0
@@ -100,7 +104,7 @@ export function createZoom(ask: AskZoom, room: string, inZoom: boolean, mark: (i
   function settle(next: ZoomView['stage']) {
     window.clearTimeout(holding)
     window.clearTimeout(opening)
-    opening = 0
+    pressedAt = -Infinity
     unopened = false
     stage = next
     refresh()
@@ -124,7 +128,7 @@ export function createZoom(ask: AskZoom, room: string, inZoom: boolean, mark: (i
       // (Taken away since: there's nowhere to go.)
       if (stage === 'first' && !answer) settle('in')
     } catch {
-      again = window.setTimeout(askNow, AGAIN[Math.min(failed, AGAIN.length - 1)])
+      again = window.setTimeout(askAgain, AGAIN[Math.min(failed, AGAIN.length - 1)])
       failed += 1
     }
     asking = false
@@ -139,7 +143,7 @@ export function createZoom(ask: AskZoom, room: string, inZoom: boolean, mark: (i
     if (document.visibilityState === 'hidden') {
       leftAt = now
       // Something has come in front of the page: Zoom, or its own page.
-      if (opening && stage === 'first') there()
+      if (stage === 'first' && now - pressedAt < OPENS_WITHIN) there()
       return
     }
     // (Not from this lesson any more, or never heard that it was over: they tried the link out, days ago.)
@@ -177,6 +181,7 @@ export function createZoom(ask: AskZoom, room: string, inZoom: boolean, mark: (i
     going: () => {
       if (stage !== 'first') return
       window.clearTimeout(opening)
+      pressedAt = Date.now()
       unopened = false
       opening = window.setTimeout(() => {
         unopened = true

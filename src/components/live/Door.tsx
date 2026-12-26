@@ -27,9 +27,11 @@ const Card = ({ under, children }: { under?: ReactNode; children: ReactNode }) =
  * down behind another app while its sound isn't connected. (On a computer Zoom's own page is in front then.)
  */
 function ZoomWords({ zoom }: { zoom: ZoomPart }) {
+  const opens = mouse() ? 'Zoom opens in a new tab. When you hear your coach, come back to the tab “Chessboard”.' : 'Zoom opens. When you hear your coach, come back here for the board.'
   // (Nothing has come in front of the page. On an iPad that may be because Zoom is beside it.)
-  if (zoom.unopened) return `Can you see Zoom? Press “I’m on Zoom already”. If not, ${ZOOM_HELP}`
-  return mouse() ? 'Zoom opens in a new tab. When you hear your coach, come back to the tab “Chessboard”.' : 'Zoom opens. When you hear your coach, come back here for the board.'
+  const unopened = `Can you see Zoom? Press “I’m on Zoom already”. If not, ${ZOOM_HELP}`
+  // (In a <span>: a browser that translates the page puts its own words in, and bare ones wouldn't change any more.)
+  return <span>{zoom.unopened ? unopened : opens}</span>
 }
 
 // (Not the form's own button: that's what the keyboard's own key would press.)
@@ -262,10 +264,12 @@ export function Lobby({
   useWakeLock(!idle && !view.closed)
   const slow = useSlow(true, SLOW)
   const connecting = opening || view.phase === 'connecting'
+  // (From when it began: back from Zoom, a phone has to connect again.)
+  const late = useSlow(connecting, SLOW)
   const words: Words = view.closed
     ? NOBODY
     : connecting
-      ? { tone: 'wait', text: 'Opening your board…', more: slow ? 'This is taking a while. Check that this device is on the internet.' : undefined }
+      ? { tone: 'wait', text: 'Opening your board…', more: late ? 'This is taking a while. Check that this device is on the internet.' : undefined }
       : {
           tone: 'good',
           text: name ? `You’re in, ${name}! Waiting for your coach.` : 'You’re in! Waiting for your coach.',

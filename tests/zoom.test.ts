@@ -214,9 +214,15 @@ test('on Zoom: once the page has gone out of sight, or they say so', async () =>
   assert.deepEqual([z.view().stage, z.view().unopened], ['first', false])
   await until('a word on it', () => z.view().unopened, 3500)
   assert.deepEqual([z.view().stage, z.marks], ['first', []])
-  // Pressed again, and it does.
+  // Nobody got to Zoom that way: left minutes later for something else, it still has the button.
+  sleep(5 * 60_000)
+  sight('hidden')
+  sight('visible')
+  assert.deepEqual([z.view().stage, z.marks], ['first', []])
+  // Pressed again, and it does, once the device has asked whether it may.
   z.going()
   assert.equal(z.view().unopened, false)
+  sleep(10_000)
   sight('hidden')
   assert.deepEqual([z.view().stage, z.view().unopened, z.marks], ['in', false, [true]])
   sight('visible')

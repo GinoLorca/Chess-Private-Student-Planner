@@ -18,6 +18,8 @@ signed in, with Jojo's and Parker's lessons in it.
    "Success. No rows returned". That created every table and security rule at once.
 5. Left sidebar → **Authentication** → **Users** → **Add user** → **Create new user**. Enter
    the email and a password you'll sign in with. Tick **Auto Confirm User**. Click **Create user**.
+   Then **Sign In / Providers**, on the same page: switch off **Allow new users to sign up** and
+   save. Yours is the only account the app needs.
 6. Left sidebar → **Project Settings** (gear) → **API**. Keep this tab open — you need two
    values from it in Part B:
    - **Project URL** (looks like `https://abcdefgh.supabase.co`)

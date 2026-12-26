@@ -12,7 +12,7 @@ export function inviteFor(name: string | null, link: string): string {
     `${name ? `${name}’s` : 'Our group'} chess lessons are on Zoom. This link opens Zoom and our chessboard:`,
     link,
     // (The name in Zoom: that's what the coach sees at the waiting room's door.)
-    `At lesson time tap it${name ? '' : ', type your child’s first name'} and press “Join on Zoom”. If Zoom asks for a name, type ${name ?? 'it there too'}. Once ${child} hears me, go back to that page: the board is there. It’s the same link every lesson.`,
+    `At lesson time tap it${name ? '' : ', type your child’s first name'} and press “Join on Zoom”. If Zoom asks for a name, type ${name ?? 'it there too'}. Once ${child} hears me, go back to that page: the board is there. It’s the same link ${name ? 'every lesson' : 'for every group lesson'}.`,
     `Please try it once beforehand, on the device ${child} will use, with the Zoom app installed. (A tablet or computer is best: a phone shows Zoom or the board, not both.) If Zoom then asks you to wait, everything works. If Zoom doesn’t open, open the link in Safari or Chrome.`,
   ].join('\n')
 }

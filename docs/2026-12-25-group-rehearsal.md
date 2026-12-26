@@ -2,7 +2,7 @@
 
 About 30 minutes, once, before the first group lesson. The rehearsal for lessons with one student (`2026-12-25-zoom-rehearsal.md`) comes first: what it checks isn't repeated here. Your Zoom link is saved since then.
 
-**You need** the iPad or Mac you'll teach from, and two devices to be the children: a phone, and a tablet or a computer, both on a Zoom call with you. For more children open the link in more tabs on the computer, each with a name of its own. (If a tab comes up as the child before, press *Not Mia?* under the board there.)
+**You need** the iPad or Mac you'll teach from, and two devices to be the children, both with the Zoom app and not signed in to your own Zoom account: a phone, and a tablet or a computer. The phone comes into the call by its link. Join with the other one by your Zoom invitation, before step 2. For more children open the link from the Zoom chat in more tabs on the computer, each with a name of its own. (If a tab comes up as the child before, press *Not Leo?* under the board there.)
 
 **First**, on the device you'll teach from: Coach's Notebook → Settings → About → **Check for updates**. Then pick a lesson in a Teach folder with at least three positions that have an answer. (**Send to Teach** puts a student's position there.)
 
@@ -12,8 +12,8 @@ The names below are Mia (the phone) and Leo (the other device).
 
 | | Do this | You should see |
 |---|---|---|
-| 1 | **Teach** → **Group link** → **Send it**, to the phone. Phone: tap the link, type *Mia*, and press the keyboard's own **go** key | Zoom opens, just as with **Join on Zoom**. Back on the page: *You're in, Mia! Waiting for your coach.* |
-| 2 | You: the lesson → **Coach view** → **Go live** → **A group (one link for everyone)** → **Open Zoom**, let Mia in, come back. Phone: back to the page | The sheet has stayed open. A soft sound, and *Here so far: Mia* |
+| 1 | **Teach** → **Group link** → **Send it** to the phone (or **Copy it**, and paste it in a message). Phone: tap the link, type *Mia*, and press the keyboard's own **go** key | Zoom opens, just as with **Join on Zoom**. Back on the page: *You're in, Mia! Waiting for your coach.* |
+| 2 | You: the lesson → **Coach view** → **Go live** → **A group (one link for everyone)** → **Open Zoom**, let both in, come back. Phone: back to the page | The sheet has stayed open. A soft sound, and *Here so far: Mia* |
 | 3 | You: **Copy the link for the Zoom chat**, and paste it there. Other device: tap it, type *Mia* too. Press **No**, then type *Leo* | No *Join on Zoom*. *Mia is already here. Is that you on another screen?* Then *Here so far: Mia, Leo* |
 | 4 | You: **To the board**. Play a move, draw an arrow | Both show on every board. The children read *Watch the board.* and can't move anything |
 | 5 | You: tap *Mia* on the card. Mia: play a move. You: tap *Mia* again | *Mia, you're at the board!* with a ring round the board. The move shows on every board. Then Mia can't move any more |
@@ -23,8 +23,8 @@ The names below are Mia (the phone) and Leo (the other device).
 | 9 | You: **Time's up** | *Time's up! You found 2 different moves.* |
 | 10 | You: press the big button twice, with a second in between (or the clicker) | One child's move on every board, then the other's. Whoever's turn it is has the pieces |
 | 11 | You: **Show the answer** | It's played on every board. Mia has a star, Leo reads what the answer is |
-| 12 | You: **Next** → **Ask for a move** → **Just me** and a tap on the answer. The children: play a move each. You: **Back to the group's board** | The question went on meanwhile, and both moves are in. The children saw nothing of the answer |
-| 13 | You: **Time's up** → a child's move → **Ask from here** | A new question from that position, for the other side |
+| 12 | You: **Next** → **Ask for a move** → **Just me** and a tap on the answer. The children: play a move each and press **Send my move**. You: **Back to the group's board** | The question went on meanwhile, and both moves are in. The children saw nothing of the answer |
+| 13 | You: **Time's up** → a child's move that isn't mate → **Ask from here** | A new question from that position, for the other side |
 | 14 | You: **More → Theme**, pick another | Every screen changes |
 
 ## What goes wrong in real life (15 minutes)
@@ -56,7 +56,7 @@ If something is different, write down what you did and what the screens said.
 - A child has the page open but isn't on your card? They tap the link in the Zoom chat, whatever their page says: it may be the page of their own lessons. *1 can’t get in* on your card means the same.
 - Another lesson right after? Stay in the call and let everyone leave, then let the next one in. Ending the meeting would send away whoever is waiting.
 - Zoom stopped in the middle? (A free account does that after 40 minutes.) A tap on the light, **Open Zoom**, and the children press **Zoom** under the board.
-- Another meeting for an event? Change the link in Settings; the parents' link stays the same. A child who is already in the old meeting presses **Zoom** under the board, or taps the link again.
+- Another meeting for an event? Change the link in Settings; the parents' link stays the same. A child who is already in the old meeting taps the link again, or a minute later presses **Zoom** under the board.
 - Don't share your screen in Zoom as well: yours shows the answer and everyone's moves.
 - Best for the children: Zoom on one device and the board on another (there, **I'm on Zoom already**). On an iPad the two fit side by side. On a phone you should still hear each other while the board is in front. (That's one of the things to try in the rehearsal for one student.)
 - Somebody you don't know on your card can watch, but can't move anything unless you tap their name.

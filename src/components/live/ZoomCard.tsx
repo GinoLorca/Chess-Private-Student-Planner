@@ -23,14 +23,20 @@ export function ZoomCard() {
       <p className="mt-0.5 text-[14px] text-ink-2">
         {hasPasscode(link)
           ? 'Passcode included. Used for all your lessons.'
-          : 'No passcode in this link. If Zoom asks the children for one, paste the whole invitation instead.'}
+          : 'No passcode in this link. If Zoom asks the children for one, paste the whole invitation. If that doesn’t help, turn on “Embed passcode in invite link” in Zoom’s settings on the web, and copy the invitation again.'}
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
         <LinkButton href={link} target="_blank" rel="noopener noreferrer" variant="primary" icon={<Video size={18} />}>
           Open Zoom
         </LinkButton>
         {/* (All three beside each other on a phone.) */}
-        <Button className="!px-3" onClick={() => setChanging(true)}>
+        <Button
+          className="!px-3"
+          onClick={() => {
+            setFailed(false)
+            setChanging(true)
+          }}
+        >
           Change
         </Button>
         <Button variant="ghost" className="!px-3" onClick={() => setRemoving(true)}>
@@ -53,7 +59,10 @@ export function ZoomCard() {
         title="Remove your Zoom link?"
         body="Without it the lesson links only open the board."
         confirmLabel="Remove"
-        onConfirm={async () => setFailed(!(await save(null)))}
+        onConfirm={async () => {
+          setFailed(false)
+          setFailed(!(await save(null)))
+        }}
         onClose={() => setRemoving(false)}
       />
     </Card>

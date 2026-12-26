@@ -13,9 +13,12 @@ Object.assign(doc, { title: 'Planner' })
 // Everything these pages leave running, so that the file ends when its tests do.
 const beats: ReturnType<typeof setInterval>[] = []
 const later: ReturnType<typeof setTimeout>[] = []
+/** What a page does once a minute: played by hand, see the test. */
+const minutely: (() => void)[] = []
 Object.assign(page, {
   location: { origin: 'https://planner.test', pathname: '/', reload: () => assert.fail('the page was reloaded') },
   setInterval: (fn: () => void, ms: number) => {
+    if (ms === 60_000) minutely.push(fn)
     beats.push(setInterval(fn, ms))
     return beats.at(-1)
   },
@@ -129,6 +132,27 @@ test('the coach’s Zoom link: asked for, and asked for again', async () => {
   z.again()
   await until('gone', () => z.view().zoom === null, 500)
   assert.deepEqual(z.marks, [])
+})
+
+test('in sight all the time, with Zoom beside it: the coach’s other meeting is there a minute later', async () => {
+  const db = database(GROUPS)
+  const z = zoomPage(db)
+  const aMinute = () => {
+    sleep(60_000)
+    minutely.at(-1)!()
+  }
+  await until('the answer', () => z.view().zoom !== null, 500)
+  z.there()
+  db.says = { link: OTHER, group: true }
+  aMinute()
+  await until('the other meeting', () => z.view().zoom?.link === OTHER, 500)
+  assert.deepEqual([z.view().stage, db.asked.length], ['in', 2])
+  // Out of sight it asks nothing. It does when it's back.
+  sight('hidden')
+  aMinute()
+  assert.equal(db.asked.length, 2)
+  sight('visible')
+  assert.equal(db.asked.length, 3)
 })
 
 test('no answer: asked again and again, and at once when the internet is back', async () => {

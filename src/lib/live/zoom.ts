@@ -64,6 +64,8 @@ const HOLD = 4000
 const OPENS_IN = 3000
 /** Asked and told: not again before this, however often the page is looked at. */
 const FRESH_FOR = 10_000
+/** And while it stays in sight, as it does with Zoom beside it: the coach may have changed the meeting. */
+const LOOK_AGAIN = 60_000
 /** No answer: again after this long, and longer each time. */
 const AGAIN = [1000, 2000, 4000, 8000, 15_000, 30_000, 60_000]
 /** The lesson has been over for this long: whoever looks at its page again has come for another one. */
@@ -147,6 +149,7 @@ export function createZoom(ask: AskZoom, room: string, inZoom: boolean, mark: (i
   })
   window.addEventListener('pageshow', askAgain)
   window.addEventListener('online', askAgain)
+  window.setInterval(askAgain, LOOK_AGAIN)
   void askNow()
 
   /** They're on Zoom, or have been at the board: that's what the page is for from here on. (Loaded again it has the board at once, whether there's a Zoom link or not.) */

@@ -282,7 +282,8 @@ live, and the page it was pressed on is the board when Mia comes back to it. For
   goes straight to the board, and one to send to a parent.
 - Before the lesson, **Lesson link** in a student's folder and **Group link** in Teach have a message
   for the parents, ready to send. You don't have to be live for it.
-- The parents' link stays the same when you change the meeting in Settings.
+- The parents' link stays the same when you change the meeting in Settings. A page that's open already
+  has the new one a minute later.
 - Under the board a small **Zoom** button leads Mia back to the call.
 
 Everyone who ever had a lesson's link can find the meeting with it, so leave Zoom's waiting room on.
@@ -343,7 +344,8 @@ it in the Zoom chat. Each child types a first name once; the next time their dev
 tap is enough. The sheet with the link stays open while they come in (*Here so far: Mia, Leo, Zoe*);
 **To the board** when you're ready. It's the same link for every group lesson, and it only works while
 you're live. With your Zoom link saved (above) it opens Zoom first: the child types the name, presses
-**Join on Zoom**, and is on your card as *in another app* until they come back to the board.
+**Join on Zoom**, and is on your card once they're back at the board. (Until then not at all, or as
+*in another app* if you were live already.)
 
 **Teaching** goes as in a lesson with one student: what you play and draw is on every board at once.
 The children only watch, until you ask for a move or tap a name on the group's card. That child then
@@ -460,8 +462,10 @@ browser's localStorage). The AI helpers return sample responses in demo mode.
    VITE_SUPABASE_URL=https://your-project.supabase.co
    VITE_SUPABASE_ANON_KEY=your-anon-key
    ```
-4. In **Authentication → Users**, **Add user** — the one account you'll sign in with. There is no
-   public sign-up.
+4. In **Authentication → Users**, **Add user** — the one account you'll sign in with. The app has no
+   sign-up page. Switch sign-ups off in Supabase too (**Authentication → Sign In / Providers → Allow
+   new users to sign up**): otherwise anyone who knows the app's address can make an account in your
+   database. They'd see nothing of yours, but they have no business there.
 
 ## 3. Deploy
 

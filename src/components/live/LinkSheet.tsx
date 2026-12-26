@@ -46,7 +46,7 @@ function LinkBody({ onClose }: { onClose: () => void }) {
   const [wasHere] = useState(here)
   const group = info?.group === true
   useEffect(() => {
-    // (A student who was there first: Open Zoom is still to be pressed. And what Copy says is still to be read.)
+    // (A student who was there first: Open Zoom is still to be pressed.)
     if (!here || wasHere || group || (zoom && !went)) return
     onClose()
     // Under the sheet is the button that plays the answer's next move.
@@ -69,7 +69,7 @@ function LinkBody({ onClose }: { onClose: () => void }) {
       wentFor = info.startedAt
       setWent(true)
     }
-    return <WithZoom info={info} zoom={zoom} went={went} onWent={onWent} onClose={onClose} />
+    return <WithZoom info={info} zoom={zoom} here={here} went={went} onWent={onWent} onClose={onClose} />
   }
   return <JustTheLink info={info} onClose={onClose} />
 }
@@ -78,12 +78,24 @@ function LinkBody({ onClose }: { onClose: () => void }) {
  * With a Zoom link saved. The one green button is what comes next: into Zoom, and from there to the board. The links
  * further down are for whoever is missing; everyone else has theirs from their parents (LessonLink).
  */
-function WithZoom({ info, zoom, went, onWent, onClose }: { info: LiveInfo; zoom: string; went: boolean; onWent: () => void; onClose: () => void }) {
+interface WithZoomProps {
+  info: LiveInfo
+  zoom: string
+  here: boolean
+  went: boolean
+  onWent: () => void
+  onClose: () => void
+}
+function WithZoom({ info, zoom, here, went, onWent, onClose }: WithZoomProps) {
   const [copied, setCopied] = useState<'chat' | 'parent' | 'failed' | null>(null)
   const { group } = info
   const { who } = namesOf(info)
-  const copy = async (what: 'chat' | 'parent', text: string) => setCopied((await copyText(text)) ? what : 'failed')
-  // (Whoever pastes it in Zoom's chat is there already.)
+  const copy = async (what: 'chat' | 'parent', text: string) => {
+    const done = await copyText(text)
+    setCopied(done ? what : 'failed')
+    // Whoever pastes it in Zoom's chat has gone there. (With the student at the board the sheet would close at once, and "Copied" couldn't be read.)
+    if (done && what === 'chat' && !here) onWent()
+  }
   const there = went || copied === 'chat'
   const link = liveLink(info.room)
   const text = inviteNow(link)
@@ -112,15 +124,14 @@ function WithZoom({ info, zoom, went, onWent, onClose }: { info: LiveInfo; zoom:
       >
         {copied === 'chat' ? 'Copied: paste it in the Zoom chat' : 'Copy the link for the Zoom chat'}
       </Button>
-      {typeof navigator.share === 'function' ? (
+      {typeof navigator.share === 'function' && (
         <Button size="lg" block icon={<Share size={18} />} onClick={() => navigator.share({ text }).catch(() => undefined)}>
           Send it to a parent
         </Button>
-      ) : (
-        <Button variant={copied === 'parent' ? 'soft' : 'secondary'} size="lg" block icon={copied === 'parent' ? <Check size={18} /> : <Copy size={18} />} onClick={() => void copy('parent', text)}>
-          {copied === 'parent' ? 'Copied: paste it in your message' : 'Copy it for a parent'}
-        </Button>
       )}
+      <Button variant={copied === 'parent' ? 'soft' : 'secondary'} size="lg" block icon={copied === 'parent' ? <Check size={18} /> : <Copy size={18} />} onClick={() => void copy('parent', text)}>
+        {copied === 'parent' ? 'Copied: paste it in your message' : 'Copy it for a parent'}
+      </Button>
       {copied === 'failed' && <p className="text-[14px] text-warn">{NOT_COPIED}</p>}
       <TheLink link={link} />
       <p className="text-[14px] text-ink-2">

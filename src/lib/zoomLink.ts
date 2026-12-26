@@ -20,24 +20,33 @@ export const ZOOM_PROBLEMS: Record<ZoomProblem, string> = {
   nothing: 'There’s no Zoom link in there. It looks like https://us02web.zoom.us/j/…',
 }
 
-const LINKS = /(?:https?:\/\/)?(?:[a-z0-9-]+\.)*zoom\.(?:us|com)\/[^\s<>"'“”‘’()[\]{}|\\]*/gi
+// (Up to the first sign that no link has. With "…", so that one that was cut short isn't taken for a whole one.)
+const LINKS = /(?:https?:\/\/)?(?:[a-z0-9-]+\.)*zoom\.(?:us|com)\/[\w.~:/?#@!$&*+,;=%…-]*/gi
+/** Signs nobody sees, which chats and mail programs put beside a link and into long ones. */
+const UNSEEN = /[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g
 
 export function readZoomLink(pasted: string): { link: string } | { problem: ZoomProblem } {
+  const seen = pasted.replace(UNSEEN, '')
   let problem: ZoomProblem | null = null
+  /** A link to join without a passcode: the same one may come once more, with it. */
+  let bare: string | null = null
   // (Second time with the %-signs taken out: a mail program or calendar may have wrapped the link in one of its own.)
-  for (const text of [pasted, unwrapped(pasted)]) {
+  for (const text of [seen, unwrapped(seen)]) {
     for (const found of text.match(LINKS) ?? []) {
-      const [, host, path, query = ''] = /^(?:https?:\/\/)?([^/]+)\/([^?#]*)(?:\?([^#]*))?/i.exec(found.replace(/[.,;:!?]+$/, ''))!
+      const [, host, path, query = ''] = /^(?:https?:\/\/)?([^/]+)\/([^?#&]*)(?:\?([^#]*))?/i.exec(found.replace(/\.{2,}$/, '…').replace(/[.,;:!?*]+$/, ''))!
       if (/(^|&)zak=/i.test(query) || /^s\//i.test(path)) {
         problem = 'start'
         continue
       }
-      const pwd = /(?:^|&)pwd=([^&]*)/.exec(query)?.[1]
-      const link = `https://${host.toLowerCase()}/${path.replace(/\/+$/, '')}${pwd ? `?pwd=${pwd}` : ''}`
-      if (isZoomLink(link)) return { link }
-      problem ??= /\/register\b/i.test(path) ? 'register' : 'page'
+      const meeting = `https://${host.toLowerCase()}/${path.replace(/\/+$/, '')}`
+      const pwd = /(?:^|[&;])pwd=([^&]*)/.exec(query)?.[1]
+      const link = pwd ? `${meeting}?pwd=${pwd}` : meeting
+      if (!isZoomLink(link)) problem ??= /\/register\b/i.test(path) ? 'register' : 'page'
+      else if (!pwd) bare ??= meeting
+      else if (!bare || bare === meeting) return { link }
     }
   }
+  if (bare) return { link: bare }
   return { problem: problem ?? (/(^|\D)\d{3}[ -]?\d{3,4}[ -]?\d{3,4}(?!\d)/.test(pasted) ? 'number' : 'nothing') }
 }
 

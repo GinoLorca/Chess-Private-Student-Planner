@@ -70,8 +70,35 @@ test('wrapped by a mail program or a calendar', () => {
   const inside = encodeURIComponent('https://us02web.zoom.us/j/81234567890?pwd=AbC.1')
   assert.equal(link(`https://www.google.com/url?q=${inside}&sa=D&ust=17`), 'https://us02web.zoom.us/j/81234567890?pwd=AbC.1')
   assert.equal(link(`https://nam01.safelinks.protection.outlook.com/?url=${inside}&data=05%7C01%7C&sdata=%2F`), 'https://us02web.zoom.us/j/81234567890?pwd=AbC.1')
+  // Copied from an event in Google's calendar: half of it wrapped, and without its passcode it would still be a link to join.
+  assert.equal(link('https://www.google.com/url?q=https://us02web.zoom.us/j/81234567890?pwd%3DAbC.1%26from%3Daddon&sa=D&source=calendar&usd=2'), 'https://us02web.zoom.us/j/81234567890?pwd=AbC.1')
+  assert.equal(link('https://www.google.com/url?q=https://us02web.zoom.us/j/81234567890&sa=D&source=calendar'), 'https://us02web.zoom.us/j/81234567890')
   // (Signs that spell nothing don't break it.)
   assert.equal(link('%E0%A4%A 100%'), '(nothing)')
+})
+
+test('the passcode may come later: with the same meeting, not with another', () => {
+  const bare = 'https://us02web.zoom.us/j/81234567890'
+  assert.equal(link(`Join: ${bare} <${bare}?pwd=AbC.1>`), `${bare}?pwd=AbC.1`)
+  assert.equal(link(`<a href="${bare}?omn=1&amp;pwd=AbC.1&amp;from=x">${bare}</a>`), `${bare}?pwd=AbC.1`)
+  assert.equal(link(`${bare} or https://us02web.zoom.us/j/89999999999?pwd=xyz`), bare)
+})
+
+test('with something stuck to it', () => {
+  for (const [before, after] of [
+    ['\u200b', '\u200b'],
+    ['\u200e', '\u200f'],
+    ['\u2068', '\u2069'],
+    ['*', '*'],
+    ['Zoom：', '。'],
+    ['', '—see you there'],
+    ['→', '，再见'],
+  ]) assert.equal(link(before + PLAIN + after), PLAIN, JSON.stringify([before, after]))
+  // Inside a long one, where a line may break. (Cut there, it would be a link with the wrong passcode.)
+  assert.equal(link(`${PLAIN.slice(0, 50)}\u200b${PLAIN.slice(50)}`), PLAIN)
+  // Cut short, as some apps show it: not a whole one.
+  assert.equal(link(`${PLAIN.slice(0, 50)}…`), '(page)')
+  assert.equal(link(`${PLAIN.slice(0, 50)}...`), '(page)')
 })
 
 test('what isn’t a link to join, and why', () => {

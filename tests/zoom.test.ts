@@ -246,13 +246,13 @@ test('the coach takes the link away while the way to Zoom is in front: the page 
   assert.deepEqual([z.view().zoom, z.marks], [null, []])
 })
 
-test('no Zoom link: the page’s address stays as it is', async () => {
+test('no Zoom link: loaded again in the lesson, the page has nothing to wait for', async () => {
   const z = zoomPage(database(null))
   await until('the answer', () => z.view().stage === 'in', 500)
   z.there()
   z.over()
   z.anew()
-  assert.deepEqual([z.view(), z.marks], [{ zoom: null, stage: 'in', unopened: false }, []])
+  assert.deepEqual([z.view(), z.marks], [{ zoom: null, stage: 'in', unopened: false }, [true, false]])
 })
 
 // ---------- A name before the lesson ----------

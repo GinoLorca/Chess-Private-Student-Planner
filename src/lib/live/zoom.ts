@@ -138,10 +138,10 @@ export function createZoom(ask: AskZoom, room: string, inZoom: boolean, mark: (i
   window.addEventListener('online', askAgain)
   void askNow()
 
-  /** They're on Zoom, or have been at the board: that's what the page is for from here on. */
+  /** They're on Zoom, or have been at the board: that's what the page is for from here on. (Loaded again it has the board at once, whether there's a Zoom link or not.) */
   function there() {
     overAt = Infinity
-    if (answer) note(true)
+    note(true)
     settle('in')
   }
   /** Hours later it's another lesson they come for, on a page that was never closed. */

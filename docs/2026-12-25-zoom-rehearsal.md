@@ -1,16 +1,33 @@
 # Rehearsal for the Zoom lessons
 
-About 30 minutes, once, before the first lesson. It checks the few things that can only be seen on real devices.
+About 40 minutes, once, before the first lesson. It checks the few things that can only be seen on real devices.
 
-**You need** the iPad or Mac you'll teach from, and a second device to be the student: a phone or a tablet, on a Zoom call with you. If that device is signed in to Coach's Notebook, open the link in a private tab (Safari → the tabs button → Private); otherwise the app takes it for your own look at the student's page.
+**You need** the iPad or Mac you'll teach from, and a second device to be the student: a phone or a tablet with the Zoom app, not signed in to your own Zoom account. If that device is signed in to Coach's Notebook, open the lesson link in a private tab (Safari → the tabs button → Private); otherwise the app takes it for your own look at the student's page.
 
 **First**, on the device you'll teach from: Coach's Notebook → Settings → About → **Check for updates**.
 
-## The lesson (10 minutes)
+## The way into Zoom (10 minutes)
 
 | | Do this | You should see |
 |---|---|---|
-| 1 | A student → a lesson → **Coach view** → **Go live** → **Copy …'s link** → paste it in the Zoom chat → come straight back | *Waiting for …*. When the link is opened on the other device: a soft sound, and *…'s here* |
+| A | In Zoom, copy your meeting's invitation. In Coach's Notebook: **Settings** → Zoom, paste it, **Save** | *Meeting* and its number, and *Passcode included* |
+| B | **Open Zoom**, right there, on each device you may teach from. Open Coach's Notebook from the Home Screen, as you always do | Zoom opens and you're in as the host. (If it says to wait for the host, sign in to your account in the Zoom app.) Leave the call again |
+| C | The student's folder → **Lesson link** → **Send it**, to the second device | One message, with the link on a line of its own |
+| D | Student, before you're live or in the call: tap the link, then **Join on Zoom** | Zoom opens and asks to wait. Back on the page: *You're in! Waiting for your coach.* |
+| E | You: the student's lesson → **Coach view** → **Go live** → **Open Zoom** | The student is waiting, and only comes in when you let them in. (If they're in by themselves, turn on the waiting room in Zoom's settings: everyone who ever had a lesson link can knock) |
+| | Say hello, and come back to Coach's Notebook | The sheet is still there. It says *Waiting for …* or *…'s in another app* |
+| F | Student: go back to the page | The board. On yours a soft sound, and the sheet closes by itself |
+| G | Student: **Zoom** under the board, then back to the board | The same call, with nothing to join again |
+| H | Student's phone: swipe the browser away (not Zoom), and open it again | The board, without *Join on Zoom* in front |
+| I | Student: leave the call and join again, but this time go straight from Zoom's waiting room to the board, and stay there for 2 minutes. Then you let them in | Do you hear each other? If not, children have to wait in Zoom until you've let them in. (The page tells them to) |
+
+## The lesson (10 minutes)
+
+Stay in the call for this.
+
+| | Do this | You should see |
+|---|---|---|
+| 1 | You: **End**, then **Go live** → **Copy the link for the Zoom chat** → paste it in the chat → come straight back. Student: tap it there | The board at once, without *Join on Zoom*. On yours a soft sound, and *…'s here* |
 | 2 | Student: drag a piece. Then tap a piece and tap a square | The moves show on yours at once, with their sound |
 | 3 | You: play a move. Draw an arrow (Mac: right button. iPad: press **Draw arrows** first) | Both show on the student's, the move with its sound (not on a phone set to silent) |
 | 4 | **Next** | Both boards go to the next position; the student's says *New position!* |
@@ -33,22 +50,19 @@ About 30 minutes, once, before the first lesson. It checks the few things that c
 
 If something is different, write down what you did and what both screens said.
 
-## Two more things to try, for the Zoom button
+## One more thing to try, on a phone
 
-They decide some details of how Zoom gets built into the app (`2026-12-25-zoom-plan.md`).
-
-| | Do this | Write down |
-|---|---|---|
-| A | Student's phone: in the Zoom call with sound, leave the board in front for 10 minutes and keep talking | Do you still hear each other? Back in Zoom, does the camera come on again? |
-| B | Your iPad: tap your own Zoom link, the one you send to others | Does Zoom open, and are you the host? |
+Student's phone: in the call, leave the board in front for 10 minutes and keep talking. Do you still hear each other? Back in Zoom, does the camera come on again? If the sound stops, students with only a phone need Zoom on a second device.
 
 ## The day before
 
-- Send the parent the link (**Go live** → **Copy …'s link** → **End**) and ask them to open it once on the device the student will use. *You're in! Waiting for your coach* means that device is fine. (If it says *Getting your puzzle from your coach…* first, leave the page open until that changes.) If nothing opens, it needs an update, or another device.
+- Send the parent the message (the student's folder → **Lesson link**) and ask them to try it once, on the device the student will use. If Zoom opens and asks them to wait, that device is fine. If *Join on Zoom* doesn't open anything, the Zoom app is missing, or the link was opened inside a mail or chat app: open it in Safari or Chrome. (If the page says *Getting your puzzle from your coach…* first, leave it open until that changes.)
 
 ## On the day
 
-- Paste the link in the Zoom chat at the start. It's the same link every lesson for the same student, so the one the parent has works too.
-- The student has the page open, but yours still says *Waiting for …*? They tap the link again.
+- **Go live**, **Open Zoom**, let them in, say hello, come back. When the student is back on the page too, you're both at the board.
+- It still says *Waiting for …* or *…'s in another app*? Say in Zoom: "Go back to the chess page." If they can't hear you, look into Zoom: they may still be in its waiting room.
+- They can't find the page? A tap on the light at the top brings the sheet back: **Copy the link for the Zoom chat**.
 - Don't share your screen in Zoom as well: yours shows the answer.
+- Another meeting this time? Change the link in Settings. The parents' link stays the same.
 - Best for the student: Zoom on one device and the board on another. On an iPad the two fit side by side.

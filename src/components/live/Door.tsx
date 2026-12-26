@@ -80,6 +80,7 @@ export function Door({
   onLook: (() => void) | null
 }) {
   const me = group?.who ?? null
+  const was = me?.name ?? view.early
   const toZoom = zoom?.first === true
   const isTaken = (name: string) => seatOf(name) !== me?.seat && group?.seats.includes(seatOf(name)) === true
   // (The name they gave before the lesson, when it couldn't go in by itself: somebody of that name is there.)
@@ -219,7 +220,7 @@ export function Door({
             {hint ?? (toZoom ? <ZoomWords zoom={zoom} /> : 'Your coach sees your name. The others see it when you’re at the board.')}
           </p>
           {toZoom && <OnZoomAlready onClick={isThere} />}
-          {onBack && me && <Small onClick={onBack}>I’m still {me.name}</Small>}
+          {onBack && was && <Small onClick={onBack}>I’m still {was}</Small>}
         </form>
       )}
       {onLook && (

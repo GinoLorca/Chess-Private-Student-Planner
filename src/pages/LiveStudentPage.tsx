@@ -90,7 +90,7 @@ function useZoom(zoom: Zoom, visit: Visit, view: VisitView): { stage: 'asking' |
   useEffect(() => zoom.again(), [zoom, phase])
   useEffect(() => visit.cover(stage !== 'in'), [visit, stage])
   // With the board in front of them they've arrived, however they got here.
-  const arrived = stage === 'in' && saved !== null && phase === 'live' && (!view.group || view.group.who !== null)
+  const arrived = stage === 'in' && phase === 'live' && (!view.group || view.group.who !== null)
   useEffect(() => {
     if (arrived) zoom.there()
   }, [zoom, arrived])

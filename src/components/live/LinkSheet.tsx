@@ -46,7 +46,7 @@ function LinkBody({ onClose }: { onClose: () => void }) {
   const [wasHere] = useState(here)
   const group = info?.group === true
   useEffect(() => {
-    // (A student who was there first: Open Zoom is still to be pressed.)
+    // (A student who was there first: Open Zoom is still to be pressed. And what Copy says is still to be read.)
     if (!here || wasHere || group || (zoom && !went)) return
     onClose()
     // Under the sheet is the button that plays the answer's next move.
@@ -82,22 +82,21 @@ function WithZoom({ info, zoom, went, onWent, onClose }: { info: LiveInfo; zoom:
   const [copied, setCopied] = useState<'chat' | 'parent' | 'failed' | null>(null)
   const { group } = info
   const { who } = namesOf(info)
-  const copy = async (what: 'chat' | 'parent', text: string) => {
-    setCopied((await copyText(text)) ? what : 'failed')
-    onWent()
-  }
+  const copy = async (what: 'chat' | 'parent', text: string) => setCopied((await copyText(text)) ? what : 'failed')
+  // (Whoever pastes it in Zoom's chat is there already.)
+  const there = went || copied === 'chat'
   const link = liveLink(info.room)
   const text = inviteNow(link)
   return (
     <div className="space-y-3">
-      <LinkButton href={zoom} target="_blank" rel="noopener noreferrer" variant={went ? 'secondary' : 'primary'} size="lg" block icon={<Video size={20} />} onClick={onWent}>
+      <LinkButton href={zoom} target="_blank" rel="noopener noreferrer" variant={there ? 'secondary' : 'primary'} size="lg" block icon={<Video size={20} />} onClick={onWent}>
         Open Zoom
       </LinkButton>
       <p className="px-1 text-[13px] text-ink-2">
         Meeting {meetingOf(zoom)}, {group ? 'the children’s' : `${who}’s`} too
       </p>
       {group ? <WhoIsIn /> : <LiveLight className="min-h-10 text-ink" />}
-      <Button variant={went ? 'primary' : 'secondary'} size="lg" block onClick={andHold(onClose)}>
+      <Button variant={there ? 'primary' : 'secondary'} size="lg" block onClick={andHold(onClose)}>
         To the board
       </Button>
       <h3 className="pt-2 text-[15px] font-bold text-ink">{group ? 'Someone' : who} has no board?</h3>

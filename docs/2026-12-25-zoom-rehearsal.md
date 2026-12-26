@@ -10,11 +10,11 @@ About 40 minutes, once, before the first lesson. It checks the few things that c
 
 | | Do this | You should see |
 |---|---|---|
-| A | In Zoom, copy your meeting's invitation. In Coach's Notebook: **Settings** → Zoom, paste it, **Save** | *Meeting* and its number, and *Passcode included* |
+| A | In Zoom, take a meeting that stays: a weekly one, or your personal room if you use it for nothing else. (One from *New meeting* is gone when you end it.) Copy its invitation. In Coach's Notebook: **Settings** → Zoom, paste it, **Save** | *Meeting* and its number, and *Passcode included* |
 | B | **Open Zoom**, right there, on each device you may teach from. Open Coach's Notebook from the Home Screen, as you always do | Zoom opens and you're in as the host. (If it says to wait for the host, sign in to your account in the Zoom app.) Leave the call again |
 | C | The student's folder → **Lesson link** → **Send it**, to the second device | One message, with the link on a line of its own |
 | D | Student, before you're live or in the call: tap the link, then press **Join on Zoom** a little long, as children do | Zoom opens and asks to wait. Back on the page: *You're in! Waiting for your coach.* |
-| E | You: the student's lesson → **Coach view** → **Go live** → **Open Zoom** | The student is waiting, and only comes in when you let them in. (If they're in by themselves, turn on the waiting room in Zoom's settings: everyone who ever had a lesson link can knock) |
+| E | You: the student's lesson → **Coach view** → **Go live** → **Open Zoom** | The student is waiting, and only comes in when you let them in. Which name do you see there? (If they're in by themselves, turn on the waiting room in Zoom's settings: everyone who ever had a lesson link can knock) |
 | | Say hello, and come back to Coach's Notebook | The sheet is still there. It says *Waiting for …* or *…'s in another app* |
 | F | Student: go back to the page | The board. On yours a soft sound, and the sheet closes by itself |
 | G | Student: **Zoom** under the board, then back to the board | The same call, with nothing to join again |
@@ -28,7 +28,7 @@ Stay in the call for this.
 
 | | Do this | You should see |
 |---|---|---|
-| 1 | You: **End**, then **Go live** → **Copy the link for the Zoom chat** → paste it in the chat → come straight back. Student: tap it there | The board at once, without *Join on Zoom*. On yours a soft sound, and *…'s here* |
+| 1 | You: **End**, then **Go live** → **Copy the link for the Zoom chat** → paste it in the chat → come straight back. Student: tap it there. You: **To the board** | The board at once, without *Join on Zoom*. On yours a soft sound, and *…'s here* |
 | 2 | Student: drag a piece. Then tap a piece and tap a square | The moves show on yours at once, with their sound |
 | 3 | You: play a move. Draw an arrow (Mac: right button. iPad: press **Draw arrows** first) | Both show on the student's, the move with its sound (not on a phone set to silent) |
 | 4 | **Next** | Both boards go to the next position; the student's says *New position!* |
@@ -66,5 +66,7 @@ Student's phone: in the call, leave the board in front for 10 minutes and keep t
 - They can't find the page? A tap on the light at the top brings the sheet back: **Copy the link for the Zoom chat**.
 - Don't share your screen in Zoom as well: yours shows the answer.
 - Another lesson right after? Stay in the call, let the first student leave, then let the next one in. Ending the meeting would send away whoever is waiting.
+- Zoom stopped in the middle? (A free account does that after 40 minutes.) A tap on the light, **Open Zoom**, and the student presses **Zoom** under the board.
+- **Student link** in Coach view is something else: one puzzle to solve, without Zoom and without the shared board.
 - Another meeting this time? Change the link in Settings. The parents' link stays the same.
-- Best for the student: Zoom on one device and the board on another. On an iPad the two fit side by side.
+- Best for the student: Zoom on one device and the board on another (there, **I'm on Zoom already**). On an iPad the two fit side by side.

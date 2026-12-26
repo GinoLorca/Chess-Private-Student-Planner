@@ -53,8 +53,10 @@ If something is different, write down what you did and what the screens said.
 - **Go live**, **Open Zoom**, let them in, say hello, come back. The sheet has the names as they come to the board. **To the board** when you're ready.
 - A new name, and then only *in another app*? Look into Zoom: that child may still be in its waiting room. If you can hear each other, say: "Go back to the chess page."
 - Someone has no board, or comes late? A tap on the light at the top brings the sheet back: **Copy the link for the Zoom chat** for a child who's in the call, **Send it to a parent** for one who isn't. (Whoever comes late can't see what was in the chat before.)
-- A child has the page open but isn't on your card? They tap the link again, whatever their page says. *1 can’t get in* on your card means the same.
+- A child has the page open but isn't on your card? They tap the link in the Zoom chat, whatever their page says: it may be the page of their own lessons. *1 can’t get in* on your card means the same.
+- Another lesson right after? Stay in the call and let everyone leave, then let the next one in. Ending the meeting would send away whoever is waiting.
+- Zoom stopped in the middle? (A free account does that after 40 minutes.) A tap on the light, **Open Zoom**, and the children press **Zoom** under the board.
 - Another meeting for an event? Change the link in Settings; the parents' link stays the same. A child who is already in the old meeting presses **Zoom** under the board, or taps the link again.
 - Don't share your screen in Zoom as well: yours shows the answer and everyone's moves.
-- Best for the children: Zoom on one device and the board on another. On an iPad the two fit side by side. On a phone you should still hear each other while the board is in front. (That's one of the things to try in the rehearsal for one student.)
+- Best for the children: Zoom on one device and the board on another (there, **I'm on Zoom already**). On an iPad the two fit side by side. On a phone you should still hear each other while the board is in front. (That's one of the things to try in the rehearsal for one student.)
 - Somebody you don't know on your card can watch, but can't move anything unless you tap their name.

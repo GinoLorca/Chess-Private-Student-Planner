@@ -45,7 +45,8 @@ function Invite({ student }: { student: LiveStudent }) {
   const share = typeof navigator.share === 'function'
   return (
     <div className="space-y-3">
-      <p className="rounded-xl bg-surface-2 px-3.5 py-3 text-[14px] leading-relaxed break-words whitespace-pre-line text-ink select-text">{text}</p>
+      {/* (On a small phone, or one on its side, it scrolls in its box: the button is there without looking for it.) */}
+      <p className="max-h-[45svh] overflow-y-auto rounded-xl bg-surface-2 px-3.5 py-3 text-[14px] leading-relaxed break-words whitespace-pre-line text-ink select-text">{text}</p>
       {share && (
         <Button variant="primary" size="lg" block icon={<Share size={18} />} onClick={() => navigator.share({ text }).catch(() => undefined)}>
           Send it

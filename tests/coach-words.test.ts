@@ -129,8 +129,8 @@ test('the message for a parent: the link has a line to itself, and it names the 
     assert.equal(text.split(link).length, 2)
     assert.match(text, /press “Join on Zoom”/)
   }
-  assert.match(inviteFor(null, link), /^Our group chess lessons are on Zoom\..*type your child’s first name.*Once your child hears me/s)
-  assert.match(inviteFor('Mia', link), /^Mia’s chess lessons are on Zoom\..*Once Mia hears me.*the device Mia will use/s)
+  assert.match(inviteFor(null, link), /^Our group chess lessons are on Zoom\..*type your child’s first name.*If Zoom asks for a name, type it there too\. Once your child hears me/s)
+  assert.match(inviteFor('Mia', link), /^Mia’s chess lessons are on Zoom\..*If Zoom asks for a name, type Mia\. Once Mia hears me.*the device Mia will use/s)
   assert.doesNotMatch(inviteFor('Mia', link), /first name/)
   // (Not once they're in Zoom: behind another app, before its sound is on, a phone soon shuts it down.)
   assert.match(inviteNow(link), /Once you hear me, go back/)

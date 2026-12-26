@@ -45,8 +45,8 @@ export function ZoomCard() {
       <ul className="mt-4 list-disc space-y-1.5 pl-5 text-[14px] leading-relaxed text-ink-2">
         <li>Press Open Zoom once on each device you teach from. You should come in as the host. If Zoom says to wait for the host, sign in to Zoom there.</li>
         <li>For the parents: open a student’s folder and press Lesson link, or Teach and then Group link. There’s a message ready to send.</li>
-        <li>Take a meeting that stays: your personal room, or a weekly one. A new one for an event? Change it here. The parents’ link stays the same.</li>
-        <li>Leave Zoom’s waiting room on, and let in only people you know: everyone who ever had one of your links can knock.</li>
+        <li>Another meeting for an event? Change it here. The parents’ link stays the same.</li>
+        <li>Leave Zoom’s waiting room on, and let in only people you know: everyone who ever had one of your links can knock, also after you change the meeting.</li>
       </ul>
       <ConfirmDialog
         open={removing}
@@ -99,7 +99,8 @@ function ZoomForm({ save, onDone, onCancel }: { save: (link: string) => Promise<
           />
         </label>
         <p id="zoom-link-hint" role={wrong ? 'alert' : undefined} className={clsx('mt-2 text-[14px]', wrong ? 'font-semibold text-warn' : 'text-ink-2')}>
-          {wrong ?? 'In Zoom, copy your meeting’s invitation and paste all of it here.'}
+          {wrong ??
+            'Take a meeting that stays: a weekly one, or your personal room if it’s only for lessons. In Zoom, copy its invitation and paste all of it here. (One from “New meeting” is gone when you end it.)'}
         </p>
         <div className="mt-3 flex gap-2">
           <Button type="submit" variant="primary" disabled={busy || !pasted.trim()}>
